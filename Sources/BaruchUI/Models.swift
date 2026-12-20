@@ -47,6 +47,8 @@ public enum Problem: Hashable, Sendable {
     case claudeNotLoggedIn
     /// Transcription carries on; notes and answers wait.
     case usageLimit(resets: Date?)
+    /// The meeting app has been silent since the call began, which usually means it's muted there.
+    case noSound(String)
     case other(String)
 }
 
@@ -83,10 +85,16 @@ public struct CallSetup: Equatable, Sendable {
     /// Nil follows the app's front window.
     public var windowID: MeetingApp.Window.ID?
     public var language: LanguageSetting
+    /// Helps tell questions for the user from questions for someone else.
+    public var userName: String
+    /// As typed: names separated by commas.
+    public var participants: String
     public var background: String
 
-    public init(appID: String? = nil, windowID: String? = nil, language: LanguageSetting = .automatic, background: String = "") {
-        (self.appID, self.windowID, self.language, self.background) = (appID, windowID, language, background)
+    public init(appID: String? = nil, windowID: String? = nil, language: LanguageSetting = .english, userName: String = "",
+                participants: String = "", background: String = "") {
+        (self.appID, self.windowID, self.language) = (appID, windowID, language)
+        (self.userName, self.participants, self.background) = (userName, participants, background)
     }
 }
 
@@ -97,15 +105,18 @@ public struct PreCall: Equatable {
     public var account: ClaudeAccount
     public var problems: [Problem]
     public var hebrewModelReady: Bool
+    /// Whether Baruch can work out the language itself. The choice is hidden until it can.
+    public var offersAutomaticLanguage: Bool
     public var isStarting: Bool
 
     public init(apps: [MeetingApp] = [], detectedAppID: String? = nil, account: ClaudeAccount = .checking,
-                problems: [Problem] = [], hebrewModelReady: Bool = true, isStarting: Bool = false) {
+                problems: [Problem] = [], hebrewModelReady: Bool = true, offersAutomaticLanguage: Bool = false, isStarting: Bool = false) {
         self.apps = apps
         self.detectedAppID = detectedAppID
         self.account = account
         self.problems = problems
         self.hebrewModelReady = hebrewModelReady
+        self.offersAutomaticLanguage = offersAutomaticLanguage
         self.isStarting = isStarting
     }
 }
@@ -179,26 +190,36 @@ public struct LiveCall: Equatable, Sendable {
     public var clock: CallClock
     /// Oldest first; the panel shows the last one.
     public var answers: [SuggestedAnswer]
+    public var answersAutomatically: Bool
     public var notes: LiveNotes
+    public var notesUpdatedAt: Date?
+    public var isUpdatingNotes: Bool
+    /// False while Claude isn't ready, so nothing offers to ask it.
+    public var hasClaude: Bool
     public var transcript: [TranscriptLine]
     public var shareSources: [ShareSource]
     public var sharingID: ShareSource.ID?
-    public var problem: Problem?
+    public var problems: [Problem]
 
     public init(title: String, language: LanguageSetting = .automatic, detectedLanguage: SpokenLanguage? = nil, status: CallStatus = .listening, clock: CallClock = CallClock(),
-                answers: [SuggestedAnswer] = [], notes: LiveNotes = LiveNotes(), transcript: [TranscriptLine] = [],
-                shareSources: [ShareSource] = [], sharingID: String? = nil, problem: Problem? = nil) {
+                answers: [SuggestedAnswer] = [], answersAutomatically: Bool = true, notes: LiveNotes = LiveNotes(), notesUpdatedAt: Date? = nil,
+                isUpdatingNotes: Bool = false, hasClaude: Bool = true, transcript: [TranscriptLine] = [],
+                shareSources: [ShareSource] = [], sharingID: String? = nil, problems: [Problem] = []) {
         self.title = title
         self.language = language
         self.detectedLanguage = detectedLanguage
         self.status = status
         self.clock = clock
         self.answers = answers
+        self.answersAutomatically = answersAutomatically
         self.notes = notes
+        self.notesUpdatedAt = notesUpdatedAt
+        self.isUpdatingNotes = isUpdatingNotes
+        self.hasClaude = hasClaude
         self.transcript = transcript
         self.shareSources = shareSources
         self.sharingID = sharingID
-        self.problem = problem
+        self.problems = problems
     }
 }
 
@@ -224,7 +245,11 @@ public struct ActionItem: Identifiable, Equatable, Sendable {
 }
 
 public struct CallReport: Identifiable, Equatable, Sendable {
-    public enum State: Equatable, Sendable { case writing, ready, failed(Problem) }
+    public enum State: Equatable, Sendable {
+        case writing, ready, failed(Problem)
+        /// The call ended without final notes, for example because the app quit.
+        case notWritten
+    }
 
     public var id: UUID
     public var title: String
@@ -232,19 +257,23 @@ public struct CallReport: Identifiable, Equatable, Sendable {
     public var date: Date
     public var duration: TimeInterval
     public var state: State
+    /// What went wrong while recording, such as the meeting app quitting.
+    public var problem: Problem?
+    /// Until `state` is ready, the last notes from during the call. The same goes for `decisions`.
     public var summary: String
     public var decisions: [String]
     public var actionItems: [ActionItem]
     public var transcript: [TranscriptLine]
 
     public init(id: UUID = UUID(), title: String, appName: String, date: Date, duration: TimeInterval,
-                state: State = .ready, summary: String = "", decisions: [String] = [], actionItems: [ActionItem] = [], transcript: [TranscriptLine] = []) {
+                state: State = .ready, problem: Problem? = nil, summary: String = "", decisions: [String] = [], actionItems: [ActionItem] = [], transcript: [TranscriptLine] = []) {
         self.id = id
         self.title = title
         self.appName = appName
         self.date = date
         self.duration = duration
         self.state = state
+        self.problem = problem
         self.summary = summary
         self.decisions = decisions
         self.actionItems = actionItems
@@ -262,9 +291,23 @@ public struct PastCall: Identifiable, Equatable, Sendable {
     public var duration: TimeInterval
     /// Where the search text was found, if it wasn't the title.
     public var snippet: String?
+    /// What the list says about its notes, if they aren't finished.
+    public var status: String?
 
-    public init(id: UUID = UUID(), title: String, appName: String, date: Date, duration: TimeInterval, snippet: String? = nil) {
-        (self.id, self.title, self.appName, self.date, self.duration, self.snippet) = (id, title, appName, date, duration, snippet)
+    public init(id: UUID = UUID(), title: String, appName: String, date: Date, duration: TimeInterval, snippet: String? = nil, status: String? = nil) {
+        (self.id, self.title, self.appName, self.date, self.duration) = (id, title, appName, date, duration)
+        (self.snippet, self.status) = (snippet, status)
+    }
+}
+
+/// The call being recorded, pinned at the top of the list.
+public struct OngoingCall: Equatable, Sendable {
+    public var id: UUID
+    public var title: String
+    public var status: CallStatus
+    public var clock: CallClock
+    public init(id: UUID, title: String, status: CallStatus, clock: CallClock) {
+        (self.id, self.title, self.status, self.clock) = (id, title, status, clock)
     }
 }
 

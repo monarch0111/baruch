@@ -12,7 +12,7 @@ import SwiftUI
     private struct Host: View {
         let box: Box
         let tab: LivePanelView.Tab
-        var body: some View { LivePanelView(box.call, levels: AudioLevels(), tab: tab, actions: Screens.liveActions) }
+        var body: some View { LivePanelView(box.call, levels: { AudioLevels() }, tab: tab, actions: Screens.liveActions) }
     }
 
     static func run() async throws {
@@ -35,28 +35,28 @@ import SwiftUI
 
         let notes = try await Panel(tab: .notes)
         try await notes.scroll(to: 60)
-        let read = try notes.pixels(top: 560, height: 120)
+        let read = try notes.pixels(top: 200, height: 240)
         notes.box.call.notes = LiveNotes(followUps: ["Changed?"], summary: "Completely different.", decisions: [])
         try await settle()
-        expect("notes hold still when scrolled (offset \(notes.offset))", try notes.pixels(top: 560, height: 120) == read)
+        expect("notes hold still when scrolled (offset \(notes.offset))", try notes.pixels(top: 200, height: 240) == read)
 
         let answer = try await Panel(tab: .notes)
         answer.box.call.answers = [SuggestedAnswer(question: Samples.question)]
         try await settle()
-        let below = try answer.pixels(top: 400, height: 300)
+        let above = try answer.pixels(top: 100, height: 370)
         var growing = answer.box.call.answers[0]
         for length in [10, 80, 400] {
             growing.state = .streaming
             growing.text = String((Samples.answer + " " + Samples.answer + " " + Samples.answer).prefix(length))
             answer.box.call.answers = [growing]
             try await settle()
-            expect("nothing under a \(length)-letter answer moves", try answer.pixels(top: 400, height: 300) == below)
+            expect("nothing above a \(length)-letter answer moves", try answer.pixels(top: 100, height: 370) == above)
         }
-        let firstLine = try answer.pixels(top: 160, height: 30)
+        let firstLine = try answer.pixels(top: 560, height: 26)
         growing.text += " More words arriving at the end."
         answer.box.call.answers = [growing]
         try await settle()
-        expect("the start of a long answer stays in place", try answer.pixels(top: 160, height: 30) == firstLine)
+        expect("the start of a long answer stays in place", try answer.pixels(top: 560, height: 26) == firstLine)
         if failures > 0 { exit(1) }
     }
 
@@ -81,22 +81,23 @@ import SwiftUI
             try await settle()
         }
 
-        /// The lower scroll view, not the one inside the answer.
+        /// The upper scroll view, not the one inside the answer.
         private var scrollView: NSScrollView {
             func find(_ view: NSView) -> [NSScrollView] { ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(find) }
-            return find(host).min { $0.convert($0.bounds, to: nil).minY < $1.convert($1.bounds, to: nil).minY }!
+            return find(host).max { $0.convert($0.bounds, to: nil).minY < $1.convert($1.bounds, to: nil).minY }!
         }
 
         var offset: CGFloat { scrollView.contentView.bounds.minY }
         var gap: CGFloat { scrollView.documentView!.frame.height - scrollView.contentView.bounds.maxY }
 
         func scroll(to y: CGFloat) async throws {
-            // A wheel event, so SwiftUI sees the user scrolling.
-            let distance = Int32(offset - y)
-            guard let wheel = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: distance, wheel2: 0, wheel3: 0).flatMap(NSEvent.init)
-            else { throw CocoaError(.featureUnsupported) }
-            scrollView.scrollWheel(with: wheel)
-            try await settle()
+            // Wheel events, so SwiftUI sees the user scrolling. A lazy list can revise its height on the way, so correct once or twice.
+            for _ in 0..<3 where abs(offset - y) >= 1 {
+                guard let wheel = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: Int32(offset - y), wheel2: 0, wheel3: 0).flatMap(NSEvent.init)
+                else { throw CocoaError(.featureUnsupported) }
+                scrollView.scrollWheel(with: wheel)
+                try await settle()
+            }
             // Otherwise a scroll that never happened would look like a panel that moved.
             guard abs(offset - y) < 1 else { throw ScrollFailed(wanted: y, got: offset) }
         }

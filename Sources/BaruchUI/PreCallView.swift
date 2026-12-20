@@ -27,7 +27,6 @@ public struct PreCallView: View {
                 if let detected { offer(detected) }
                 ForEach(model.problems, id: \.self) { ProblemBanner($0, onFix: actions.fix) }
                 form
-                language
                 footer
             }
             .frame(maxWidth: 480)
@@ -104,15 +103,29 @@ public struct PreCallView: View {
                     .help("Refresh the list of apps")
             }
             Divider().overlay(Theme.border)
-            row("Window") {
-                Picker("Window", selection: $setup.windowID) {
-                    Text("Whichever is in front").tag(String?.none)
-                    ForEach(selectedApp?.windows ?? []) { Text($0.title).tag(Optional($0.id)) }
+            if let windows = selectedApp?.windows, !windows.isEmpty {
+                row("Window") {
+                    Picker("Window", selection: $setup.windowID) {
+                        Text("Whichever is in front").tag(String?.none)
+                        ForEach(windows) { Text($0.title).tag(Optional($0.id)) }
+                    }
+                    .labelsHidden()
+                    .frame(maxWidth: 270, alignment: .trailing)
                 }
-                .labelsHidden()
-                .frame(maxWidth: 270, alignment: .trailing)
-                .disabled(selectedApp == nil)
+                Divider().overlay(Theme.border)
             }
+            row("Language") {
+                if setup.language == .hebrew && !model.hebrewModelReady {
+                    Button("Improve Hebrew…", action: actions.improveHebrew)
+                        .buttonStyle(PillButtonStyle(kind: .quiet))
+                        .help("Download a more accurate Hebrew model")
+                }
+                PillTabs(title: "Language", options: languages.map { ($0.label, $0) }, selection: $setup.language)
+            }
+            Divider().overlay(Theme.border)
+            row("Your name") { field("Your name", prompt: "So Baruch knows when they ask you", text: $setup.userName) }
+            Divider().overlay(Theme.border)
+            row("Also on the call") { field("Also on the call", prompt: "Optional: names, separated by commas", text: $setup.participants) }
             Divider().overlay(Theme.border)
             background
             Divider().overlay(Theme.border)
@@ -147,7 +160,7 @@ public struct PreCallView: View {
                 .frame(height: 68)
                 .overlay(alignment: .topLeading) {
                     if setup.background.isEmpty {
-                        Text("Who is on the call, what it is about, numbers you may need…")
+                        Text("What the call is about, numbers you may need…")
                             .font(.system(size: 13)).foregroundStyle(Theme.muted)
                             .padding(.leading, 5)
                             .allowsHitTesting(false).accessibilityHidden(true)
@@ -176,19 +189,13 @@ public struct PreCallView: View {
         }
     }
 
-    // MARK: Language
+    private var languages: [LanguageSetting] { model.offersAutomaticLanguage ? LanguageSetting.allCases : [.english, .hebrew] }
 
-    /// Outside the form because the default is nearly always right.
-    private var language: some View {
-        HStack(spacing: 2) {
-            LanguageMenu(title: "Language: \(setup.language.label)", setting: setup.language, detected: nil) { setup.language = $0 }
-            if setup.language != .english && !model.hebrewModelReady {
-                Button("Improve Hebrew…", action: actions.improveHebrew)
-                    .buttonStyle(PillButtonStyle(kind: .quiet))
-                    .help("Download a more accurate Hebrew model")
-            }
-        }
-        .disabled(model.isStarting)
+    private func field(_ label: String, prompt: String, text: Binding<String>) -> some View {
+        TextField(label, text: text, prompt: Text(prompt).foregroundStyle(Theme.muted))
+            .textFieldStyle(.plain).font(.system(size: 13)).foregroundStyle(Theme.text)
+            .multilineTextAlignment(.trailing)
+            .accessibilityLabel(label)
     }
 
     // MARK: Start

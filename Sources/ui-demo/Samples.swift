@@ -114,16 +114,16 @@ import SwiftUI
                                                text: "Only the address step. Typing it by hand removes the dependency on the postcode lookup.", state: .done)
 
     static func live(_ language: SpokenLanguage = .english, status: CallStatus = .listening, answers: [SuggestedAnswer]? = nil,
-                     notes: LiveNotes? = nil, problem: Problem? = nil, sharing: String? = nil,
-                     setting: LanguageSetting = .automatic, detecting: Bool = false, transcript: [TranscriptLine]? = nil) -> LiveCall {
+                     notes: LiveNotes? = nil, problems: [Problem] = [], sharing: String? = nil,
+                     setting: LanguageSetting? = nil, detecting: Bool = false, transcript: [TranscriptLine]? = nil) -> LiveCall {
         let hebrew = language == .hebrew
         let latest = SuggestedAnswer(question: hebrew ? questionHebrew : question, text: hebrew ? answerHebrew : answer, state: .done)
-        return LiveCall(title: hebrew ? "Zoom · סקירת checkout" : "Google Chrome · Meet - Checkout redesign", language: setting, detectedLanguage: detecting ? nil : language, status: status,
+        return LiveCall(title: hebrew ? "Zoom · סקירת checkout" : "Google Chrome · Meet - Checkout redesign", language: setting ?? (hebrew ? .hebrew : .english), detectedLanguage: detecting ? nil : language, status: status,
                         clock: CallClock(accumulated: 754, runningSince: status == .listening ? now : nil),
                         answers: answers ?? (hebrew ? [latest] : [earlierAnswer, latest]),
-                        notes: notes ?? (hebrew ? notesHebrew : Samples.notes),
+                        notes: notes ?? (hebrew ? notesHebrew : Samples.notes), notesUpdatedAt: notes == nil ? ago(70) : nil, hasClaude: !problems.contains(.claudeNotLoggedIn),
                         transcript: transcript ?? (hebrew ? transcriptHebrew : transcriptEnglish),
-                        shareSources: shareSources, sharingID: sharing, problem: problem)
+                        shareSources: shareSources, sharingID: sharing, problems: problems)
     }
 
     static let levels = AudioLevels(me: 0.002, them: 0.09)
@@ -152,8 +152,8 @@ import SwiftUI
         ],
         transcript: timed(transcriptHebrew, from: day(0, 9, 0)))
 
-    static func edited(_ report: CallReport, _ change: (inout CallReport) -> Void) -> CallReport {
-        var copy = report
+    static func edited<T>(_ value: T, _ change: (inout T) -> Void) -> T {
+        var copy = value
         change(&copy)
         return copy
     }
@@ -163,7 +163,7 @@ import SwiftUI
     static let history = [
         PastCall(id: report.id, title: "Checkout redesign review", appName: "Google Chrome", date: day(0, 10, 0), duration: 1930),
         PastCall(id: reportHebrew.id, title: "סקירת ה-checkout החדש", appName: "Zoom", date: day(0, 9, 0), duration: 1500),
-        PastCall(title: "Interview: backend engineer", appName: "Zoom", date: day(-1, 15, 30), duration: 2700),
+        PastCall(title: "Interview: backend engineer", appName: "Zoom", date: day(-1, 15, 30), duration: 2700, status: "Final notes not written"),
         PastCall(title: "Weekly planning", appName: "Slack", date: day(-1, 9, 30), duration: 1680),
         PastCall(title: "שיחה עם ספק הדפוס", appName: "FaceTime", date: day(-4, 12, 0), duration: 840),
         PastCall(title: "Conference talk rehearsal", appName: "Microsoft Teams", date: day(-5, 17, 0), duration: 3720),

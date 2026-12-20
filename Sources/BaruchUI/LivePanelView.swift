@@ -1,62 +1,92 @@
 import SwiftUI
 
+/// What the live view can do. A nil action hides its control.
 public struct LiveCallActions {
-    var pause, resume, stop, hide, answerNow: @MainActor () -> Void
-    var share: @MainActor (ShareSource.ID?) -> Void
-    var setLanguage: @MainActor (LanguageSetting) -> Void
+    var stop, answerNow, updateNotes: @MainActor () -> Void
+    var answerAutomatically: @MainActor (Bool) -> Void
     var copy: @MainActor (String) -> Void
     var fix: @MainActor (Problem) -> Void
+    var hide, float, pause, resume: (@MainActor () -> Void)?
+    var share: (@MainActor (ShareSource.ID?) -> Void)?
+    var setLanguage: (@MainActor (LanguageSetting) -> Void)?
 
-    /// `share(nil)` means the user stopped presenting.
-    public init(pause: @escaping @MainActor () -> Void, resume: @escaping @MainActor () -> Void, stop: @escaping @MainActor () -> Void,
-                hide: @escaping @MainActor () -> Void, answerNow: @escaping @MainActor () -> Void,
-                share: @escaping @MainActor (ShareSource.ID?) -> Void, setLanguage: @escaping @MainActor (LanguageSetting) -> Void, copy: @escaping @MainActor (String) -> Void,
-                fix: @escaping @MainActor (Problem) -> Void) {
-        (self.pause, self.resume, self.stop, self.hide, self.answerNow) = (pause, resume, stop, hide, answerNow)
-        (self.share, self.setLanguage, self.copy, self.fix) = (share, setLanguage, copy, fix)
+    /// `hide` closes the floating panel and `float` opens it. `share(nil)` means the user stopped presenting.
+    public init(stop: @escaping @MainActor () -> Void, answerNow: @escaping @MainActor () -> Void, updateNotes: @escaping @MainActor () -> Void,
+                answerAutomatically: @escaping @MainActor (Bool) -> Void, copy: @escaping @MainActor (String) -> Void,
+                fix: @escaping @MainActor (Problem) -> Void, hide: (@MainActor () -> Void)? = nil, float: (@MainActor () -> Void)? = nil,
+                pause: (@MainActor () -> Void)? = nil, resume: (@MainActor () -> Void)? = nil,
+                share: (@MainActor (ShareSource.ID?) -> Void)? = nil, setLanguage: (@MainActor (LanguageSetting) -> Void)? = nil) {
+        (self.stop, self.answerNow, self.updateNotes, self.answerAutomatically) = (stop, answerNow, updateNotes, answerAutomatically)
+        (self.copy, self.fix, self.hide, self.float) = (copy, fix, hide, float)
+        (self.pause, self.resume, self.share, self.setLanguage) = (pause, resume, share, setLanguage)
     }
 }
 
-/// The floating side panel. Regions keep their size while content arrives: the answer and follow-ups have reserved space,
-/// and notes hold still while scrolled.
+/// The call while it runs: the summary first, suggested answers always in view, the transcript behind a tab.
+/// One column in the floating side panel, two in the main window. The answer has its own fixed space, so nothing moves
+/// while it is written, and notes hold still while scrolled.
 public struct LivePanelView: View {
     let call: LiveCall
-    let levels: AudioLevels
+    let levels: @MainActor () -> AudioLevels
     let actions: LiveCallActions
     @State private var tab: Tab
 
     public enum Tab: Sendable { case notes, transcript }
 
-    public init(_ call: LiveCall, levels: AudioLevels, tab: Tab = .notes, actions: LiveCallActions) {
+    /// `levels` is a closure because it changes many times a second: only the meters read it, so only they redraw.
+    public init(_ call: LiveCall, levels: @escaping @MainActor () -> AudioLevels, tab: Tab = .notes, actions: LiveCallActions) {
         (self.call, self.levels, self.actions) = (call, levels, actions)
         self._tab = State(initialValue: tab)
     }
 
     public var body: some View {
-        VStack(spacing: 0) {
-            header
-            if let problem = call.problem {
-                ProblemBanner(problem, compact: true, onFix: actions.fix).padding(.horizontal, 12).padding(.bottom, 10)
+        GeometryReader { geo in
+            let wide = geo.size.width >= 700
+            VStack(spacing: 0) {
+                header
+                ForEach(call.problems, id: \.self) {
+                    ProblemBanner($0, compact: true, onFix: actions.fix).padding(.horizontal, 12).padding(.bottom, 10)
+                }
+                if wide {
+                    HStack(alignment: .top, spacing: 4) {
+                        VStack(spacing: 0) {
+                            tabs
+                            selectedTab(showsFollowUps: false)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        VStack(alignment: .leading, spacing: 16) {
+                            answer(height: 300)
+                            ScrollView { FollowUps(items: call.notes.followUps).padding(.horizontal, 1).padding(.bottom, 12) }.scrollBounceBehavior(.basedOnSize)
+                        }
+                        .frame(width: min(380, geo.size.width * 0.44))
+                        .padding(.trailing, 16).padding(.top, 12)
+                    }
+                } else {
+                    tabs
+                    selectedTab(showsFollowUps: true).frame(maxHeight: .infinity)
+                    answer(height: 236).padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 10)
+                }
+                if tab == .notes { lastHeard }
             }
-            AnswerSlot(answers: call.answers, canAsk: call.status == .listening && !claudeUnavailable, actions: actions).padding(.horizontal, 12)
-            tabs
-            Group {
-                if tab == .notes { NotesTab(notes: call.notes) } else { TranscriptTab(lines: call.transcript) }
-            }
-            .frame(maxHeight: .infinity)
-            if tab == .notes { lastHeard }
         }
-        .frame(minWidth: 380, idealWidth: 400, maxWidth: 440, minHeight: 560, idealHeight: 740)
+        .frame(minWidth: 380, idealWidth: 400, minHeight: 560, idealHeight: 740)
         .background(Theme.window)
         .tint(Theme.accent)
     }
 
-    private var claudeUnavailable: Bool {
-        switch call.problem {
-        case .claudeNotInstalled, .claudeNotLoggedIn, .usageLimit: true
-        default: false
+    @ViewBuilder private func selectedTab(showsFollowUps: Bool) -> some View {
+        if tab == .notes {
+            NotesTab(call: call, showsFollowUps: showsFollowUps, canUpdate: canAsk, update: actions.updateNotes)
+        } else {
+            TranscriptTab(lines: call.transcript)
         }
     }
+
+    private func answer(height: CGFloat) -> some View {
+        AnswerSlot(answers: call.answers, automatic: call.answersAutomatically, canAsk: canAsk, height: height, actions: actions)
+    }
+
+    private var canAsk: Bool { call.status == .listening && call.hasClaude }
 
     // MARK: Header
 
@@ -66,27 +96,38 @@ public struct LivePanelView: View {
                 ListeningIndicator(status: call.status)
                 ElapsedTime(clock: call.clock)
                 Spacer()
-                if call.status == .paused {
-                    Button("Resume", systemImage: "play.fill", action: actions.resume)
+                if call.status == .paused, let resume = actions.resume {
+                    Button("Resume", systemImage: "play.fill", action: resume)
                         .buttonStyle(PillButtonStyle()).keyboardShortcut("p")
-                } else {
-                    Button("Pause", systemImage: "pause.fill", action: actions.pause)
+                } else if let pause = actions.pause {
+                    Button("Pause", systemImage: "pause.fill", action: pause)
                         .buttonStyle(IconButtonStyle()).help("Pause listening (⌘P)").keyboardShortcut("p")
                         .disabled(call.status != .listening)
                 }
                 Button("Stop", systemImage: "stop.fill", action: actions.stop)
                     .buttonStyle(PillButtonStyle()).help("Stop and write up the notes (⌘.)").keyboardShortcut(".")
                     .disabled(call.status == .preparing || call.status == .finishing)
-                Button("Hide panel", systemImage: "chevron.right.2", action: actions.hide)
-                    .buttonStyle(IconButtonStyle()).help("Hide the panel (⌘W). Baruch keeps listening.").keyboardShortcut("w")
+                if let float = actions.float {
+                    Button("Float over the meeting", systemImage: "pip", action: float)
+                        .buttonStyle(IconButtonStyle()).help("Show this in a small panel that stays on top of the meeting")
+                }
+                if let hide = actions.hide {
+                    Button("Hide panel", systemImage: "chevron.right.2", action: hide)
+                        .buttonStyle(IconButtonStyle()).help("Hide the panel (⌘W). Baruch keeps listening.").keyboardShortcut("w")
+                }
             }
             HStack(spacing: 4) {
                 Text(call.title).font(.system(size: 12)).foregroundStyle(Theme.muted).lineLimit(1).help(call.title)
                 Spacer(minLength: 0)
-                LanguageMenu(title: languageLabel, setting: call.language, detected: call.detectedLanguage, choose: actions.setLanguage)
-                    .help(call.language == .automatic ? "Language is detected automatically. Click to correct it." : "Language is set by you. Click to change it.")
-                    .accessibilityLabel("Language: \(languageLabel)")
-                shareMenu
+                if let setLanguage = actions.setLanguage {
+                    LanguageMenu(title: languageLabel, setting: call.language, detected: call.detectedLanguage, choose: setLanguage)
+                        .help(call.language == .automatic ? "Language is detected automatically. Click to correct it." : "Language is set by you. Click to change it.")
+                        .accessibilityLabel("Language: \(languageLabel)")
+                } else {
+                    Text(languageLabel).font(.system(size: 12)).foregroundStyle(Theme.muted).padding(.trailing, 4)
+                        .accessibilityLabel("Language: \(languageLabel)")
+                }
+                if let share = actions.share { shareMenu(share) }
             }
         }
         .padding(.leading, 16).padding(.trailing, 12).padding(.vertical, 12)
@@ -98,9 +139,9 @@ public struct LivePanelView: View {
 
     private var sharing: ShareSource? { call.shareSources.first { $0.id == call.sharingID } }
 
-    private var shareMenu: some View {
+    private func shareMenu(_ share: @escaping @MainActor (ShareSource.ID?) -> Void) -> some View {
         Menu {
-            Picker("What you're sharing", selection: Binding { call.sharingID } set: { actions.share($0) }) {
+            Picker("What you're sharing", selection: Binding { call.sharingID } set: { share($0) }) {
                 Text("I'm not sharing").tag(ShareSource.ID?.none)
                 Section("Windows") { sources(.window) }
                 Section("Displays") { sources(.display) }
@@ -130,8 +171,7 @@ public struct LivePanelView: View {
         HStack(spacing: 12) {
             PillTabs(title: "Show", options: [("Notes", .notes), ("Transcript", .transcript)], selection: $tab)
             Spacer()
-            LevelMeter(side: .me, level: call.status == .listening ? levels.me : 0)
-            LevelMeter(side: .them, level: call.status == .listening ? levels.them : 0)
+            LevelMeters(active: call.status == .listening, levels: levels)
         }
         .padding(.leading, 12).padding(.trailing, 16).padding(.vertical, 12)
     }
@@ -177,11 +217,24 @@ private struct ShareButtonStyle: ButtonStyle {
 
 // MARK: Suggested answer
 
+private struct LevelMeters: View {
+    let active: Bool
+    let levels: @MainActor () -> AudioLevels
+
+    var body: some View {
+        let now = active ? levels() : AudioLevels()
+        LevelMeter(side: .me, level: now.me)
+        LevelMeter(side: .them, level: now.them)
+    }
+}
+
 /// A fixed-height slot: streaming text fills it from the top, so nothing around it moves and read lines stay put.
 /// Going back to an earlier answer holds it there until the user returns to the latest.
 private struct AnswerSlot: View {
     let answers: [SuggestedAnswer]
+    let automatic: Bool
     let canAsk: Bool
+    let height: CGFloat
     let actions: LiveCallActions
     @State private var heldID: SuggestedAnswer.ID?
     @State private var hasMore = false
@@ -201,7 +254,7 @@ private struct AnswerSlot: View {
             }
         }
         .padding(.horizontal, 14).padding(.top, 8).padding(.bottom, 12)
-        .frame(height: 264, alignment: .top)
+        .frame(height: height, alignment: .top)
         .card(fill: Theme.brandWash, border: Theme.brandBorder)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: index)
     }
@@ -278,6 +331,7 @@ private struct AnswerSlot: View {
             HStack(spacing: 6) {
                 if answer.state == .done { CopyButton { actions.copy(answer.text) }.buttonStyle(PillButtonStyle()) }
                 Spacer()
+                automaticToggle
                 askButton
             }
             .frame(height: 28)
@@ -297,12 +351,20 @@ private struct AnswerSlot: View {
             .disabled(!canAsk)
     }
 
+    private var automaticToggle: some View {
+        Toggle("Automatic", isOn: Binding { automatic } set: { actions.answerAutomatically($0) })
+            .toggleStyle(.switch).controlSize(.mini)
+            .font(.system(size: 11)).foregroundStyle(Theme.muted)
+            .help("Suggest an answer whenever the other side asks something")
+    }
+
     private var empty: some View {
         VStack(spacing: 10) {
-            Text("When they ask you something, an answer shows up here.")
+            Text(automatic ? "When they ask you something, an answer shows up here." : "Press Answer now when you want a suggestion.")
                 .font(.system(size: 13)).foregroundStyle(Theme.muted)
                 .multilineTextAlignment(.center)
             askButton
+            automaticToggle
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(.bottom, 24)
@@ -312,29 +374,35 @@ private struct AnswerSlot: View {
 // MARK: Notes
 
 private struct NotesTab: View {
-    let notes: LiveNotes
+    let call: LiveCall
+    let showsFollowUps: Bool
+    let canUpdate: Bool
+    let update: @MainActor () -> Void
     /// What is on screen while the user is scrolled down; nil shows `notes` as they change.
     @State private var held: LiveNotes?
     @State private var scroll = ScrollPosition()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private var notes: LiveNotes { call.notes }
     private var shown: LiveNotes { held ?? notes }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                section("You could ask") { followUps }
-                section("So far") {
+                VStack(alignment: .leading, spacing: 8) {
+                    summaryHeader
                     if shown.summary.isEmpty {
-                        placeholder("A running summary appears after the first minute or so.")
+                        placeholder(call.hasClaude ? "A running summary appears after the first minute or so, then about every two minutes."
+                                    : "The summary starts once Claude is ready. The transcript is being saved.")
                     } else {
                         Text(shown.summary)
-                            .font(.system(size: 13)).foregroundStyle(Theme.body).lineSpacing(3)
+                            .font(.system(size: 14)).foregroundStyle(Theme.text).lineSpacing(4)
                             .fixedSize(horizontal: false, vertical: true)
                             .textSelection(.enabled)
                             .directed(by: shown.summary)
                     }
                 }
+                if showsFollowUps { FollowUps(items: shown.followUps) }
                 section("Decisions") {
                     if shown.decisions.isEmpty { placeholder("None yet.") } else { BulletList(items: shown.decisions) }
                 }
@@ -369,25 +437,47 @@ private struct NotesTab: View {
         Text(text).font(.system(size: 13)).foregroundStyle(Theme.muted)
     }
 
-    /// Three two-line rows from the first suggestion on, so later ones never push the summary down.
-    private var followUps: some View {
-        VStack(spacing: 6) {
-            ForEach(0..<(shown.followUps.isEmpty ? 1 : 3), id: \.self) { i in
-                let text = i < shown.followUps.count ? shown.followUps[i] : ""
-                Text(text.isEmpty && i == 0 ? "Questions worth asking show up as the call goes on." : text)
-                    .font(.system(size: 13))
-                    .foregroundStyle(text.isEmpty ? Theme.muted : Theme.text)
-                    .lineLimit(2, reservesSpace: true)
-                    .textSelection(.enabled)
-                    .directed(by: text)
-                    .padding(.horizontal, 12).padding(.vertical, 8)
-                    .card(radius: Theme.innerRadius)
-                    .opacity(text.isEmpty && i > 0 ? 0 : 1)
-                    .accessibilityHidden(text.isEmpty && i > 0)
-                    .help(text)
+    private var summaryHeader: some View {
+        HStack(spacing: 8) {
+            SectionLabel("Summary so far")
+            if let updated = call.notesUpdatedAt {
+                Text("Updated \(updated.formatted(date: .omitted, time: .shortened))").font(.system(size: 11)).foregroundStyle(Theme.muted)
+            }
+            Spacer(minLength: 0)
+            if call.isUpdatingNotes {
+                ProgressView().controlSize(.mini)
+                Text("Updating…").font(.system(size: 12)).foregroundStyle(Theme.muted)
+            } else {
+                Button("Update now", systemImage: "arrow.clockwise", action: update)
+                    .buttonStyle(PillButtonStyle(kind: .quiet)).disabled(!canUpdate)
+                    .help("Add what was said since the last update (⌘R)").keyboardShortcut("r")
             }
         }
-        .environment(\.blockLanguage, CallTextDirection.language(of: shown.followUps))
+        .frame(height: 28)
+    }
+}
+
+/// Questions the user could ask.
+private struct FollowUps: View {
+    let items: [String]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionLabel("You could ask")
+            if items.isEmpty {
+                Text("Questions worth asking show up as the call goes on.").font(.system(size: 13)).foregroundStyle(Theme.muted)
+            }
+            ForEach(Array(items.prefix(3).enumerated()), id: \.offset) { _, text in
+                Text(text)
+                    .font(.system(size: 13)).foregroundStyle(Theme.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+                    .directed(by: text)
+                    .padding(.horizontal, 12).padding(.vertical, 9)
+                    .card(radius: Theme.innerRadius)
+            }
+        }
+        .environment(\.blockLanguage, CallTextDirection.language(of: items))
     }
 }
 

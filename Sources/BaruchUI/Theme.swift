@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Colours, radii and type, taken from Meridian: zinc neutrals, one violet accent, soft tints for status.
+/// Colours, radii and type, taken from Meridian: zinc neutrals, soft tints for status, and one accent, which here is teal.
 enum Theme {
     static let window = dynamic(0xFAFAFA, 0x09090B)
     static let card = dynamic(0xFFFFFF, 0x18181B)
@@ -14,14 +14,14 @@ enum Theme {
     /// The lightest text used anywhere; still 4.5:1 on cards and fills.
     static let muted = dynamic(0x6B6B74, 0xA1A1AA)
 
-    static let brand = dynamic(0x6A41F5, 0x6A41F5)
-    /// For thin or small things (progress, carets), where the button violet is too dark on black.
-    static let accent = dynamic(0x6A41F5, 0x9B83FF)
-    static let brandPressed = dynamic(0x5A32D9, 0x7C5CFF)
-    static let brandText = dynamic(0x5A32D9, 0xC3B4FF)
-    static let brandTint = dynamic(0xF3F0FF, 0x211D35)
-    static let brandWash = dynamic(0xF9F7FF, 0x1C1928)
-    static let brandBorder = dynamic(0xE0D8FF, 0x3A3160)
+    static let brand = dynamic(0x0F766E, 0x0F766E)
+    /// For thin or small things (progress, carets), where the button teal is too dark on black.
+    static let accent = dynamic(0x0F766E, 0x2DD4BF)
+    static let brandPressed = dynamic(0x115E59, 0x0B5F59)
+    static let brandText = dynamic(0x115E59, 0x5EEAD4)
+    static let brandTint = dynamic(0xE3F6F3, 0x122B2A)
+    static let brandWash = dynamic(0xF4FBFA, 0x131F1F)
+    static let brandBorder = dynamic(0xB9E3DD, 0x21504C)
 
     static let recording = dynamic(0xE11D48, 0xFB5D7C)
     static let amberText = dynamic(0x92400E, 0xFCD34D)

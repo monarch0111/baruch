@@ -20,7 +20,7 @@ public struct ProblemBanner: View {
 
     public var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: isWarning ? "clock.badge.exclamationmark" : "exclamationmark.triangle.fill")
+            Image(systemName: icon)
                 .foregroundStyle(foreground)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: compact ? 2 : 6) {
@@ -43,7 +43,19 @@ public struct ProblemBanner: View {
 
     private var shape: RoundedRectangle { .init(cornerRadius: compact ? Theme.innerRadius : Theme.cardRadius, style: .continuous) }
     private var foreground: Color { isWarning ? Theme.amberText : Theme.redText }
-    private var isWarning: Bool { if case .usageLimit = problem { true } else { false } }
+    private var isWarning: Bool {
+        switch problem {
+        case .usageLimit, .noSound: true
+        default: false
+        }
+    }
+    private var icon: String {
+        switch problem {
+        case .usageLimit: "clock.badge.exclamationmark"
+        case .noSound: "speaker.slash.fill"
+        default: "exclamationmark.triangle.fill"
+        }
+    }
 
     private var title: String {
         switch problem {
@@ -52,6 +64,7 @@ public struct ProblemBanner: View {
         case .claudeNotInstalled: "Claude Code isn't installed"
         case .claudeNotLoggedIn: "Claude Code isn't logged in"
         case .usageLimit: "Claude usage limit reached"
+        case .noSound(let app): "No sound from \(app) yet"
         case .other: "Something went wrong"
         }
     }
@@ -73,6 +86,7 @@ public struct ProblemBanner: View {
         case .usageLimit(let resets):
             let when = resets.map { "after \($0.formatted(date: .omitted, time: .shortened))" } ?? "when it resets"
             return callEnded ? "The notes can be written \(when)." : "Still transcribing. Notes catch up \(when)."
+        case .noSound: return "If someone is talking, check that the call or its browser tab isn't muted."
         case .other(let text): return text
         }
     }
@@ -89,7 +103,7 @@ public struct ProblemBanner: View {
         switch problem {
         case .microphonePermission, .screenRecordingPermission: "Open Settings"
         case .claudeNotInstalled, .claudeNotLoggedIn: "Check again"
-        case .usageLimit, .other: nil
+        case .usageLimit, .noSound, .other: nil
         }
     }
 }

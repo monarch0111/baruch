@@ -19,11 +19,11 @@ struct Screen: Identifiable {
 @MainActor enum Screens {
     static let all: [Screen] = [
         // 1. Before a call
-        Screen("1-before-call-ready", 620, 720) { pre(PreCall(apps: Samples.apps, account: Samples.account), CallSetup(appID: "chrome", windowID: "w1")) },
-        Screen("1-before-call-detected", 620, 780) { pre(PreCall(apps: Samples.apps, detectedAppID: "chrome", account: Samples.account), CallSetup(appID: "chrome", windowID: "w1", background: Samples.backgroundEnglish)) },
-        Screen("1-before-call-hebrew", 620, 740) { pre(PreCall(apps: Samples.apps, account: Samples.account, hebrewModelReady: false), CallSetup(appID: "chrome", background: Samples.backgroundHebrew)) },
-        Screen("1-before-call-language-set", 620, 720) { pre(PreCall(apps: Samples.apps, account: Samples.account), CallSetup(appID: "chrome", language: .hebrew)) },
-        Screen("1-before-call-starting", 620, 720) { pre(PreCall(apps: Samples.apps, account: Samples.account, isStarting: true), CallSetup(appID: "chrome", windowID: "w1")) },
+        Screen("1-before-call-ready", 620, 720) { pre(PreCall(apps: Samples.apps, account: Samples.account), CallSetup(appID: "chrome", userName: "Dana")) },
+        Screen("1-before-call-detected", 620, 780) { pre(PreCall(apps: Samples.apps, detectedAppID: "chrome", account: Samples.account), CallSetup(appID: "chrome", userName: "Dana", participants: "Maya, Tom", background: Samples.backgroundEnglish)) },
+        Screen("1-before-call-hebrew", 620, 740) { pre(PreCall(apps: Samples.apps, account: Samples.account, hebrewModelReady: false), CallSetup(appID: "chrome", language: .hebrew, userName: "דנה", participants: "מאיה, תומר", background: Samples.backgroundHebrew)) },
+        Screen("1-before-call-language-set", 620, 720) { pre(PreCall(apps: Samples.apps, account: Samples.account), CallSetup(appID: "chrome", language: .hebrew, userName: "Dana")) },
+        Screen("1-before-call-starting", 620, 720) { pre(PreCall(apps: Samples.apps, account: Samples.account, isStarting: true), CallSetup(appID: "chrome", userName: "Dana")) },
 
         // 2. During a call
         live("2-live-answer", Samples.live(sharing: "s1")),
@@ -42,11 +42,19 @@ struct Screen: Identifiable {
         live("2-live-language-corrected", Samples.live(.hebrew, setting: .hebrew)),
         live("2-live-mixed-transcript", Samples.live(transcript: Samples.transcriptMixed), tab: .transcript),
 
+        live("2-live-updating", Samples.edited(Samples.live()) { $0.isUpdatingNotes = true }),
+        live("2-live-no-sound", Samples.live(answers: [], notes: LiveNotes(), problems: [.noSound("Google Chrome")], transcript: [])),
+        Screen("2-window-live", 1120, 760, chrome: true) { LiveWindowDemo(call: Samples.live()) },
+        Screen("2-window-live-hebrew", 1120, 760, chrome: true) { LiveWindowDemo(call: Samples.live(.hebrew, setting: .hebrew)) },
+        Screen("2-window-live-reading-old-call", 1120, 760, chrome: true) { LiveWindowDemo(call: Samples.live(), selection: Samples.report.id) },
+
         // 3. After a call
         Screen("3-after-call", 760, 780) { report(Samples.report) },
         Screen("3-after-call-transcript", 760, 780) { report(Samples.report, tab: .transcript) },
         Screen("3-after-call-no-actions", 760, 560) { report(Samples.edited(Samples.report) { $0.actionItems = []; $0.decisions = [] }) },
         Screen("3-after-call-writing", 760, 360) { report(Samples.edited(Samples.report) { $0.state = .writing }) },
+        Screen("3-after-call-not-written", 760, 560) { report(Samples.edited(Samples.report) { $0.state = .notWritten; $0.summary = Samples.notes.summary; $0.decisions = Samples.notes.decisions }) },
+        Screen("3-after-call-app-quit", 760, 560) { report(Samples.edited(Samples.report) { $0.problem = .other("The meeting app quit, so Baruch stopped listening.") }) },
         Screen("3-after-call-mixed-transcript", 760, 780) { report(Samples.edited(Samples.report) { $0.transcript = Samples.timed(Samples.transcriptMixed, from: $0.date) }, tab: .transcript) },
         Screen("3-after-call-hebrew", 760, 780) { report(Samples.reportHebrew) },
         Screen("3-after-call-hebrew-transcript", 760, 780) { report(Samples.reportHebrew, tab: .transcript) },
@@ -74,25 +82,26 @@ struct Screen: Identifiable {
 
         // 7. Problems
         Screen("7-problem-permissions", 620, 960) { pre(PreCall(apps: [], account: Samples.account, problems: [.screenRecordingPermission, .microphonePermission]), CallSetup()) },
-        Screen("7-problem-claude-missing", 620, 840) { pre(PreCall(apps: Samples.apps, account: .notInstalled, problems: [.claudeNotInstalled]), CallSetup(appID: "chrome")) },
-        Screen("7-problem-claude-logged-out", 620, 840) { pre(PreCall(apps: Samples.apps, account: .notLoggedIn, problems: [.claudeNotLoggedIn]), CallSetup(appID: "chrome")) },
-        live("7-problem-usage-limit-live", Samples.live(problem: .usageLimit(resets: Samples.day(0, 15, 0)))),
-        live("7-problem-logged-out-live", Samples.live(answers: [], notes: LiveNotes(), problem: .claudeNotLoggedIn)),
+        Screen("7-problem-claude-missing", 620, 840) { pre(PreCall(apps: Samples.apps, account: .notInstalled, problems: [.claudeNotInstalled]), CallSetup(appID: "chrome", userName: "Dana")) },
+        Screen("7-problem-claude-logged-out", 620, 840) { pre(PreCall(apps: Samples.apps, account: .notLoggedIn, problems: [.claudeNotLoggedIn]), CallSetup(appID: "chrome", userName: "Dana")) },
+        live("7-problem-usage-limit-live", Samples.live(problems: [.usageLimit(resets: Samples.day(0, 15, 0))])),
+        live("7-problem-logged-out-live", Samples.live(answers: [], notes: LiveNotes(), problems: [.claudeNotLoggedIn])),
         Screen("7-problem-usage-limit-after", 760, 420) { report(Samples.edited(Samples.report) { $0.state = .failed(.usageLimit(resets: Samples.day(0, 15, 0))) }) },
 
         Screen("8-app-icon") { AppIconDemo() },
     ]
 
-    static let liveActions = LiveCallActions(pause: {}, resume: {}, stop: {}, hide: {}, answerNow: {}, share: { _ in }, setLanguage: { _ in }, copy: { _ in }, fix: { _ in })
+    static let liveActions = LiveCallActions(stop: {}, answerNow: {}, updateNotes: {}, answerAutomatically: { _ in }, copy: { _ in }, fix: { _ in }, hide: {})
+    static let reportActions = CallReportActions(copyMarkdown: {}, exportMarkdown: {}, retry: {}, delete: {}, rename: { _ in }, fix: { _ in })
 
     private static func pre(_ model: PreCall, _ setup: CallSetup) -> PreCallDemo { PreCallDemo(model: model, setup: setup) }
 
     private static func live(_ name: String, _ call: LiveCall, tab: LivePanelView.Tab = .notes) -> Screen {
-        Screen(name, 400, 760) { LivePanelView(call, levels: Samples.levels, tab: tab, actions: liveActions) }
+        Screen(name, 400, 760) { LivePanelView(call, levels: { Samples.levels }, tab: tab, actions: liveActions) }
     }
 
     private static func report(_ report: CallReport, tab: CallReportView.Tab = .notes) -> CallReportView {
-        CallReportView(report, tab: tab, actions: CallReportActions(copyMarkdown: {}, exportMarkdown: {}, retry: {}, fix: { _ in }))
+        CallReportView(report, tab: tab, actions: Screens.reportActions)
     }
 
     private static func setup(_ name: String, _ model: HebrewSetup) -> Screen {
@@ -102,7 +111,7 @@ struct Screen: Identifiable {
     private static func menu(_ name: String, call: LiveCall?, detected: MeetingApp? = nil) -> Screen {
         Screen(name) {
             MenuBarView(call: call, detectedApp: detected, recent: Samples.history, panelVisible: true,
-                        actions: .init(start: {}, pause: {}, resume: {}, stop: {}, togglePanel: {}, openMain: {}, quit: {}, open: { _ in }))
+                        actions: .init(start: {}, stop: {}, togglePanel: {}, openMain: {}, quit: {}, open: { _ in }))
         }
     }
 }
@@ -124,11 +133,36 @@ struct HistoryDemo: View {
     var body: some View {
         LibraryView(calls: calls, search: $search, selection: $selection, delete: { _ in }) {
             if selection == nil {
-                PreCallDemo(model: PreCall(apps: Samples.apps, account: Samples.account), setup: CallSetup(appID: "chrome"))
+                PreCallDemo(model: PreCall(apps: Samples.apps, account: Samples.account), setup: CallSetup(appID: "chrome", userName: "Dana"))
             } else {
                 CallReportView(selection == Samples.reportHebrew.id ? Samples.reportHebrew : Samples.report,
-                               actions: CallReportActions(copyMarkdown: {}, exportMarkdown: {}, retry: {}, fix: { _ in }))
+                               actions: Screens.reportActions)
                     .id(selection)
+            }
+        }
+    }
+}
+
+/// The main window during a call.
+struct LiveWindowDemo: View {
+    let call: LiveCall
+    @State var search = ""
+    @State var selection: UUID?
+    private let id = UUID()
+
+    init(call: LiveCall, selection: UUID? = nil) {
+        self.call = call
+        _selection = State(initialValue: selection ?? id)
+    }
+
+    var body: some View {
+        LibraryView(calls: Samples.history, ongoing: OngoingCall(id: id, title: call.title, status: call.status, clock: call.clock),
+                    search: $search, selection: $selection, delete: { _ in }) {
+            if selection == Samples.report.id {
+                CallReportView(Samples.report, actions: Screens.reportActions)
+            } else {
+                LivePanelView(call, levels: { Samples.levels }, actions: LiveCallActions(
+                    stop: {}, answerNow: {}, updateNotes: {}, answerAutomatically: { _ in }, copy: { _ in }, fix: { _ in }, float: {}))
             }
         }
     }

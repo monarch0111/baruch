@@ -3,13 +3,15 @@ import SwiftUI
 /// Content for `MenuBarExtra` with `.menuBarExtraStyle(.window)`.
 public struct MenuBarView: View {
     public struct Actions {
-        var start, pause, resume, stop, togglePanel, openMain, quit: @MainActor () -> Void
+        var start, stop, togglePanel, openMain, quit: @MainActor () -> Void
+        var pause, resume: (@MainActor () -> Void)?
         var open: @MainActor (PastCall.ID) -> Void
 
         /// `start` takes notes for the detected app, or opens the new-call screen when there is none.
-        public init(start: @escaping @MainActor () -> Void, pause: @escaping @MainActor () -> Void, resume: @escaping @MainActor () -> Void,
-                    stop: @escaping @MainActor () -> Void, togglePanel: @escaping @MainActor () -> Void, openMain: @escaping @MainActor () -> Void,
-                    quit: @escaping @MainActor () -> Void, open: @escaping @MainActor (PastCall.ID) -> Void) {
+        /// Without `pause` and `resume` there is no Pause button.
+        public init(start: @escaping @MainActor () -> Void, stop: @escaping @MainActor () -> Void, togglePanel: @escaping @MainActor () -> Void,
+                    openMain: @escaping @MainActor () -> Void, quit: @escaping @MainActor () -> Void, open: @escaping @MainActor (PastCall.ID) -> Void,
+                    pause: (@MainActor () -> Void)? = nil, resume: (@MainActor () -> Void)? = nil) {
             (self.start, self.pause, self.resume, self.stop) = (start, pause, resume, stop)
             (self.togglePanel, self.openMain, self.quit, self.open) = (togglePanel, openMain, quit, open)
         }
@@ -66,10 +68,10 @@ public struct MenuBarView: View {
             }
             Text(call.title).font(.system(size: 12)).foregroundStyle(Theme.muted).lineLimit(1)
             HStack(spacing: 6) {
-                if call.status == .paused {
-                    Button("Resume", systemImage: "play.fill", action: actions.resume).buttonStyle(PillButtonStyle(kind: .primary))
-                } else {
-                    Button("Pause", systemImage: "pause.fill", action: actions.pause).buttonStyle(PillButtonStyle())
+                if call.status == .paused, let resume = actions.resume {
+                    Button("Resume", systemImage: "play.fill", action: resume).buttonStyle(PillButtonStyle(kind: .primary))
+                } else if let pause = actions.pause {
+                    Button("Pause", systemImage: "pause.fill", action: pause).buttonStyle(PillButtonStyle())
                         .disabled(call.status != .listening)
                 }
                 Button("Stop", systemImage: "stop.fill", action: actions.stop).buttonStyle(PillButtonStyle())
@@ -88,7 +90,7 @@ public struct MenuBarView: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(detectedApp.map { "On a call in \($0.name)?" } ?? "Not listening")
                         .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
-                    Text(detectedApp == nil ? "Baruch offers to start when a call does." : "It just started using the microphone.")
+                    Text(detectedApp == nil ? "Notes from your calls stay on this Mac." : "It just started using the microphone.")
                         .font(.system(size: 12)).foregroundStyle(Theme.muted).lineLimit(1)
                 }
             }

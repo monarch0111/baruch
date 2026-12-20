@@ -92,11 +92,11 @@ public struct BaruchAppIcon: View {
             pen
         }
         .frame(width: tileSide, height: tileSide)
-        .background(gradient(0x4C3C7A, 0x1A1230))
+        .background(gradient(0x1F6B66, 0x072423))
         .clipShape(tile)
         .overlay {
-            // A lilac rim all the way round keeps the dark tile visible on dark backgrounds.
-            tile.strokeBorder(LinearGradient(colors: [hex(0xCFC2FF, 0.6), hex(0xA592E8, 0.5)], startPoint: .top, endPoint: .bottom),
+            // A pale teal rim all the way round keeps the dark tile visible on dark backgrounds.
+            tile.strokeBorder(LinearGradient(colors: [hex(0xB5F2E8, 0.6), hex(0x6CC9BD, 0.5)], startPoint: .top, endPoint: .bottom),
                               lineWidth: detail == .full ? max(0.5, u * 0.8) : 0.75)
         }
         .background(tile.fill(.black).shadow(color: .black.opacity(0.3), radius: u * 1.5, y: u * 1.2).padding(1))
@@ -111,7 +111,7 @@ public struct BaruchAppIcon: View {
         case .tiny: Path { $0.addLines([.init(x: 11, y: 66), .init(x: 24, y: 42), .init(x: 38, y: 82), .init(x: 52, y: 66)]) }
             .strokedPath(StrokeStyle(lineWidth: 11, lineCap: .round, lineJoin: .round))
         }
-        return paint(path, gradient(0xF6F1FF, detail == .full ? 0x8A63FF : 0xB59AFF, .leading, .trailing))
+        return paint(path, gradient(0xEFFDFA, detail == .full ? 0x2DD4BF : 0x7FE7D8, .leading, .trailing))
     }
 
     @ViewBuilder private var pen: some View {

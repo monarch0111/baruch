@@ -1,13 +1,16 @@
 import SwiftUI
 
 public struct CallReportActions {
-    var copyMarkdown, exportMarkdown, retry: @MainActor () -> Void
+    var copyMarkdown, exportMarkdown, retry, delete: @MainActor () -> Void
+    var rename: @MainActor (String) -> Void
     var fix: @MainActor (Problem) -> Void
 
-    /// `retry` writes the notes again after a failure.
+    /// `retry` writes the notes after a failure, or when the call ended without them. `delete` should ask first.
     public init(copyMarkdown: @escaping @MainActor () -> Void, exportMarkdown: @escaping @MainActor () -> Void,
-                retry: @escaping @MainActor () -> Void, fix: @escaping @MainActor (Problem) -> Void) {
-        (self.copyMarkdown, self.exportMarkdown, self.retry, self.fix) = (copyMarkdown, exportMarkdown, retry, fix)
+                retry: @escaping @MainActor () -> Void, delete: @escaping @MainActor () -> Void,
+                rename: @escaping @MainActor (String) -> Void, fix: @escaping @MainActor (Problem) -> Void) {
+        (self.copyMarkdown, self.exportMarkdown, self.retry) = (copyMarkdown, exportMarkdown, retry)
+        (self.delete, self.rename, self.fix) = (delete, rename, fix)
     }
 }
 
@@ -17,16 +20,20 @@ public struct CallReportView: View {
     let report: CallReport
     let actions: CallReportActions
     @State private var tab: Tab
+    @State private var title: String
+    @FocusState private var editingTitle: Bool
 
     public init(_ report: CallReport, tab: Tab = .notes, actions: CallReportActions) {
         (self.report, self.actions) = (report, actions)
         self._tab = State(initialValue: tab)
+        self._title = State(initialValue: report.title)
     }
 
     public var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 header
+                if let problem = report.problem { ProblemBanner(problem, onFix: actions.fix) }
                 PillTabs(title: "Show", options: [("Notes", .notes), ("Transcript", .transcript)], selection: $tab)
                 if tab == .notes { notes } else { transcript }
             }
@@ -41,13 +48,18 @@ public struct CallReportView: View {
     private var header: some View {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(report.title)
+                TextField("Title", text: $title, axis: .vertical)
+                    .textFieldStyle(.plain)
                     .font(.system(size: 22, weight: .semibold)).tracking(-0.4)
                     .foregroundStyle(Theme.text)
-                    .writingDirection(strategy: .contentBased)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
-                    .accessibilityAddTraits(.isHeader)
+                    .directed(by: title)
+                    .focused($editingTitle)
+                    .onSubmit { editingTitle = false }
+                    .onExitCommand { title = report.title; editingTitle = false }
+                    .onChange(of: editingTitle) { if !editingTitle { saveTitle() } }
+                    .onDisappear(perform: saveTitle)
+                    .help("Click to rename")
+                    .accessibilityLabel("Call title")
                 Text("\(report.date.formatted(date: .abbreviated, time: .shortened)) · \(durationText(report.duration)) · \(report.appName)")
                     .font(.system(size: 12)).foregroundStyle(Theme.muted)
             }
@@ -57,11 +69,18 @@ public struct CallReportView: View {
                     .help("Copy as Markdown (⇧⌘C)").keyboardShortcut("c", modifiers: [.command, .shift])
                 Button("Export…", systemImage: "square.and.arrow.up", action: actions.exportMarkdown)
                     .help("Save as a Markdown file (⌘E)").keyboardShortcut("e")
+                Button("Delete…", systemImage: "trash", action: actions.delete).buttonStyle(IconButtonStyle()).help("Delete this call")
             }
             .buttonStyle(PillButtonStyle())
             .fixedSize()
             .disabled(report.state == .writing)
         }
+    }
+
+    private func saveTitle() {
+        let new = title.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        title = new.isEmpty ? report.title : new
+        if title != report.title { actions.rename(title) }
     }
 
     // MARK: Notes
@@ -74,23 +93,18 @@ public struct CallReportView: View {
                 Text("Writing up the call. The transcript is already saved.").font(.system(size: 13)).foregroundStyle(Theme.body)
             }
             .padding(16).frame(maxWidth: .infinity, alignment: .leading).card()
+            draft
         case .failed(let problem):
             VStack(alignment: .leading, spacing: 10) {
                 ProblemBanner(afterCall: problem, onFix: actions.fix)
-                HStack {
-                    Text("The transcript is saved.").font(.system(size: 13)).foregroundStyle(Theme.muted)
-                    Spacer()
-                    Button("Write the notes now", action: actions.retry).buttonStyle(PillButtonStyle(kind: .primary))
-                }
+                writeNow("The transcript is saved.")
             }
+            draft
+        case .notWritten:
+            writeNow("This call ended before its final notes were written.").padding(16).card()
+            draft
         case .ready:
-            section("Summary") {
-                Text(report.summary.isEmpty ? "There wasn't enough said to summarize." : report.summary)
-                    .font(.system(size: 15)).foregroundStyle(Theme.text).lineSpacing(5)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
-                    .directed(by: report.summary)
-            }
+            section("Summary") { summary(report.summary.isEmpty ? "There wasn't enough said to summarize." : report.summary) }
             section("Action items", count: report.actionItems.count) {
                 if report.actionItems.isEmpty {
                     none("Nobody took on a task in this call.")
@@ -108,6 +122,28 @@ public struct CallReportView: View {
                 if report.decisions.isEmpty { none("Nothing was decided.") } else { BulletList(items: report.decisions, size: 14) }
             }
         }
+    }
+
+    private func writeNow(_ text: String) -> some View {
+        HStack {
+            Text(text).font(.system(size: 13)).foregroundStyle(Theme.body)
+            Spacer()
+            Button("Write the notes now", action: actions.retry).buttonStyle(PillButtonStyle(kind: .primary))
+        }
+    }
+
+    /// The last notes from during the call, while there are no final ones.
+    @ViewBuilder private var draft: some View {
+        if !report.summary.isEmpty { section("Summary from during the call") { summary(report.summary) } }
+        if !report.decisions.isEmpty { section("Decisions", count: report.decisions.count) { BulletList(items: report.decisions, size: 14) } }
+    }
+
+    private func summary(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 15)).foregroundStyle(Theme.text).lineSpacing(5)
+            .fixedSize(horizontal: false, vertical: true)
+            .textSelection(.enabled)
+            .directed(by: text)
     }
 
     private func section(_ title: String, count: Int = 0, @ViewBuilder content: () -> some View) -> some View {

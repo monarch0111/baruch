@@ -21,8 +21,8 @@ struct DemoApp: App {
         .defaultSize(width: 1100, height: 820)
         MenuBarExtra {
             MenuBarView(call: player.call, detectedApp: nil, recent: Samples.history, panelVisible: true,
-                        actions: .init(start: { player.play() }, pause: { player.pause() }, resume: { player.resume() }, stop: { player.stop() },
-                                       togglePanel: { player.togglePanel() }, openMain: {}, quit: { NSApp.terminate(nil) }, open: { _ in }))
+                        actions: .init(start: { player.play() }, stop: { player.stop() }, togglePanel: { player.togglePanel() }, openMain: {},
+                                       quit: { NSApp.terminate(nil) }, open: { _ in }, pause: { player.pause() }, resume: { player.resume() }))
         } label: {
             MenuBarIcon(status: player.call?.status)
         }
@@ -125,9 +125,10 @@ private struct PlayerView: View {
 
     var body: some View {
         if let call = player.call {
-            LivePanelView(call, levels: player.levels, actions: LiveCallActions(
-                pause: { player.pause() }, resume: { player.resume() }, stop: { player.stop() }, hide: { player.togglePanel() }, answerNow: {},
-                share: { player.call?.sharingID = $0 }, setLanguage: { player.call?.language = $0 }, copy: { _ in }, fix: { _ in }))
+            LivePanelView(call, levels: { player.levels }, actions: LiveCallActions(
+                stop: { player.stop() }, answerNow: {}, updateNotes: {}, answerAutomatically: { player.call?.answersAutomatically = $0 },
+                copy: { _ in }, fix: { _ in }, hide: { player.togglePanel() }, pause: { player.pause() }, resume: { player.resume() },
+                share: { player.call?.sharingID = $0 }, setLanguage: { player.call?.language = $0 }))
         }
     }
 }

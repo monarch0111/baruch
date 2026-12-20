@@ -1,8 +1,10 @@
 import SwiftUI
 
 /// The main window: past calls and search on the left, the selected call (or a new one) on the right.
+/// A call in progress stays pinned at the top, so the user can read old calls and come back to it.
 public struct LibraryView<Detail: View>: View {
     let calls: [PastCall]
+    let ongoing: OngoingCall?
     @Binding var search: String
     @Binding var selection: PastCall.ID?
     let delete: @MainActor (PastCall.ID) -> Void
@@ -10,9 +12,11 @@ public struct LibraryView<Detail: View>: View {
     @FocusState private var searching: Bool
 
     /// `calls` is newest first and already filtered by `search`. A nil `selection` shows the new-call screen.
-    public init(calls: [PastCall], search: Binding<String>, selection: Binding<PastCall.ID?>,
+    /// Selecting `ongoing` uses its id, like any other call.
+    public init(calls: [PastCall], ongoing: OngoingCall? = nil, search: Binding<String>, selection: Binding<PastCall.ID?>,
                 delete: @escaping @MainActor (PastCall.ID) -> Void, @ViewBuilder detail: () -> Detail) {
-        (self.calls, self._search, self._selection, self.delete) = (calls, search, selection, delete)
+        (self.calls, self.ongoing) = (calls, ongoing)
+        (self._search, self._selection, self.delete) = (search, selection, delete)
         self.detail = detail()
     }
 
@@ -20,7 +24,7 @@ public struct LibraryView<Detail: View>: View {
         NavigationSplitView {
             VStack(spacing: 0) {
                 VStack(spacing: 8) {
-                    newCall
+                    if let ongoing { live(ongoing) } else { newCall }
                     searchField
                 }
                 .padding(.horizontal, 12).padding(.bottom, 8)
@@ -31,6 +35,28 @@ public struct LibraryView<Detail: View>: View {
             detail
         }
         .tint(Theme.accent)
+    }
+
+    private func live(_ call: OngoingCall) -> some View {
+        Button { selection = call.id } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    ListeningIndicator(status: call.status)
+                    Spacer()
+                    ElapsedTime(clock: call.clock)
+                }
+                Text(call.title).font(.system(size: 12)).foregroundStyle(Theme.muted).lineLimit(1)
+                    .writingDirection(strategy: .contentBased)
+            }
+            .padding(.horizontal, 12).padding(.vertical, 9)
+            .card(radius: Theme.innerRadius, fill: selection == call.id ? Theme.brandTint : Theme.card,
+                  border: selection == call.id ? Theme.brandBorder : Theme.border)
+            .contentShape(.rect(cornerRadius: Theme.innerRadius))
+        }
+        .buttonStyle(.plain)
+        .keyboardShortcut("l")
+        .help("Back to the call (⌘L)")
+        .accessibilityAddTraits(selection == call.id ? .isSelected : [])
     }
 
     private var newCall: some View {
@@ -79,7 +105,7 @@ public struct LibraryView<Detail: View>: View {
                     ForEach(group.calls) { call in
                         row(call)
                             .listRowBackground(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(call.id == selection ? Theme.brandTint : .clear).padding(.horizontal, 8))
-                            .contextMenu { Button("Delete", role: .destructive) { delete(call.id) } }
+                            .contextMenu { Button("Delete…", role: .destructive) { delete(call.id) } }
                     }
                 } header: {
                     Text(group.title).font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.muted)
@@ -88,7 +114,7 @@ public struct LibraryView<Detail: View>: View {
         }
         .listStyle(.sidebar)
         .scrollContentBackground(.hidden)
-        .onDeleteCommand { if let selection { delete(selection) } }
+        .onDeleteCommand { if let selection, selection != ongoing?.id { delete(selection) } }
     }
 
     private func row(_ call: PastCall) -> some View {
@@ -101,6 +127,9 @@ public struct LibraryView<Detail: View>: View {
             }
             Text("\(when(call.date)) · \(durationText(call.duration)) · \(call.appName)")
                 .font(.system(size: 11)).foregroundStyle(Theme.muted).lineLimit(1)
+            if let status = call.status {
+                Text(status).font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.brandText).lineLimit(1)
+            }
         }
         .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
