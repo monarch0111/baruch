@@ -68,7 +68,7 @@ struct MainView: View {
                 .task { if !AutomatedRun.isRequested { await model.refresh() } }
                 // Coming back from System Settings or Terminal, where things get fixed.
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-                    if !AutomatedRun.isRequested { Task { await model.refresh() } }
+                    if !AutomatedRun.isRequested { Task { await model.refresh(mayAsk: false) } }
                 }
         }
     }
@@ -91,7 +91,7 @@ private struct MenuBarContent: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        MenuBarView(call: model.liveCall, detectedApp: nil, recent: model.pastCalls, panelVisible: model.panelVisible, actions: .init(
+        MenuBarView(call: model.liveCall, detectedApp: nil, recent: model.pastCalls(matching: ""), panelVisible: model.panelVisible, actions: .init(
             start: { show(nil) }, stop: { Task { await model.session.stop() } }, togglePanel: { model.togglePanel() },
             openMain: { show(model.ongoing?.id ?? model.selection) }, quit: { NSApp.terminate(nil) }, open: { show($0) }))
     }

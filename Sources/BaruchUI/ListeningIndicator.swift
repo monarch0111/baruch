@@ -14,9 +14,10 @@ struct ListeningIndicator: View {
                     Circle().fill(Theme.recording).frame(width: 9, height: 9)
                         .background {
                             Circle().fill(Theme.recording.opacity(0.35))
-                                .scaleEffect(pulsing ? 2.1 : 1)
-                                .opacity(pulsing ? 0 : 1)
-                                .animation(reduceMotion ? nil : .easeOut(duration: 1.6).repeatForever(autoreverses: false), value: pulsing)
+                                // Only these two repeat. Animating the whole view would also repeat its move into place.
+                                .animation(reduceMotion ? nil : .easeOut(duration: 1.6).repeatForever(autoreverses: false)) {
+                                    $0.scaleEffect(pulsing ? 2.1 : 1).opacity(pulsing ? 0 : 1)
+                                }
                         }
                         .onAppear { pulsing = !reduceMotion }
                         .onDisappear { pulsing = false }

@@ -55,10 +55,11 @@ final class AppModel {
 
     // MARK: Before a call
 
-    /// Looks again at everything that can change outside the app.
-    func refresh() async {
+    /// Looks again at everything that can change outside the app. Without permission, listing the apps makes macOS ask for it,
+    /// so `mayAsk` is false when nobody clicked anything; closing that question would otherwise bring it right back.
+    func refresh(mayAsk: Bool = true) async {
         hebrew.hasWhisper = HebrewModel.hasWhisper
-        await session.refreshApps()
+        if mayAsk || CGPreflightScreenCaptureAccess() { await session.refreshApps() }
         permissionProblems = []
         if !CGPreflightScreenCaptureAccess() { permissionProblems.append(.screenRecordingPermission) }
         if [.denied, .restricted].contains(AVCaptureDevice.authorizationStatus(for: .audio)) { permissionProblems.append(.microphonePermission) }
@@ -193,7 +194,9 @@ final class AppModel {
     // MARK: Saved calls
 
     /// Every saved call that matches the search, newest first, without the one in progress.
-    var pastCalls: [PastCall] {
+    var pastCalls: [PastCall] { pastCalls(matching: search) }
+
+    func pastCalls(matching search: String) -> [PastCall] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         let liveID = isLive ? session.callID : nil
         return library.calls.compactMap { call in
