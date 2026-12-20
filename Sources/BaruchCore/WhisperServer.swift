@@ -69,8 +69,27 @@ final class WhisperServer: @unchecked Sendable {
             heard = try await listen(to: samples, window: Self.wholeWindow)  // Rare: it was unsure or repeated itself.
         }
         // Real speech, even noisy, stays above -0.2. Invented phrases are mostly below -0.4.
-        return heard.sureness < -0.4 && speech < 0.9 ? "" : heard.text
+        guard heard.sureness >= -0.4 || speech >= 0.9 else { return "" }
+        let text = heard.text.filter { !Self.directionMarks.contains($0) }.trimmingCharacters(in: .whitespaces)
+        return Self.isMadeUp(text) ? "" : text
     }
+
+    /// Whisper puts these at the start of some lines, which upsets how they show.
+    private static let directionMarks: Set<Character> = ["\u{200E}", "\u{200F}", "\u{202A}", "\u{202B}", "\u{202C}", "\u{202D}", "\u{202E}",
+                                                          "\u{2066}", "\u{2067}", "\u{2068}", "\u{2069}"]
+
+    /// What Whisper says by itself when it hears only noise or the other side's voice from the speakers: it learned
+    /// from subtitled videos, which end with thanks. In an hour-long call it heard "thank you very much" 51 times
+    /// that nobody said. Someone really saying only this loses little.
+    static func isMadeUp(_ text: String) -> Bool {
+        let words = text.filter { $0.isLetter || $0.isWhitespace }.split(separator: " ").joined(separator: " ")
+        return madeUp.contains(words)
+    }
+
+    private static let madeUp: Set<String> = [
+        "תודה רבה", "תודה רבה לכם", "תודה רבה לך", "תודה שצפיתם", "תודה על הצפייה", "תודה רבה על הצפייה",
+        "תודה רבה שצפיתם", "תרגום ותזמון", "כתוביות", "Thank you", "Thank you very much", "Thanks for watching",
+    ]
 
     /// 30 seconds, in Whisper's steps of 20 ms.
     private static let wholeWindow = 1500
