@@ -117,9 +117,11 @@ public struct PreCall: Equatable {
     /// Whether Baruch can work out the language itself. The choice is hidden until it can.
     public var offersAutomaticLanguage: Bool
     public var isStarting: Bool
+    /// The user pressed Start before there was a call, so Baruch starts when one begins.
+    public var isWaiting: Bool
 
     public init(apps: [MeetingApp] = [], automaticApp: AutomaticApp? = nil, account: ClaudeAccount = .checking,
-                problems: [Problem] = [], hebrewModelReady: Bool = true, offersAutomaticLanguage: Bool = false, isStarting: Bool = false) {
+                problems: [Problem] = [], hebrewModelReady: Bool = true, offersAutomaticLanguage: Bool = false, isStarting: Bool = false, isWaiting: Bool = false) {
         self.apps = apps
         self.automaticApp = automaticApp
         self.account = account
@@ -127,6 +129,7 @@ public struct PreCall: Equatable {
         self.hebrewModelReady = hebrewModelReady
         self.offersAutomaticLanguage = offersAutomaticLanguage
         self.isStarting = isStarting
+        self.isWaiting = isWaiting
     }
 }
 

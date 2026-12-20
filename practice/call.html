@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Practice call</title>
+<style>
+  :root { color-scheme: light dark; --bg: light-dark(#f6f6f5, #0b0c0c); --card: light-dark(#fff, #17191a); --line: light-dark(#e2e2df, #2a2d2e);
+          --text: light-dark(#1b1c1c, #f0f1f0); --muted: light-dark(#646866, #9ba19e); --accent: #0f766e; --end: #b3372f }
+  * { box-sizing: border-box }
+  body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui; display: grid; place-items: center; padding: 24px }
+  main { width: min(560px, 100%) }
+  h1 { font-size: 24px; margin: 0 0 4px }
+  p { margin: 0; color: var(--muted) }
+  button { font: inherit; font-weight: 600; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--text); padding: 10px 16px; cursor: pointer }
+  button:focus-visible { outline: 3px solid #2dd4bf; outline-offset: 2px }
+  #choices { display: grid; gap: 10px; margin: 20px 0 }
+  #choices button { text-align: left; padding: 14px 16px }
+  #choices span { display: block; font-weight: 400; color: var(--muted) }
+  #call { text-align: center }
+  #face { width: 132px; height: 132px; margin: 0 auto 18px; border-radius: 50%; background: var(--accent); color: #fff; display: grid; place-items: center; font-size: 52px; font-weight: 600;
+          box-shadow: 0 0 0 calc(var(--level, 0) * 26px) color-mix(in srgb, var(--accent) 30%, transparent) }
+  #state { min-height: 24px; margin: 8px 0 20px }
+  #problem { color: light-dark(#a3271f, #ff9d94); min-height: 24px; margin-top: 14px }
+  .row { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap }
+  #end { background: var(--end); border-color: var(--end); color: #fff }
+  #captions { margin-top: 22px; text-align: left; max-height: 34vh; overflow: auto }
+  #captions p { margin-bottom: 8px } #captions b { color: var(--text) }
+  [hidden] { display: none !important }
+</style>
+<main>
+  <section id="lobby">
+    <h1>Practice call</h1>
+    <p>Pick who to talk to. Wear headphones, or your microphone will hear them too.</p>
+    <div id="choices"></div>
+  </section>
+  <section id="call" hidden>
+    <div id="face" aria-hidden="true"></div>
+    <h1 id="name"></h1>
+    <p id="job"></p>
+    <p id="state" role="status"></p>
+    <div class="row">
+      <button id="facts">Copy background for Baruch</button>
+      <button id="show" aria-expanded="false">Show captions</button>
+      <button id="skip">Interrupt</button>
+      <button id="end">End call</button>
+    </div>
+    <div id="captions" hidden></div>
+  </section>
+  <p id="problem" role="alert"></p>
+</main>
+<script>
+const $ = id => document.getElementById(id)
+const PAUSE = 1100        // Silence that ends your turn, in ms.
+const SHORTEST = 350      // Less speech than this is a cough or a click.
+let context, microphone, companion, speaking = [], turn = "wait", request, run = 0
+
+const state = (next, text) => { turn = next; $("state").textContent = text; $("skip").hidden = next !== "them" }
+const fail = error => { $("problem").textContent = error.message ?? error }
+
+fetch("/companions").then(r => r.json()).then(all => all.forEach(c => {
+  const button = document.createElement("button")
+  button.textContent = `${c.name} – ${c.job}`
+  const about = document.createElement("span")
+  about.textContent = c.you
+  button.append(about)
+  button.onclick = () => join(c).catch(error => { fail(error.name === "NotAllowedError" ? "Allow the microphone for this page, then try again." : error); leave() })
+  $("choices").append(button)
+})).catch(fail)
+
+async function join(c) {
+  companion = c
+  $("problem").textContent = ""
+  context = new AudioContext()
+  microphone = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
+  $("lobby").hidden = true
+  $("call").hidden = false
+  $("face").textContent = c.name[0]
+  $("name").textContent = c.name
+  $("job").textContent = `${c.job}. ${c.you}`
+  $("captions").replaceChildren()
+  document.title = `Practice call with ${c.name}`
+  await listen()
+  await ask(`/join/${c.id}`)
+}
+
+async function listen() {
+  const code = `registerProcessor("tap", class extends AudioWorkletProcessor {
+    process([input]) { if (input[0]) this.port.postMessage(input[0].slice()); return true } })`
+  await context.audioWorklet.addModule(URL.createObjectURL(new Blob([code], { type: "text/javascript" })))
+  const tap = new AudioWorkletNode(context, "tap")
+  context.createMediaStreamSource(microphone).connect(tap)
+  let before = [], words = [], quiet = 0, loud = 0, floor = 0.004
+  tap.port.onmessage = ({ data }) => {
+    const ms = data.length / context.sampleRate * 1000
+    const level = Math.hypot(...data) / Math.sqrt(data.length)
+    if (turn !== "you") { before = []; words = []; quiet = loud = 0; return }
+    const isSpeech = level > Math.max(0.01, floor * 3)
+    if (!isSpeech) floor = floor * 0.995 + level * 0.005
+    if (!words.length) {
+      before.push(data)
+      if (before.length * ms > 400) before.shift()   // Keeps the start of the first word.
+      if (isSpeech) { words = before; before = []; quiet = 0; loud = ms }
+      return
+    }
+    words.push(data)
+    if (isSpeech) { quiet = 0; loud += ms } else quiet += ms
+    if (quiet < PAUSE && words.length * ms < 90_000) return
+    const said = words, isLongEnough = loud >= SHORTEST
+    words = []; loud = quiet = 0
+    if (isLongEnough) ask("/say", wav(said, context.sampleRate))
+  }
+}
+
+// Sends one turn and plays the answer sentence by sentence as it arrives.
+async function ask(path, body) {
+  const mine = ++run
+  state("wait", path === "/say" ? `${companion.name} is thinking…` : "Connecting…")
+  request = new AbortController()
+  let next = 0, last = Promise.resolve()
+  try {
+    const reader = (await fetch(path, { method: "POST", body, signal: request.signal })).body.pipeThrough(new TextDecoderStream()).getReader()
+    for (let rest = "";;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      const lines = (rest + value).split("\n")
+      rest = lines.pop()
+      for (const line of lines) {
+        const item = JSON.parse(line)
+        if (mine !== run || !context) continue        // Interrupted or ended: read on, but stay silent.
+        if (item.error) throw new Error(item.error)
+        if (item.heard) caption("You", item.heard)
+        if (!item.audio) continue
+        caption(companion.name, item.text)
+        const sound = await context.decodeAudioData(Uint8Array.from(atob(item.audio), c => c.charCodeAt(0)).buffer)
+        if (mine !== run || !context) continue
+        const source = new AudioBufferSourceNode(context, { buffer: sound }), meter = context.createAnalyser()
+        source.connect(meter).connect(context.destination)
+        next = Math.max(next, context.currentTime + 0.05)
+        source.start(next)
+        next += sound.duration
+        speaking.push(source)
+        last = new Promise(resolve => { source.onended = resolve })
+        state("them", `${companion.name} is talking`)
+        show(meter, mine)
+      }
+    }
+    await last
+  } catch (error) { if (mine === run && context) fail(error) }
+  if (mine === run && context) { speaking = []; state("you", "Your turn. Just talk.") }
+}
+
+function show(meter, mine) {
+  const data = new Float32Array(meter.fftSize)
+  ;(function draw() {
+    if (mine !== run || turn !== "them") return $("face").style.setProperty("--level", 0)
+    meter.getFloatTimeDomainData(data)
+    const level = Math.sqrt(data.reduce((sum, v) => sum + v * v, 0) / data.length)
+    if (level > 0) $("face").style.setProperty("--level", Math.min(1, level * 5))
+    requestAnimationFrame(draw)
+  })()
+}
+
+function hush() { run++; speaking.forEach(s => { try { s.stop() } catch {} }); speaking = [] }
+
+function leave() {
+  hush()
+  request?.abort()
+  microphone?.getTracks().forEach(t => t.stop())
+  context?.close()
+  context = microphone = undefined
+  turn = "wait"
+  fetch("/end", { method: "POST" }).catch(() => {})
+  document.title = "Practice call"
+  $("call").hidden = true
+  $("lobby").hidden = false
+}
+
+function caption(who, text) {
+  const line = document.createElement("p"), name = document.createElement("b")
+  name.textContent = who + ": "
+  line.append(name, text)
+  $("captions").append(line)
+  $("captions").scrollTop = $("captions").scrollHeight
+}
+
+function wav(parts, rate) {
+  const count = parts.reduce((n, p) => n + p.length, 0), view = new DataView(new ArrayBuffer(44 + count * 2))
+  const text = (at, s) => [...s].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)))
+  text(0, "RIFF"); view.setUint32(4, 36 + count * 2, true); text(8, "WAVEfmt "); view.setUint32(16, 16, true)
+  view.setUint16(20, 1, true); view.setUint16(22, 1, true); view.setUint32(24, rate, true); view.setUint32(28, rate * 2, true)
+  view.setUint16(32, 2, true); view.setUint16(34, 16, true); text(36, "data"); view.setUint32(40, count * 2, true)
+  let at = 44
+  for (const part of parts) for (const v of part) { view.setInt16(at, Math.max(-1, Math.min(1, v)) * 32767, true); at += 2 }
+  return new Blob([view], { type: "audio/wav" })
+}
+
+$("end").onclick = leave
+$("skip").onclick = () => { hush(); state("you", "Your turn. Just talk.") }
+$("show").onclick = () => {
+  const isHidden = $("captions").hidden = !$("captions").hidden
+  $("show").textContent = isHidden ? "Show captions" : "Hide captions"
+  $("show").ariaExpanded = String(!isHidden)
+}
+$("facts").onclick = async () => {
+  await navigator.clipboard.writeText(companion.facts)
+  $("facts").textContent = "Copied"
+  setTimeout(() => { $("facts").textContent = "Copy background for Baruch" }, 1500)
+}
+addEventListener("pagehide", () => navigator.sendBeacon("/end"))
+</script>
+</html>

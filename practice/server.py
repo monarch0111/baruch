@@ -1,0 +1,155 @@
+"""A practice call: you talk to an AI companion in the browser, and Baruch takes notes as on any call.
+
+Your words are turned into text on this Mac, Claude (your own `claude` login) answers, and the Mac's voice speaks.
+Started by practice/start.sh. Only answers to this Mac's own browser.
+"""
+import base64, http.server, json, os, subprocess, sys, tempfile, threading
+
+ROOT, PORT = sys.argv[1], int(sys.argv[2])
+HERE = os.path.join(ROOT, "practice")
+TRANSCRIBER = os.path.join(ROOT, ".build/release/transcribe-file")
+COMPANIONS = json.load(open(os.path.join(HERE, "companions.json")))
+RULES = """
+This is a spoken video call. Everything you write is read aloud, so write only the words you say: no lists, headings, symbols or stage directions.
+Keep each turn to one to three short sentences and usually end with one question. Stay in character. React to what they actually said,
+push back when something is vague or unrealistic, and move the call along over about ten minutes. Their words come from speech recognition,
+so work out what they meant when a word looks wrong. If they say goodbye, wrap up briefly."""
+
+
+class Call:
+    """One running `claude` that remembers the conversation."""
+
+    def __init__(self, companion):
+        self.voice = companion["voice"]
+        self.process = subprocess.Popen(
+            ["claude", "-p", "--model", "haiku", "--tools", "", "--strict-mcp-config", "--setting-sources", "",
+             "--disable-slash-commands", "--no-session-persistence", "--system-prompt", companion["role"] + RULES,
+             "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages"],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, cwd=tempfile.gettempdir())
+
+    def reply(self, text):
+        """Yields whole sentences as they are written, so the first can be spoken before the last exists."""
+        message = {"type": "user", "message": {"role": "user", "content": text}}
+        self.process.stdin.write(json.dumps(message) + "\n")
+        self.process.stdin.flush()
+        waiting = ""
+        for line in self.process.stdout:
+            event = json.loads(line)
+            if event["type"] == "stream_event":
+                waiting += event["event"].get("delta", {}).get("text", "")
+                while (end := self.sentence_end(waiting)) > 0:
+                    yield waiting[:end].strip()
+                    waiting = waiting[end:]
+            elif event["type"] == "result":
+                if event.get("is_error"):
+                    raise RuntimeError(event.get("result") or "Claude couldn't answer.")
+                if waiting.strip():
+                    yield waiting.strip()
+                return
+        raise RuntimeError("Claude stopped. Check that `claude` is logged in.")
+
+    @staticmethod
+    def sentence_end(text):
+        ends = [i + 1 for i, c in enumerate(text[:-1]) if c in ".?!" and text[i + 1].isspace() and i > 12]
+        return ends[0] if ends else 0
+
+    def speak(self, text):
+        with tempfile.NamedTemporaryFile(suffix=".wav") as file:
+            # The text goes in on stdin, so nothing in it can be taken for an option.
+            subprocess.run(["say", "-v", self.voice, "-o", file.name, "--data-format=LEI16@24000"], input=text, text=True, check=True)
+            return base64.b64encode(open(file.name, "rb").read()).decode()
+
+    def end(self):
+        self.process.kill()
+        self.process.wait()
+
+
+def transcribe(audio):
+    with tempfile.NamedTemporaryFile(suffix=".wav") as file:
+        file.write(audio)
+        file.flush()
+        done = subprocess.run([TRANSCRIBER, "--fast", "english", file.name], capture_output=True, text=True, timeout=60)
+        if done.returncode:
+            raise RuntimeError("Couldn't turn your words into text.")
+        return " ".join(done.stdout.split())
+
+
+class Page(http.server.BaseHTTPRequestHandler):
+    call = None
+    lock = threading.Lock()
+
+    def is_ours(self):
+        """Other websites must not be able to use this server through the browser."""
+        here = f"127.0.0.1:{PORT}"
+        return self.headers["Host"] == here and self.headers.get("Origin", f"http://{here}") == f"http://{here}"
+
+    def answer(self, body, kind):
+        self.send_response(200)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        if not self.is_ours():
+            return self.send_error(403)
+        if self.path == "/":
+            return self.answer(open(os.path.join(HERE, "call.html"), "rb").read(), "text/html; charset=utf-8")
+        if self.path == "/companions":
+            shown = [{key: c[key] for key in ("id", "name", "job", "you", "facts")} for c in COMPANIONS]
+            return self.answer(json.dumps(shown).encode(), "application/json")
+        self.send_error(404)
+
+    def do_POST(self):
+        if not self.is_ours() or self.headers.get("Origin") is None:
+            return self.send_error(403)
+        body = self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 20_000_000))
+        with Page.lock:
+            if self.path == "/end":
+                self.hang_up()
+                return self.answer(b"", "text/plain")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/x-ndjson")
+            self.end_headers()
+            try:
+                if self.path.startswith("/join/"):
+                    self.hang_up()
+                    companion = next(c for c in COMPANIONS if c["id"] == self.path.removeprefix("/join/"))
+                    Page.call = Call(companion)
+                    said = "(The call has just connected. Greet them, say who you are in a few words, and ask your first question.)"
+                elif self.path == "/say" and Page.call:
+                    said = transcribe(body)
+                    self.send({"heard": said})
+                    if not any(c.isalnum() for c in said):
+                        return
+                else:
+                    raise RuntimeError("The call has ended.")
+                for sentence in Page.call.reply(said):
+                    self.send({"text": sentence, "audio": Page.call.speak(sentence)})
+            except (BrokenPipeError, ConnectionResetError):
+                self.hang_up()  # The page was closed in the middle of an answer.
+            except Exception as error:
+                self.send({"error": str(error)})
+
+    def send(self, item):
+        self.wfile.write(json.dumps(item).encode() + b"\n")
+        self.wfile.flush()
+
+    @staticmethod
+    def hang_up():
+        if Page.call:
+            Page.call.end()
+            Page.call = None
+
+    def log_message(self, *_):
+        pass
+
+
+server = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), Page)
+print(f"Practice call: http://127.0.0.1:{PORT}/", flush=True)
+try:
+    server.serve_forever()
+except KeyboardInterrupt:
+    pass
+finally:
+    Page.hang_up()

@@ -128,7 +128,7 @@ public struct PreCallView: View {
                 Divider()
                 Button("Refresh This List", action: actions.refreshApps)
             } label: {
-                Label { Text(selectedApp?.name ?? "Choose…") } icon: { selectedApp?.icon.map { Image(nsImage: $0.resized(to: 16)) } }
+                Label { Text(selectedApp?.name ?? "Automatic") } icon: { selectedApp?.icon.map { Image(nsImage: $0.resized(to: 16)) } }
                     .labelStyle(.titleAndIcon)
             }
             .fixedSize()
@@ -144,7 +144,7 @@ public struct PreCallView: View {
         case .microphone: "Using the microphone now"
         case .sound: "Playing sound now"
         case .lastTime: "Used last time"
-        case nil: "Found when your call starts"
+        case nil: "Found when the call starts"
         }
     }
 
@@ -195,14 +195,14 @@ public struct PreCallView: View {
     private var startButton: some View {
         Button(action: actions.start) {
             HStack(spacing: 8) {
-                if model.isStarting { ProgressView().controlSize(.small).environment(\.colorScheme, .dark) }
-                Text(model.isStarting ? "Getting ready…" : hasClaude ? "Start listening" : "Start transcript only")
+                if model.isStarting || model.isWaiting { ProgressView().controlSize(.small).environment(\.colorScheme, .dark) }
+                Text(model.isStarting ? "Getting ready…" : model.isWaiting ? "Waiting for your call. Click to cancel" : hasClaude ? "Start listening" : "Start transcript only")
             }
             .frame(maxWidth: .infinity)
         }
         .buttonStyle(PillButtonStyle(kind: .primary, large: true))
         .keyboardShortcut(.defaultAction)
-        .disabled(selectedApp == nil || !canStart)
+        .disabled(!canStart)
     }
 
     private var selectedApp: MeetingApp? { model.apps.first { $0.id == setup.appID ?? model.automaticApp?.id } }

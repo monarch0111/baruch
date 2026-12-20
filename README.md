@@ -54,6 +54,14 @@ Audio is transcribed on your Mac. The audio isn't uploaded or saved to disk. Tra
 Tests/fake-call.sh english them.wav me.wav 30
 ```
 
+## Practice call
+
+```sh
+practice/start.sh
+```
+
+Opens a call with an AI companion in Chrome: an architect for a house renovation, a system design interviewer or a recruiter. You talk, it talks back, and Baruch takes notes as on any call. Your speech is turned into text on your Mac and answered through your own `claude` login. Wear headphones.
+
 ## License
 
 [MIT](LICENSE)

@@ -4,7 +4,9 @@ import BaruchCore
 
 // Usage: transcribe-file <automatic|english|hebrew> <audio file> [Whisper model to use instead of the default engine]
 // Feeds the file at real-time speed, like a live call, and prints timings to stderr.
-let args = CommandLine.arguments
+// --fast feeds it as quickly as the engine takes it.
+let isFast = CommandLine.arguments.contains("--fast")
+let args = CommandLine.arguments.filter { $0 != "--fast" }
 guard args.count == 3 || args.count == 4, let choice = LanguageChoice(rawValue: args[1]) else {
     FileHandle.standardError.write(Data("usage: transcribe-file <automatic|english|hebrew> <audio file> [whisper model]\n".utf8))
     exit(2)
@@ -32,7 +34,7 @@ while file.framePosition < file.length {
     try file.read(into: buffer, frameCount: chunk)
     try transcriber.feed(buffer)
     let fed = Double(file.framePosition) / file.processingFormat.sampleRate
-    try await Task.sleep(until: audioBegan + .seconds(fed))
+    if !isFast { try await Task.sleep(until: audioBegan + .seconds(fed)) }
 }
 log("audio ended")
 try await transcriber.finish()

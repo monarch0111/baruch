@@ -25,6 +25,8 @@ final class AppModel {
     private(set) var hebrew = HebrewSetup(hasWhisper: HebrewModel.hasWhisper, download: HebrewModel.isDownloaded ? .done : .notStarted)
     /// The app that seems to have the call, kept up to date by `watchApps`.
     private(set) var automaticApp: AutomaticApp?
+    /// The user pressed Start before there was a call.
+    private(set) var isWaiting = false
     /// Apps that use sound but can't be recorded, so the list isn't read again for them every time.
     @ObservationIgnored private var unlisted: Set<String> = []
     /// Why the last call left nothing behind.
@@ -117,11 +119,16 @@ final class AppModel {
         return PreCall(apps: session.apps.map { app in
             MeetingApp(id: app.bundleIdentifier, name: app.applicationName,
                        icon: NSRunningApplication(processIdentifier: app.processID)?.icon)
-        }, automaticApp: automaticApp, account: account, problems: problems, hebrewModelReady: hebrew.hasWhisper && hebrew.download == .done, isStarting: session.state == .preparing)
+        }, automaticApp: automaticApp, account: account, problems: problems, hebrewModelReady: hebrew.hasWhisper && hebrew.download == .done, isStarting: session.state == .preparing, isWaiting: isWaiting)
     }
 
     func start() async {
-        guard session.state == .idle, let appID = setup.appID ?? automaticApp?.id else { return }
+        guard session.state == .idle else { return }
+        if isWaiting {  // The same button cancels.
+            isWaiting = false
+            return
+        }
+        guard let appID = setup.appID ?? automaticApp?.id else { return await startWithCall() }
         notice = nil
         session.appID = appID
         session.language = setup.language == .hebrew ? .hebrew : .english
@@ -136,6 +143,24 @@ final class AppModel {
         setup.appID = nil
         setup.participants = ""
         setup.background = ""
+    }
+
+    /// Waits for an app to be on a call, then starts. Goes on when the window is closed.
+    private func startWithCall() async {
+        isWaiting = true
+        var heard: AutomaticApp?
+        while isWaiting, session.state == .idle {
+            await findApp()
+            // A single sound may be a notification, so that has to last until the next look.
+            let isCall = setup.appID != nil || automaticApp?.reason == .microphone || automaticApp != nil && automaticApp == heard
+            if isWaiting, isCall {
+                isWaiting = false
+                return await start()
+            }
+            heard = automaticApp
+            try? await Task.sleep(for: .seconds(2))
+        }
+        isWaiting = false
     }
 
     static func names(in text: String) -> [String] {
