@@ -90,8 +90,8 @@ private struct MenuBarContent: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        MenuBarView(call: model.liveCall, detectedApp: nil, recent: model.pastCalls(matching: ""), panelVisible: model.panelVisible, actions: .init(
-            start: { show(nil) }, stop: { Task { await model.session.stop() } }, togglePanel: { model.togglePanel() },
+        MenuBarView(call: model.liveCall, detectedApp: nil, recent: model.pastCalls(matching: ""), actions: .init(
+            start: { show(nil) }, stop: { Task { await model.session.stop() } }, showPanel: { model.showPanel() },
             openMain: { show(model.ongoing?.id ?? model.selection) }, quit: { NSApp.terminate(nil) }, open: { show($0) }))
     }
 

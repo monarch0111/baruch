@@ -20,8 +20,8 @@ struct DemoApp: App {
         }
         .defaultSize(width: 1100, height: 820)
         MenuBarExtra {
-            MenuBarView(call: player.call, detectedApp: nil, recent: Samples.history, panelVisible: true,
-                        actions: .init(start: { player.play() }, stop: { player.stop() }, togglePanel: { player.togglePanel() }, openMain: {},
+            MenuBarView(call: player.call, detectedApp: nil, recent: Samples.history,
+                        actions: .init(start: { player.play() }, stop: { player.stop() }, showPanel: { player.togglePanel() }, openMain: {},
                                        quit: { NSApp.terminate(nil) }, open: { _ in }, pause: { player.pause() }, resume: { player.resume() }))
         } label: {
             MenuBarIcon(status: player.call?.status)

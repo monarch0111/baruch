@@ -110,8 +110,8 @@ struct Screen: Identifiable {
 
     private static func menu(_ name: String, call: LiveCall?, detected: MeetingApp? = nil) -> Screen {
         Screen(name) {
-            MenuBarView(call: call, detectedApp: detected, recent: Samples.history, panelVisible: true,
-                        actions: .init(start: {}, stop: {}, togglePanel: {}, openMain: {}, quit: {}, open: { _ in }))
+            MenuBarView(call: call, detectedApp: detected, recent: Samples.history,
+                        actions: .init(start: {}, stop: {}, showPanel: {}, openMain: {}, quit: {}, open: { _ in }))
         }
     }
 }

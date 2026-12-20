@@ -9,16 +9,18 @@ public struct LiveCallActions {
     var hide, float, openMain, pause, resume: (@MainActor () -> Void)?
     var share: (@MainActor (ShareSource.ID?) -> Void)?
     var setLanguage: (@MainActor (LanguageSetting) -> Void)?
+    var staysOnTop: Binding<Bool>?
 
     /// `hide` closes the floating panel and `float` opens it. `share(nil)` means the user stopped presenting.
     public init(stop: @escaping @MainActor () -> Void, answerNow: @escaping @MainActor () -> Void, updateNotes: @escaping @MainActor () -> Void,
                 answerAutomatically: @escaping @MainActor (Bool) -> Void, copy: @escaping @MainActor (String) -> Void,
                 fix: @escaping @MainActor (Problem) -> Void, hide: (@MainActor () -> Void)? = nil, float: (@MainActor () -> Void)? = nil,
-                openMain: (@MainActor () -> Void)? = nil,
+                openMain: (@MainActor () -> Void)? = nil, staysOnTop: Binding<Bool>? = nil,
                 pause: (@MainActor () -> Void)? = nil, resume: (@MainActor () -> Void)? = nil,
                 share: (@MainActor (ShareSource.ID?) -> Void)? = nil, setLanguage: (@MainActor (LanguageSetting) -> Void)? = nil) {
         (self.stop, self.answerNow, self.updateNotes, self.answerAutomatically) = (stop, answerNow, updateNotes, answerAutomatically)
         (self.copy, self.fix, self.hide, self.float, self.openMain) = (copy, fix, hide, float, openMain)
+        self.staysOnTop = staysOnTop
         (self.pause, self.resume, self.share, self.setLanguage) = (pause, resume, share, setLanguage)
     }
 }
@@ -92,6 +94,10 @@ public struct LivePanelView: View {
                 .buttonStyle(PillButtonStyle()).help("Stop and write up the notes (⌘.)").keyboardShortcut(".")
                 .disabled(call.status == .preparing || call.status == .finishing)
             menu
+            if let hide = actions.hide {
+                Button("Hide", systemImage: "minus", action: hide)
+                    .buttonStyle(IconButtonStyle()).help("Hide this panel (⌘W). Baruch keeps listening; bring it back from the menu bar.")
+            }
         }
         .padding(.leading, 16).padding(.trailing, 12).padding(.vertical, 12)
     }
@@ -121,10 +127,10 @@ public struct LivePanelView: View {
                     Section("Displays") { sources(.display) }
                 }
             }
-            if actions.float != nil || actions.hide != nil { Divider() }
+            if actions.float != nil || actions.openMain != nil { Divider() }
+            if let staysOnTop = actions.staysOnTop { Toggle("Keep on top of other windows", isOn: staysOnTop) }
             if let openMain = actions.openMain { Button("Open the full window", action: openMain) }
             if let float = actions.float { Button("Show as a side panel", action: float) }
-            if let hide = actions.hide { Button("Hide this panel", action: hide) }
         } label: {
             Label("More", systemImage: "ellipsis")
         }

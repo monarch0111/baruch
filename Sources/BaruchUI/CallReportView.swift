@@ -21,6 +21,7 @@ public struct CallReportView: View {
     let actions: CallReportActions
     @State private var tab: Tab
     @State private var title: String
+    @State private var isRenaming = false
     @FocusState private var editingTitle: Bool
 
     public init(_ report: CallReport, tab: Tab = .notes, actions: CallReportActions) {
@@ -48,15 +49,29 @@ public struct CallReportView: View {
     private var header: some View {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                TextField("Title", text: $title, axis: .vertical)
-                    .textFieldStyle(.plain)
+                // A field only while renaming: macOS would put the cursor in it whenever the window opens.
+                Group {
+                    if isRenaming {
+                        TextField("Title", text: $title, axis: .vertical)
+                            .textFieldStyle(.plain)
+                            .focused($editingTitle)
+                            .onAppear { editingTitle = true }
+                            .onSubmit { editingTitle = false }
+                            .onExitCommand { title = report.title; editingTitle = false }
+                            .onChange(of: editingTitle) {
+                                guard !editingTitle else { return }
+                                saveTitle()
+                                isRenaming = false
+                            }
+                    } else {
+                        Button { isRenaming = true } label: { Text(title).multilineTextAlignment(.leading).contentShape(.rect) }
+                            .buttonStyle(.plain).focusable(false)
+                            .accessibilityHint("Renames the call")
+                    }
+                }
                     .font(.system(size: 22, weight: .semibold)).tracking(-0.4)
                     .foregroundStyle(Theme.text)
                     .directed(by: title)
-                    .focused($editingTitle)
-                    .onSubmit { editingTitle = false }
-                    .onExitCommand { title = report.title; editingTitle = false }
-                    .onChange(of: editingTitle) { if !editingTitle { saveTitle() } }
                     .onDisappear(perform: saveTitle)
                     .help("Click to rename")
                     .accessibilityLabel("Call title")

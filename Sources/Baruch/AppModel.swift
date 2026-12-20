@@ -5,6 +5,7 @@ import BaruchNotes
 import BaruchUI
 import CoreGraphics
 import Observation
+import SwiftUI
 import UniformTypeIdentifiers
 
 /// What the windows show: the call in progress, the saved ones, and everything set up before a call.
@@ -26,13 +27,19 @@ final class AppModel {
     /// Why the last call left nothing behind.
     private var notice: String?
     private(set) var panelVisible = false
+    private var panelOnTop = UserDefaults.standard.bool(forKey: Key.panelOnTop) {
+        didSet {
+            defaults.set(panelOnTop, forKey: Key.panelOnTop)
+            panel?.staysOnTop = panelOnTop
+        }
+    }
     @ObservationIgnored private var panel: SidePanel?
     /// Set by the main window, since only a view can open it.
     @ObservationIgnored var openMainWindow: () -> Void = {}
     @ObservationIgnored private var download: Task<Void, Never>?
 
     private enum Key {
-        static let app = "meetingApp", language = "language", userName = "userName", setupDone = "setupDone"
+        static let app = "meetingApp", language = "language", userName = "userName", setupDone = "setupDone", panelOnTop = "panelOnTop"
     }
     private var defaults: UserDefaults { .standard }
 
@@ -179,7 +186,8 @@ final class AppModel {
             fix: { [self] in fix($0) },
             hide: inPanel ? hide : nil,
             float: inPanel ? nil : float,
-            openMain: inPanel ? openMain : nil)
+            openMain: inPanel ? openMain : nil,
+            staysOnTop: inPanel ? Binding { [self] in panelOnTop } set: { [self] in panelOnTop = $0 } : nil)
     }
 
     /// Leaves the screen to the meeting: the main window goes away and the side panel takes over.
@@ -188,10 +196,9 @@ final class AppModel {
         NSApp.windows.first { $0.identifier?.rawValue.hasPrefix("main") == true }?.orderOut(nil)
     }
 
-    func togglePanel() { if panelVisible { hidePanel() } else { showPanel() } }
-
-    private func showPanel() {
+    func showPanel() {
         if panel == nil { panel = SidePanel(LiveContent(model: self, inPanel: true)) }
+        panel?.staysOnTop = panelOnTop
         panel?.show()
         panelVisible = true
     }
