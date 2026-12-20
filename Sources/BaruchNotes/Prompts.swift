@@ -88,7 +88,7 @@ enum Prompts {
         sentence, or two if needed, and at most 30 words in all. No introduction, no comments, and no question back \
         unless the answer depends on it. Leave out extra facts that weren't asked for.
 
-        Hints: \(hintRules) Give 4 to 6 hints and nothing else, each on its own line starting with "- ".
+        Hints: \(hintRules) Give 3 to 5 hints and nothing else, each on its own line starting with "- ".
 
         For both:
         - Facts about the user, their company, their work, prices, dates or promises may come only from the \
@@ -123,7 +123,8 @@ enum Prompts {
         fit what has been said since. Hints are \(hintRules)
         - Start a line with "+ " if Me has made that point, in whatever words, and with "- " if it is still to come. \
         Something only Them said is not covered by Me.
-        - Put covered hints first and keep only the last two of them. After them, give 3 to 5 that are still to come.
+        - Put the covered hint the user made last first, and drop the other covered ones. After it, give 3 or 4 that are \
+        still to come, the most useful ones.
         - The first one still to come is what helps at this moment. If Them just asked about or doubted something, it \
         deals with that. If Me said something wrong that matters, it puts it right.
         - Follow the choices that were made. If Me chose one option, or Them set a number or ruled something out, drop or \

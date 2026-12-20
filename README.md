@@ -2,7 +2,7 @@
 
 A live notetaker for calls on your Mac. Baruch listens to the meeting app you're using and your microphone, and writes down who said what. It works with Zoom, Google Meet, Teams, Slack or anything else, because it uses the Mac's sound instead of joining the call as a bot.
 
-> **Early days.** Baruch transcribes a call live, sums it up every couple of minutes, suggests answers and questions, and writes final notes with decisions and action items. The summaries and suggestions come from the `claude` CLI you're already logged in to.
+> **Early days.** Baruch transcribes a call live, sums it up every couple of minutes, suggests answers and questions, and writes final notes with decisions and action items. A quick question gets a line to say; a big one, such as a system design question, gets hints that follow what you say. The window can sit in a strip at the left or right of the screen. The summaries and suggestions come from the `claude` CLI you're already logged in to.
 
 ## Why "Baruch"?
 

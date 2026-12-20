@@ -32,9 +32,10 @@ import SwiftUI
         expect("transcript follows new lines", transcript.gap < 4)
         try await transcript.scroll(to: 40)
         let before = transcript.offset
+        let reading = try transcript.pixels(top: 100, height: 400)
         for i in 0..<3 { transcript.box.call.transcript.append(line("Line \(i) that arrives while reading back.")) }
         try await settle()
-        expect("transcript holds still when scrolled up (\(before) to \(transcript.offset))", abs(transcript.offset - before) < 1 && transcript.gap > 4)
+        expect("transcript holds still when scrolled up (\(before) to \(transcript.offset))", try transcript.pixels(top: 100, height: 400) == reading && transcript.gap > 4)
 
         let notes = try await Panel(tab: .notes) {
             $0.answers = []
