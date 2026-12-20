@@ -126,6 +126,74 @@ struct CallNotesTests {
         #expect(call.answers.map(\.question) == ["How long would it take to move all our data over"])
     }
 
+    @Test func secondPartOfAQuestionReplacesTheAnswerInPlace() async throws {
+        let fake = try FakeClaude("if [ $n = 1 ]; then\n\(FakeClaude.result("Six years."))\nelse\nsleep 0.3\n\(FakeClaude.result("Six years, now in insurance."))\nfi")
+        let call = call(fake)
+        call.add(line(.them, "Tell me about yourself.", at: 1))
+        #expect(await eventually { call.answers.first?.state == .done })
+        let id = call.answers.first?.id
+        call.add(line(.them, "What do you do now?", at: 4))
+        #expect(call.answers.map(\.text) == ["Six years."]) // stays readable meanwhile
+        #expect(await eventually { call.answers.first?.text == "Six years, now in insurance." })
+        #expect(call.answers.map(\.id) == [id])
+        #expect(call.answers.first?.question == "Tell me about yourself. What do you do now?")
+    }
+
+    @Test func laterQuestionGetsItsOwnAnswer() async throws {
+        let fake = try FakeClaude(FakeClaude.result("A"))
+        let call = call(fake)
+        call.add(line(.them, "What does it cost?", at: 1))
+        #expect(await eventually { call.answers.first?.state == .done })
+        call.add(line(.them, "What about support?", at: 30))
+        #expect(await eventually { call.answers.count == 2 && call.answers.last?.state == .done })
+        #expect(call.answers.map(\.question) == ["What does it cost?", "What about support?"])
+    }
+
+    @Test func questionForSomeoneElseDoesNotJoinTheNextOne() async throws {
+        let fake = try FakeClaude("if [ $n = 1 ]; then\n\(FakeClaude.result("[skip]"))\nelse\n\(FakeClaude.result("Fixed."))\nfi")
+        let call = call(fake)
+        call.add(line(.them, "Omri, what are the numbers?", at: 1))
+        #expect(await eventually { call.usage.calls == 1 })
+        call.add(line(.them, "Where are we with the bug?", at: 3))
+        #expect(await eventually { call.answers.first?.state == .done })
+        #expect(call.answers.map(\.question) == ["Where are we with the bug?"])
+    }
+
+    @Test func looksAgainWhenSomeoneRepliesBeforeTheAnswerShows() async throws {
+        let fake = try FakeClaude("if [ $n = 1 ]; then exec sleep 30; fi\n\(FakeClaude.result("[skip]"))")
+        let call = call(fake)
+        call.add(line(.them, "How many tickets were there?", at: 1))
+        #expect(await eventually { !fake.saved("input").isEmpty })
+        call.add(line(.me, "About twenty three I think.", at: 3))
+        #expect(await eventually { call.usage.calls == 1 })
+        #expect(fake.saved("input", run: 2).contains("About twenty three"))
+        #expect(call.answers.isEmpty)
+    }
+
+    @Test func marksAnswersOnceTheUserHasReplied() async throws {
+        let fake = try FakeClaude(FakeClaude.result("In May."))
+        let call = call(fake)
+        call.add(line(.them, "When do you ship?", at: 1))
+        #expect(await eventually { call.answers.first?.state == .done })
+        call.add(line(.me, "Good question.", at: 3))
+        #expect(call.answers.first?.repliedAt == nil)
+        call.add(line(.me, "We plan to ship in May.", at: 5))
+        #expect(call.answers.first?.repliedAt != nil)
+    }
+
+    @Test func steadyTalkDoesNotDelayAnAnswerForever() async throws {
+        let fake = try FakeClaude("sleep 1\n\(FakeClaude.result("In May."))")
+        let call = call(fake)
+        call.add(line(.them, "When do you ship?", at: 1))
+        for second in 1...12 {
+            try await Task.sleep(for: .milliseconds(400))
+            call.add(line(.them, "We had rain again.", at: 1 + Double(second)))
+        }
+        #expect(await eventually { call.answers.first?.state == .done })
+        #expect(call.answers.first?.question == "When do you ship?")
+        #expect(fake.runs < 10)
+    }
+
     @Test func answersOnDemandWhileNotesAreRunning() async throws {
         let fake = try FakeClaude("if grep -q 'Update the notes' \"$folder/run$n/input\"; then sleep 2; fi\n\(FakeClaude.result("Say this."))")
         let call = call(fake)

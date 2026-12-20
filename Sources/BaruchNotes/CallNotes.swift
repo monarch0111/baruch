@@ -47,8 +47,8 @@ public final class CallNotes {
     private var timer: Task<Void, Never>?
     private var notesRun: Task<Void, Never>?
     private var answerRuns: [UUID: Task<Void, Never>] = [:]
-    /// The detected question being worked on that has no visible text yet, so it can still be restarted.
-    private var restartable: Answer?
+    /// The last question the detector found, until the user speaks and its answer is out.
+    private var latest: Detected?
     private var isOver = false
 
     public init(cli: ClaudeCLI, configuration: Configuration) {
@@ -70,14 +70,7 @@ public final class CallNotes {
         let index = lines.lastIndex { $0.time <= line.time }.map { $0 + 1 } ?? 0
         lines.insert(line, at: index)
 
-        guard line.speaker == .them, answersAutomatically else { return }
-        if let earlier = restartable, let question = earlier.question {
-            // They're still talking and nothing is on screen yet, so start again with the whole question.
-            discard(earlier.id)
-            answer("\(question) \(line.text)", detected: true)
-        } else if QuestionDetector.mightBeQuestion(line.text, language: configuration.language) {
-            answer(line.text, detected: true)
-        }
+        if line.speaker == .me { heardMe(line) } else if answersAutomatically { heardThem(line) }
     }
 
     /// Call when the shared screen changes, and with nil when sharing ends.
@@ -91,7 +84,11 @@ public final class CallNotes {
     /// Answers right away: the given question, or whatever is open in the conversation.
     public func answerNow(_ question: String? = nil) {
         guard !isOver else { return }
-        answer(question, detected: false)
+        // Otherwise the same question could get two answers.
+        if question == nil, let latest, latest.isHidden { discard(latest.answer.id) }
+        let entry = Answer(question: question)
+        answers.append(entry)
+        answer(entry, detected: false)
     }
 
     /// Updates the notes without waiting for the timer. Does nothing if nobody spoke or an update is running.
@@ -171,37 +168,103 @@ public final class CallNotes {
         }
     }
 
-    private func answer(_ question: String?, detected: Bool) {
-        var entry = Answer(question: question)
-        let id = entry.id
-        if detected {
-            // Stays out of `answers` until Claude agrees that it's a question, so false alarms never show.
-            restartable = entry
-        } else {
-            answers.append(entry)
+    /// A question found by the detector. Its answer stays out of `answers` until Claude agrees that it needs one,
+    /// so false alarms never show.
+    private struct Detected {
+        var answer: Answer
+        /// All its lines, including words around the question.
+        var heard: String
+        var lastLine: TranscriptLine
+        let began = ContinuousClock.now
+        /// Claude is working on it and nothing is on screen yet.
+        var isHidden = true
+        var wasSkipped = false
+        var meSpoke = false
+
+        /// Whether the line starts so soon that it belongs to the same stretch of talk. Lines only carry their start
+        /// time, so this allows for saying the previous one at a slow two words a second.
+        func runsInto(_ line: TranscriptLine) -> Bool {
+            let length = Double(lastLine.text.split(separator: " ").count) / 2
+            return line.time.timeIntervalSince(lastLine.time) < length + 2
         }
+
+        var isMidSentence: Bool { !".?!".contains(heard.last ?? ".") }
+    }
+
+    private func heardThem(_ line: TranscriptLine) {
+        let question = QuestionDetector.question(in: line.text, language: configuration.language, userName: configuration.userName)
+        if var latest, !latest.meSpoke, latest.runsInto(line), ContinuousClock.now - latest.began < .seconds(15),
+           latest.wasSkipped ? question == nil && latest.isMidSentence : question != nil || latest.isMidSentence {
+            // The question goes on, so answer all of it. An answer already on screen stays until the new one is whole.
+            latest.heard += " " + line.text
+            latest.lastLine = line
+            latest.answer.question = QuestionDetector.question(in: latest.heard, language: configuration.language,
+                                                               userName: configuration.userName) ?? latest.heard
+            latest.answer.askedAt = Date()
+            run(latest)
+        } else if let question {
+            // An earlier question that is still hidden keeps running: it may be for the user, and this one for someone else.
+            run(Detected(answer: Answer(question: question), heard: line.text, lastLine: line))
+        } else if let latest, latest.isHidden, ContinuousClock.now - latest.began < .seconds(3) {
+            // Someone else on the call may have just answered it. The limit keeps steady talk from delaying it forever.
+            run(latest)
+        }
+    }
+
+    private func heardMe(_ line: TranscriptLine) {
+        // Shorter lines are mostly "hmm" and "good question".
+        if line.text.split(separator: " ").count > 3 {
+            for index in answers.indices where answers[index].repliedAt == nil { answers[index].repliedAt = Date() }
+        }
+        guard var latest else { return }
+        latest.meSpoke = true
+        self.latest = latest
+        // The user may have answered already, so let Claude look again.
+        if latest.isHidden { run(latest) }
+    }
+
+    /// Asks Claude about a detected question, replacing any earlier try.
+    private func run(_ detected: Detected) {
+        var detected = detected
+        detected.isHidden = true
+        detected.wasSkipped = false
+        latest = detected
+        answerRuns.removeValue(forKey: detected.answer.id)?.cancel()
+        answer(detected.answer, detected: true)
+    }
+
+    private func answer(_ start: Answer, detected: Bool) {
+        var entry = start
+        let id = entry.id
         let request = ClaudeCLI.Request(
             instructions: Prompts.answerInstructions(configuration.language),
             prompt: Prompts.answerPrompt(background: configuration.background, notes: notes, recent: recentLines(),
-                                         slide: slide, question: question, userName: configuration.userName,
+                                         slide: slide, question: entry.question, userName: configuration.userName,
                                          participants: configuration.participants,
                                          detected: detected),
             jpeg: slide?.jpeg, timeout: .seconds(40))
+        // Words the user may be reading aloud must not vanish and grow back.
+        let replaces = detected && answers.contains { $0.id == id }
         answerRuns[id] = Task {
-            let started = ContinuousClock.now
+            func sinceAsked() -> Double { Date().timeIntervalSince(entry.askedAt) }
             @MainActor func show() {
-                if let index = answers.firstIndex(where: { $0.id == id }) { answers[index] = entry } else { answers.append(entry) }
-                if restartable?.id == id { restartable = nil }
+                if let index = answers.firstIndex(where: { $0.id == id }) {
+                    entry.repliedAt = answers[index].repliedAt
+                    answers[index] = entry
+                } else { answers.append(entry) }
+                if latest?.answer.id == id { latest?.isHidden = false }
             }
             do {
                 var reply: ClaudeCLI.Reply?
                 for try await part in cli.stream(request) {
+                    // A newer try has the same id, so a cancelled one must not touch anything.
+                    try Task.checkCancellation()
                     switch part {
                     case .text(let text):
                         entry.text += text
                         if detected && (Prompts.skip.hasPrefix(entry.text) || entry.text.hasPrefix(Prompts.skip)) { continue }
-                        if entry.firstWordAfter == nil { entry.firstWordAfter = (ContinuousClock.now - started).seconds }
-                        show()
+                        if entry.firstWordAfter == nil { entry.firstWordAfter = sinceAsked() }
+                        if !replaces { show() }
                     case .reply(let whole): reply = whole
                     }
                 }
@@ -209,29 +272,32 @@ public final class CallNotes {
                 if let reply { usage += reply.usage }
                 let text = (reply?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                 if text.isEmpty || detected && text.hasPrefix(Prompts.skip) {
-                    answers.removeAll { $0.id == id }
+                    // A finished answer to the first part of the question is still worth keeping.
+                    answers.removeAll { $0.id == id && $0.state != .done }
+                    if latest?.answer.id == id { latest?.wasSkipped = true }
                 } else {
                     entry.text = text
                     entry.state = .done
-                    entry.finishedAfter = (ContinuousClock.now - started).seconds
+                    entry.finishedAfter = sinceAsked()
                     show()
                 }
             } catch {
-                if !Task.isCancelled {
+                guard !Task.isCancelled else { return }
+                if !answers.contains(where: { $0.id == id && $0.state == .done }) {
                     entry.state = .failed(ClaudeError(error))
                     show()
                 }
             }
             answerRuns[id] = nil
-            if restartable?.id == id { restartable = nil }
+            if latest?.answer.id == id { latest?.isHidden = false }
         }
     }
 
     /// Stops an unfinished answer and removes it.
     private func discard(_ id: UUID) {
         answerRuns.removeValue(forKey: id)?.cancel()
-        answers.removeAll { $0.id == id }
-        if restartable?.id == id { restartable = nil }
+        answers.removeAll { $0.id == id && $0.state == .writing }
+        if latest?.answer.id == id { latest = nil }
     }
 
     /// Everything the notes don't cover yet, and at least the last 12,000 characters, around 12 minutes of talk.

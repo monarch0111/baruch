@@ -1,0 +1,3 @@
+I build the billing service. The double charge bug (payment retries) was fixed and released on Monday, no new cases since.
+Stripe upgrade: our server moves to the new API version next week. The mobile app doesn't need any change, the old version works until March.
+Partial refunds: started, not finished.
