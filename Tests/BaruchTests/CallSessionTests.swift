@@ -61,6 +61,28 @@ final class CallSessionTests {
         await session.stop()
     }
 
+    @Test func theOtherSideHeardThroughTheMicrophoneIsDropped() async throws {
+        let (session, _) = try make()
+        session.takesNotes = false
+        session.beginCall()
+        // The microphone's copy can come first or second.
+        say("Good question. Assume the users are spread across the globe.", .me, in: session)
+        say("Good question. Assume the users are spread across the globe.", .them, in: session)
+        say("What kinds of notifications are we talking about?", .them, in: session)
+        say("What kinds of notifications are we talking about?", .me, in: session)
+        say("Mostly emails about payments, I think.", .me, in: session)
+        say("Yes.", .me, in: session)
+        #expect(session.lines.map(\.speaker) == [.them, .them, .me, .me])
+        #expect(session.lines.last?.text == "Yes.")
+        await session.stop()
+    }
+
+    @Test func shortRepliesAreNeverEchoes() {
+        #expect(!CallSession.repeats("Yes, okay.", "Yes, okay."))
+        #expect(CallSession.repeats("And how often does a typical user get one? So are we sending SMS",
+                                    "And how often does a typical user get one?") == false)
+    }
+
     @Test func quittingKeepsEvenTheUnfinishedSentence() async throws {
         let (session, _) = try make()
         session.takesNotes = false

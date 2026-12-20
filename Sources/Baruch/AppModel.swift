@@ -41,7 +41,7 @@ final class AppModel {
     init(session: CallSession, library: CallLibrary) {
         (self.session, self.library) = (session, library)
         let defaults = UserDefaults.standard
-        setup = CallSetup(language: defaults.string(forKey: Key.language) == "hebrew" ? .hebrew : .english,
+        setup = CallSetup(language: defaults.string(forKey: Key.language).flatMap(LanguageSetting.init) ?? .automatic,
                           userName: defaults.string(forKey: Key.userName) ?? NSFullUserName())
         session.onEnd = { [weak self] in self?.callEnded() }
     }
@@ -119,7 +119,7 @@ final class AppModel {
         return PreCall(apps: session.apps.map { app in
             MeetingApp(id: app.bundleIdentifier, name: app.applicationName,
                        icon: NSRunningApplication(processIdentifier: app.processID)?.icon)
-        }, automaticApp: automaticApp, account: account, problems: problems, hebrewModelReady: hebrew.hasWhisper && hebrew.download == .done, isStarting: session.state == .preparing, isWaiting: isWaiting)
+        }, automaticApp: automaticApp, account: account, problems: problems, hebrewModelReady: hebrew.hasWhisper && hebrew.download == .done, offersAutomaticLanguage: true, isStarting: session.state == .preparing, isWaiting: isWaiting)
     }
 
     func start() async {
@@ -131,7 +131,7 @@ final class AppModel {
         guard let appID = setup.appID ?? automaticApp?.id else { return await startWithCall() }
         notice = nil
         session.appID = appID
-        session.language = setup.language == .hebrew ? .hebrew : .english
+        session.languageChoice = LanguageChoice(rawValue: setup.language.rawValue) ?? .automatic
         session.userName = setup.userName.trimmingCharacters(in: .whitespacesAndNewlines)
         session.participants = Self.names(in: setup.participants)
         session.background = setup.background.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -196,7 +196,8 @@ final class AppModel {
         if let problem = library.problem { problems.append(.other(problem)) }
         let notes = session.notes
         return LiveCall(
-            title: title, language: session.language == .hebrew ? .hebrew : .english, status: status, clock: clock,
+            title: title, language: LanguageSetting(rawValue: session.languageChoice.rawValue) ?? .automatic,
+            detectedLanguage: session.language == .hebrew ? .hebrew : .english, status: status, clock: clock,
             answers: notes?.answers.map(SuggestedAnswer.init) ?? [], currentAnswerID: notes?.currentAnswerID, answersAutomatically: session.answersAutomatically,
             notes: notes.map { .init(followUps: $0.notes.followUps, summary: $0.notes.summary, decisions: $0.notes.decisions) } ?? .init(),
             notesUpdatedAt: session.notesUpdatedAt, isUpdatingNotes: notes?.isUpdatingNotes ?? false, hasClaude: notes != nil,

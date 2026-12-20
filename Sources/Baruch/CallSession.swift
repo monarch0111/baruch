@@ -34,7 +34,10 @@ final class CallSession {
     /// When listening will stop, because the call seems to be over.
     var endsAt: Date? { callEnd.endsAt }
     func keepListening() { callEnd.keepListening() }
-    var language = CallLanguage.english
+    /// What the user picked.
+    var languageChoice = LanguageChoice.automatic
+    /// What is spoken. Set by `start()` and, in an automatic call, whenever the language changes.
+    var language = CallLanguage.english { didSet { notes?.language = language == .hebrew ? .hebrew : .english } }
     var appID: String?
 
     /// Told to Claude along with the call. Set before `start()`.
@@ -67,6 +70,8 @@ final class CallSession {
     /// Whether questions from the other side get a suggested answer. Can be changed during the call.
     var answersAutomatically = true { didSet { notes?.answersAutomatically = answersAutomatically } }
     private var notesSetup: Task<Void, Never>?
+    /// The user's lines that wait to be checked for echoes.
+    private var heldBack: Set<Line.ID> = []
 
     /// Off in tests, which play a file as "me" instead.
     var usesMicrophone = true
@@ -106,6 +111,7 @@ final class CallSession {
         state = .preparing
         error = nil
         lines = []
+        heldBack = []
         notes = nil
         finalNotes = nil
         setupError = nil
@@ -122,7 +128,10 @@ final class CallSession {
             guard hasMicrophone else {
                 throw SessionError("Baruch needs Microphone permission. Turn it on in System Settings > Privacy & Security.")
             }
-            let engine = try await TranscriptionEngine(language: language)
+            language = languageChoice.fixed ?? .english
+            let engine = try await TranscriptionEngine(choice: languageChoice) { [weak self] spoken in
+                Task { @MainActor in self?.language = spoken }
+            }
             self.engine = engine
             for speaker in [Speaker.me, .them] {
                 transcribers[speaker] = try await engine.makeTranscriber { [weak self] update in
@@ -183,6 +192,7 @@ final class CallSession {
         try? await Task.sleep(for: .milliseconds(300))
         notesSetup?.cancel()
         notesSetup = nil
+        heldBack.forEach(release)  // The final notes need the last words.
         saving?.cancel()
         saving = nil
         save()
@@ -232,6 +242,7 @@ final class CallSession {
         var call = old ?? SavedCall(
             id: callID, title: SavedCall.title(app: appName, participants: participants), appName: appName, began: began,
             duration: 0, isHebrew: language == .hebrew, userName: userName, participants: participants, background: background)
+        call.isHebrew = language == .hebrew
         call.transcript = lines.map { .init(id: $0.id, isMe: $0.speaker == .me, time: $0.time, text: $0.text) }
         if let notes { call.notes = .init(notes.notes) }
         guard call != old || state == .stopping else { return }
@@ -352,14 +363,52 @@ final class CallSession {
             if text.isEmpty { lines.remove(at: i) } else {
                 lines[i].text = text
                 lines[i].isFinal = update.isFinal
-                if update.isFinal { notes?.add(lines[i].forNotes) }
+                if update.isFinal { share(lines[i]) }
             }
         } else if !text.isEmpty {
             let line = Line(speaker: speaker, time: update.began ?? Date(), text: text, isFinal: update.isFinal)
             let index = lines.lastIndex { $0.time <= line.time }.map { $0 + 1 } ?? 0
             lines.insert(line, at: index)
-            if line.isFinal { notes?.add(line.forNotes) }
+            if line.isFinal { share(line) }
         }
+        if update.isFinal, speaker == .them { dropEchoes(of: text) }
+    }
+
+    /// Gives a finished line to Claude. The microphone can hear the other side from the speakers, a moment before or after
+    /// their own recording does, so the user's lines wait a little: an echo must not look like the user answering.
+    private func share(_ line: Line) {
+        guard line.speaker == .me else { return notes?.add(line.forNotes) ?? () }
+        guard !isEcho(line) else { return lines.removeAll { $0.id == line.id } }
+        heldBack.insert(line.id)
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            self?.release(line.id)
+        }
+    }
+
+    private func release(_ id: Line.ID) {
+        guard heldBack.remove(id) != nil, let line = lines.first(where: { $0.id == id }) else { return }
+        if isEcho(line) { lines.removeAll { $0.id == id } } else { notes?.add(line.forNotes) }
+    }
+
+    private func isEcho(_ line: Line) -> Bool {
+        lines.contains { $0.speaker == .them && abs($0.time.timeIntervalSince(line.time)) < 15 && Self.repeats(line.text, $0.text) }
+    }
+
+    /// Removes the user's lines that turned out to be the other side heard from the speakers.
+    private func dropEchoes(of text: String) {
+        let now = Date()
+        lines.removeAll { $0.speaker == .me && now.timeIntervalSince($0.time) < 30 && Self.repeats($0.text, text) }
+    }
+
+    /// Whether most of a line's words are in the other. Short lines such as "yes" are never treated as echoes.
+    nonisolated static func repeats(_ line: String, _ other: String) -> Bool {
+        func words(_ text: String) -> [String] {
+            text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
+        }
+        let mine = words(line), theirs = Set(words(other))
+        guard mine.count >= 4 else { return false }
+        return Double(mine.filter(theirs.contains).count) / Double(mine.count) >= 0.8
     }
 
     /// Test mode: feeds a file in real time.

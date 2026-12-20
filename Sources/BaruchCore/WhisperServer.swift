@@ -70,8 +70,19 @@ final class WhisperServer: @unchecked Sendable {
         }
         // Real speech, even noisy, stays above -0.2. Invented phrases are mostly below -0.4.
         guard heard.sureness >= -0.4 || speech >= 0.9 else { return "" }
-        let text = heard.text.filter { !Self.directionMarks.contains($0) }.trimmingCharacters(in: .whitespaces)
+        let text = Self.withoutLoops(heard.text.filter { !Self.directionMarks.contains($0) }).trimmingCharacters(in: .whitespaces)
         return Self.isMadeUp(text) ? "" : text
+    }
+
+    /// Whisper sometimes gets stuck saying one word over and over. Keeps two of it.
+    static func withoutLoops(_ text: String) -> String {
+        var kept: [Substring] = []
+        var run = 0
+        for word in text.split(separator: " ") {
+            run = word == kept.last ? run + 1 : 1
+            if run <= 2 { kept.append(word) }
+        }
+        return kept.joined(separator: " ")
     }
 
     /// Whisper puts these at the start of some lines, which upsets how they show.

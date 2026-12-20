@@ -49,7 +49,12 @@ public final class CallNotes {
     public var answersAutomatically: Bool
 
     private let cli: ClaudeCLI
-    private let configuration: Configuration
+    private var configuration: Configuration
+    /// Follows the language spoken, which can change during the call.
+    public var language: NotesLanguage {
+        get { configuration.language }
+        set { configuration.language = newValue }
+    }
     private var lines: [TranscriptLine] = []
     private var linesInNotes: Set<UUID> = []
     private var slide: Slide?
