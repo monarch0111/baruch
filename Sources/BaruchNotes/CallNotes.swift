@@ -18,9 +18,13 @@ public final class CallNotes {
         public var answersAutomatically: Bool
         /// Keeps a `claude` started for the next answer, for a live call where half a second matters.
         public var keepsClaudeReady: Bool
+        /// Questions asked longer ago get no answer, because the talk has moved on. Nil answers them all.
+        public var answersWithin: TimeInterval?
 
         public init(language: NotesLanguage, background: String = "", userName: String = "",
-                    participants: [String] = [], interval: Duration = .seconds(120), answersAutomatically: Bool = true, keepsClaudeReady: Bool = false) {
+                    participants: [String] = [], interval: Duration = .seconds(120), answersAutomatically: Bool = true, keepsClaudeReady: Bool = false,
+                    answersWithin: TimeInterval? = nil) {
+            self.answersWithin = answersWithin
             self.language = language
             self.background = background
             self.userName = userName
@@ -221,6 +225,7 @@ public final class CallNotes {
     }
 
     private func heardThem(_ line: TranscriptLine) {
+        if let limit = configuration.answersWithin, Date().timeIntervalSince(line.time) > limit { return }
         let question = QuestionDetector.question(in: line.text, language: configuration.language, userName: configuration.userName)
         if var latest, !latest.meSpoke, latest.runsInto(line), ContinuousClock.now - latest.began < .seconds(15),
            latest.wasSkipped ? question == nil && latest.isMidSentence : question != nil || latest.isMidSentence {

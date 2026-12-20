@@ -40,7 +40,7 @@ final class AutomaticTranscriber: Transcriber {
         whisper: LazyWhisper?, detected: DetectedLanguage, onUpdate: @escaping @Sendable (TranscriptUpdate) -> Void
     ) {
         preview = LivePreview(onUpdate: onUpdate)
-        worker = Task { [clips = feed.clips, preview] in
+        worker = Task { [feed, preview] in
             SpeechCheck.warmUp()
             var detector = CallLanguageDetector()
             var undecided: [Attempt] = []
@@ -67,7 +67,9 @@ final class AutomaticTranscriber: Transcriber {
                 undecided = []
             }
 
-            for await clip in clips {
+            for await clip in feed.clips {
+                let start = ContinuousClock.now
+                defer { feed.done(clip, since: start) }
                 if clip.isLull { await settleUndecided(as: detected.value); continue }
                 guard let speech = SpeechCheck.speech(in: clip) else { preview.settle(through: clip.end, with: nil); continue }
                 // In a Hebrew call, Whisper starts right away instead of waiting for the language check.
@@ -107,6 +109,8 @@ final class AutomaticTranscriber: Transcriber {
         try feed.add(buffer)
         try preview.feed(buffer)
     }
+
+    var backlog: Backlog { feed.backlog }
 
     func finish() async throws {
         feed.finish()

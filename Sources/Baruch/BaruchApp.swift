@@ -12,6 +12,7 @@ struct BaruchApp: App {
         let session = CallSession(library: library)
         _model = State(initialValue: AppModel(session: session, library: library))
         CleanExit.willQuit = { session.save() }
+        CleanExit.timeLeft = { session.backlog.timeLeft }
         // Not tied to the window: macOS may not open one when the app starts in the background.
         Task { await AutomatedRun.runIfRequested(session) }
     }

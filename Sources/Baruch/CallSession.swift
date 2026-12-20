@@ -76,6 +76,8 @@ final class CallSession {
     private var capture: CallCapture?
     private var transcribers: [Speaker: any Transcriber] = [:]
     private var engine: TranscriptionEngine?
+    /// Speech that isn't text yet. It exists only in memory, so quitting now would lose it.
+    private(set) var backlog = Backlog()
 
     init(library: CallLibrary) { self.library = library }
 
@@ -174,6 +176,8 @@ final class CallSession {
     func stop() async {
         guard state == .listening else { return }
         state = .stopping
+        let awake = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Writing down the rest of a call")
+        defer { ProcessInfo.processInfo.endActivity(awake) }
         await tearDown()
         // The last words reach `lines` just after the engines finish.
         try? await Task.sleep(for: .milliseconds(300))
@@ -209,8 +213,16 @@ final class CallSession {
             while true {
                 do { try await Task.sleep(for: .seconds(2)) } catch { return }
                 self?.save()
+                self?.checkBacklog()
             }
         }
+    }
+
+    private func checkBacklog() {
+        let sides = transcribers.values.map(\.backlog)
+        // Both sides take turns, and each one's clip times include waiting for the other.
+        let new = Backlog(sound: sides.map(\.sound).max() ?? 0, timeLeft: sides.map(\.timeLeft).max() ?? 0)
+        if new != backlog { backlog = new }
     }
 
     /// Writes the call to disk if there is anything new. Nothing is kept of a call in which nobody spoke.
@@ -237,7 +249,8 @@ final class CallSession {
                 guard let self, !Task.isCancelled else { return }
                 let call = CallNotes(cli: cli, configuration: .init(
                     language: language, background: background, userName: userName, participants: participants,
-                    interval: .seconds(60), answersAutomatically: answersAutomatically, keepsClaudeReady: true))
+                    interval: .seconds(60), answersAutomatically: answersAutomatically, keepsClaudeReady: true,
+                    answersWithin: 60))
                 watchNotes(of: call)
                 for line in lines where line.isFinal { call.add(line.forNotes) }
                 notes = call
@@ -325,6 +338,7 @@ final class CallSession {
             do { try await transcriber.finish() } catch { self.error = error.localizedDescription }
         }
         transcribers = [:]
+        backlog = Backlog()
         engine?.stop()
         engine = nil
         level = [:]

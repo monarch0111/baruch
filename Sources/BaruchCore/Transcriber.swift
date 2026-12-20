@@ -30,6 +30,22 @@ public protocol Transcriber: Sendable {
     func feed(_ buffer: AVAudioPCMBuffer) throws
     /// Flushes remaining audio and waits for the last results.
     func finish() async throws
+    /// What was heard and isn't text yet.
+    var backlog: Backlog { get }
+}
+
+extension Transcriber {
+    /// Apple's engine keeps up by itself.
+    public var backlog: Backlog { Backlog() }
+}
+
+/// Speech that waits to become text, because this Mac can't keep up right now.
+public struct Backlog: Equatable, Sendable {
+    /// Seconds of sound.
+    public var sound = 0.0
+    /// About how many seconds it will take, going by the last few clips.
+    public var timeLeft = 0.0
+    public init(sound: Double = 0, timeLeft: Double = 0) { (self.sound, self.timeLeft) = (sound, timeLeft) }
 }
 
 public struct TranscriberError: LocalizedError {

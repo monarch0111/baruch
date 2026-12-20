@@ -60,6 +60,7 @@ public struct LivePanelView: View {
                 ForEach(call.problems, id: \.self) {
                     ProblemBanner($0, compact: true, onFix: actions.fix).padding(.horizontal, 12).padding(.bottom, 10)
                 }
+                if let late = call.catchingUp { catchingUp(late).padding(.horizontal, 12).padding(.bottom, 10) }
                 if let endsAt = call.endsAt { ending(at: endsAt).padding(.horizontal, 12).padding(.bottom, 10) }
                 if let index = answerIndex {
                     let answer = call.answers[index]
@@ -104,6 +105,20 @@ public struct LivePanelView: View {
     private func stepAnswer(by step: Int) {
         guard let index = answerIndex, call.answers.indices.contains(index + step) else { return }
         heldAnswer = index + step == currentIndex ? nil : call.answers[index + step].id
+    }
+
+    private func catchingUp(_ late: CatchingUp) -> some View {
+        HStack(spacing: 10) {
+            ProgressView().controlSize(.small)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(late.title).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.text)
+                Text(late.detail).font(.system(size: 11)).foregroundStyle(Theme.muted)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 14).padding(.vertical, 8)
+        .card()
+        .accessibilityElement(children: .combine)
     }
 
     private func ending(at date: Date) -> some View {

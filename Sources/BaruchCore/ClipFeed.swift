@@ -26,6 +26,9 @@ final class ClipFeed: @unchecked Sendable {
     private var received = 0
     private var lastClipEnd: Int?
     private var ended = false
+    private var waiting = 0
+    private var waitingSound = 0.0
+    private var secondsPerClip = 1.0
 
     init() { (clips, output) = AsyncStream.makeStream(of: SpeechClip.self) }
 
@@ -41,6 +44,21 @@ final class ClipFeed: @unchecked Sendable {
         }
     }
 
+    var backlog: Backlog {
+        lock.withLock { Backlog(sound: waitingSound, timeLeft: Double(waiting) * secondsPerClip) }
+    }
+
+    /// The reader calls this after each clip, with when it began working on it.
+    func done(_ clip: SpeechClip, since start: ContinuousClock.Instant) {
+        guard !clip.isLull else { return }
+        let took = (ContinuousClock.now - start) / .seconds(1)
+        lock.withLock {
+            waiting -= 1
+            waitingSound = waiting == 0 ? 0 : waitingSound - (clip.end - clip.start)
+            secondsPerClip += (took - secondsPerClip) * 0.15
+        }
+    }
+
     func finish() {
         lock.lock(); defer { lock.unlock() }
         guard !ended else { return }
@@ -52,6 +70,8 @@ final class ClipFeed: @unchecked Sendable {
     private func send(_ clip: ClipCutter.Clip) {
         lastClipEnd = clip.start + clip.samples.count
         let rate = Double(ClipCutter.rate)
+        waiting += 1
+        waitingSound += Double(clip.samples.count) / rate
         let age = Double(received - clip.start) / rate
         output.yield(SpeechClip(samples: Self.evened(clip.samples), start: Double(clip.start) / rate,
                                 began: Date().addingTimeInterval(-age)))

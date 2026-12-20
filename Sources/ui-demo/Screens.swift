@@ -50,6 +50,8 @@ struct Screen: Identifiable {
         Screen("2-window-side", 360, 820, chrome: true) { LiveWindowDemo(call: Samples.live()) },
         Screen("2-window-side-answered", 360, 820, chrome: true) { LiveWindowDemo(call: Samples.edited(Samples.live()) { $0.answers[$0.answers.count - 1].isSpent = true }, foldDelay: 0) },
         Screen("2-window-side-ending", 360, 820, chrome: true) { LiveWindowDemo(call: Samples.edited(Samples.live()) { $0.endsAt = Date().addingTimeInterval(8.5); $0.answers[$0.answers.count - 1].isSpent = true }, foldDelay: 0) },
+        Screen("2-window-side-catching-up", 360, 820, chrome: true) { LiveWindowDemo(call: Samples.edited(Samples.live()) { $0.status = .finishing; $0.catchingUp = CatchingUp(sound: 900, timeLeft: 260, isOver: true); $0.answers[$0.answers.count - 1].isSpent = true }, foldDelay: 0) },
+        Screen("2-window-side-behind", 360, 820, chrome: true) { LiveWindowDemo(call: Samples.edited(Samples.live()) { $0.catchingUp = CatchingUp(sound: 170, timeLeft: 60, isOver: false) }) },
         Screen("2-window-side-hints", 360, 820, chrome: true) { LiveWindowDemo(call: Samples.live(answers: [Samples.designHints])) },
         Screen("2-window-side-short", 360, 820, chrome: true) { LiveWindowDemo(call: Samples.live(answers: [SuggestedAnswer(question: "Could we start on February 2nd?", text: "Yes: February 2nd works, let's start the Leeds pilot then.\nNo: February 2nd won't work for us, let's find another date.", state: .done)])) },
         Screen("3-window-side-report", 360, 820, chrome: true) { LiveWindowDemo(call: Samples.live(), selection: Samples.report.id) },

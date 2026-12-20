@@ -203,6 +203,33 @@ public struct ShareSource: Identifiable, Equatable, Sendable {
     public init(id: String, name: String, kind: Kind) { (self.id, self.name, self.kind) = (id, name, kind) }
 }
 
+/// The transcript is behind the talk. Rounded, so the screen doesn't change every second.
+public struct CatchingUp: Equatable, Sendable {
+    public let title: String
+    public let detail: String
+
+    /// Nil when it isn't worth mentioning. Both times in seconds.
+    public init?(sound: Double, timeLeft: Double, isOver: Bool) {
+        if isOver {
+            guard timeLeft > 5 else { return nil }
+            title = "Writing down the rest of the call"
+            detail = "\(Self.duration(timeLeft).capitalizedFirst) left. Keep Baruch open."
+        } else {
+            guard sound > 45 else { return nil }
+            title = "This Mac can't keep up"
+            detail = "The text is \(Self.duration(sound)) behind. Nothing is lost."
+        }
+    }
+
+    public static func duration(_ seconds: Double) -> String {
+        seconds < 60 ? "less than a minute" : "about \(Int((seconds / 60).rounded())) min"
+    }
+}
+
+private extension String {
+    var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
+}
+
 public struct LiveCall: Equatable, Sendable {
     public var title: String
     public var language: LanguageSetting
@@ -226,11 +253,13 @@ public struct LiveCall: Equatable, Sendable {
     public var problems: [Problem]
     /// The call seems to be over, and listening stops then.
     public var endsAt: Date?
+    public var catchingUp: CatchingUp?
 
     public init(title: String, language: LanguageSetting = .automatic, detectedLanguage: SpokenLanguage? = nil, status: CallStatus = .listening, clock: CallClock = CallClock(),
                 answers: [SuggestedAnswer] = [], currentAnswerID: SuggestedAnswer.ID? = nil, answersAutomatically: Bool = true, notes: LiveNotes = LiveNotes(), notesUpdatedAt: Date? = nil,
                 isUpdatingNotes: Bool = false, hasClaude: Bool = true, transcript: [TranscriptLine] = [],
-                shareSources: [ShareSource] = [], sharingID: String? = nil, problems: [Problem] = [], endsAt: Date? = nil) {
+                shareSources: [ShareSource] = [], sharingID: String? = nil, problems: [Problem] = [], endsAt: Date? = nil, catchingUp: CatchingUp? = nil) {
+        self.catchingUp = catchingUp
         self.endsAt = endsAt
         self.title = title
         self.language = language

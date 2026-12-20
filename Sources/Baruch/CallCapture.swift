@@ -1,5 +1,6 @@
 import AppKit
 import AVFoundation
+import BaruchUI
 import OSLog
 import ScreenCaptureKit
 import Synchronization
@@ -169,6 +170,9 @@ final class CleanExit: NSObject, NSApplicationDelegate {
     private var isWaiting = false
     /// Saves the call.
     @MainActor static var willQuit: () -> Void = {}
+    /// Seconds until everything heard is written down. Quitting before loses the rest.
+    @MainActor static var timeLeft: () -> Double = { 0 }
+    @MainActor private static var mustQuit = false
 
     /// Closing the window must not end a call. Baruch stays in the menu bar.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
@@ -182,12 +186,13 @@ final class CleanExit: NSObject, NSApplicationDelegate {
     nonisolated private static func quit(on number: Int32) -> any DispatchSourceSignal {
         signal(number) { _ in }  // Not SIG_IGN, which child processes would inherit.
         let source = DispatchSource.makeSignalSource(signal: number, queue: .global())
-        source.setEventHandler { onMain { NSApplication.shared.terminate(nil) } }
+        source.setEventHandler { onMain { mustQuit = true; NSApplication.shared.terminate(nil) } }
         source.resume()
         return source
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if !Self.mustQuit, !isWaiting, Self.timeLeft() > 5, !confirmsLoss() { return .terminateCancel }
         Self.willQuit()  // First, in case stopping takes too long and macOS ends Baruch.
         guard CallCapture.isActive else { return .terminateNow }
         guard !isWaiting else { return .terminateLater }
@@ -202,6 +207,16 @@ final class CleanExit: NSObject, NSApplicationDelegate {
             }
         }
         return .terminateLater
+    }
+
+    @MainActor private func confirmsLoss() -> Bool {
+        let alert = NSAlert()
+        alert.messageText = "Baruch is still writing down your call"
+        alert.informativeText = "It needs \(CatchingUp.duration(Self.timeLeft())) more. If you quit now, the rest of the call is lost, because the sound is never saved."
+        alert.addButton(withTitle: "Keep Baruch Open")
+        alert.addButton(withTitle: "Quit and Lose the Rest").hasDestructiveAction = true
+        NSApplication.shared.activate()
+        return alert.runModal() == .alertSecondButtonReturn
     }
 
     /// The main queue stands still when `terminate` was called from it, so this goes through the run loop.
