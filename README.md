@@ -2,7 +2,7 @@
 
 A live notetaker for calls on your Mac. Baruch listens to the meeting app you're using and your microphone, and writes down who said what. It works with Zoom, Google Meet, Teams, Slack or anything else, because it uses the Mac's sound instead of joining the call as a bot.
 
-> **Early days.** Live transcription is being built now. Live summaries, suggested answers and follow-ups, and end-of-call action items are planned, using the `claude` CLI you're already logged in to.
+> **Early days.** Baruch transcribes a call live, sums it up every couple of minutes, suggests answers and questions, and writes final notes with decisions and action items. The summaries and suggestions come from the `claude` CLI you're already logged in to.
 
 ## Why "Baruch"?
 
@@ -43,7 +43,7 @@ Words wrong, on 20 recordings per language of people reading aloud ([FLEURS](htt
 
 ## Privacy
 
-Audio is transcribed on your Mac. It isn't uploaded or saved to disk. The text of the transcript is sent to Claude, through your own `claude` login, to write the summaries. Tell people when you're taking notes of a call; in some places the law requires it.
+Audio is transcribed on your Mac. The audio isn't uploaded or saved to disk. Transcripts and notes are saved in `~/Library/Application Support/Baruch/Calls` until you delete them. The text of the transcript is sent to Claude, through your own `claude` login, to write the summaries. Tell people when you're taking notes of a call; in some places the law requires it.
 
 ## Testing without a call
 
