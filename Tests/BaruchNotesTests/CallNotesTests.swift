@@ -9,7 +9,9 @@ struct CallNotesTests {
     }
 
     private func call(_ fake: FakeClaude, interval: Duration = .seconds(60), background: String = "") -> CallNotes {
-        CallNotes(cli: fake.cli, configuration: .init(language: .english, background: background, interval: interval))
+        var configuration = CallNotes.Configuration(language: .english, background: background, interval: interval)
+        configuration.hintInterval = .milliseconds(50)
+        return CallNotes(cli: fake.cli, configuration: configuration)
     }
 
     private let notesReply = FakeClaude.result(json: #"{"summary":"S","decisions":["D"," "],"followUps":["1","2","3","4"]}"#)
@@ -179,6 +181,50 @@ struct CallNotesTests {
         #expect(call.answers.first?.repliedAt == nil)
         call.add(line(.me, "We plan to ship in May.", at: 5))
         #expect(call.answers.first?.repliedAt != nil)
+    }
+
+    @Test func hintsFollowTheTalk() async throws {
+        let fake = try FakeClaude("""
+            if grep -q 'Update the hints' "$folder/run$n/input"; then
+            if grep -q 'notice period is one month' "$folder/run$n/input"; then
+            \(FakeClaude.result("[done]"))
+            else
+            \(FakeClaude.result("+ Ask: how many users?\\n- Cache hot links"))
+            fi
+            elif grep -q 'two clicks' "$folder/run$n/input"; then
+            \(FakeClaude.result("Both count."))
+            else
+            \(FakeClaude.result("- Ask: how many users?\\n- Store links in Postgres"))
+            fi
+            """)
+        let call = call(fake)
+        call.add(line(.them, "I'd like you to design a URL shortener.", at: 1))
+        #expect(await eventually { call.answers.first?.state == .done })
+        #expect(call.answers.first?.hints == [Hint(text: "Ask: how many users?", isCovered: false), Hint(text: "Store links in Postgres", isCovered: false)])
+        let design = call.currentAnswerID
+
+        call.add(line(.me, "Hmm, okay.", at: 5))
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(fake.runs == 1) // too little to go on
+        call.add(line(.me, "How many people would be using this?", at: 8))
+        #expect(await eventually { call.answers.first?.hints.first?.isCovered == true })
+        #expect(call.answers.first?.hints.last?.text == "Cache hot links")
+
+        // A side question takes over, and the hints come back once the user has dealt with it.
+        call.add(line(.them, "How do you count two clicks?", at: 40))
+        #expect(await eventually { call.answers.last?.text == "Both count." })
+        #expect(call.currentAnswerID == call.answers.last?.id)
+        call.add(line(.me, "We would count both of them, every time.", at: 50))
+        try await Task.sleep(for: .milliseconds(200))
+        call.add(line(.me, "Next I want to talk about the cache.", at: 60))
+        #expect(await eventually { call.currentAnswerID == design })
+
+        call.add(line(.me, "My notice period is one month, by the way.", at: 90))
+        try await Task.sleep(for: .milliseconds(500))
+        let runs = fake.runs
+        call.add(line(.me, "And I could start at the end of spring.", at: 95))
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(fake.runs == runs) // the topic is over
     }
 
     @Test func steadyTalkDoesNotDelayAnAnswerForever() async throws {

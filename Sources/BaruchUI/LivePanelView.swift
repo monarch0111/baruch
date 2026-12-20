@@ -22,9 +22,9 @@ public struct LiveCallActions {
     }
 }
 
-/// The call while it runs: the summary, and an answer when there is one. Everything else is in the menu or behind the
-/// last line heard. The answer has its own fixed space, so nothing moves while it is written, and notes hold still
-/// while scrolled.
+/// The call while it runs: an answer when there is one, then the summary and questions to ask. Everything else is in the
+/// menu or behind the last line heard. The answer is at the top and grows downwards, so its lines stay put while it is
+/// written. Notes hold still while scrolled.
 public struct LivePanelView: View {
     let call: LiveCall
     let levels: @MainActor () -> AudioLevels
@@ -32,6 +32,7 @@ public struct LivePanelView: View {
     @State private var tab: Tab
     /// The earlier answer being looked at; nil follows the latest.
     @State private var heldAnswer: SuggestedAnswer.ID?
+    @State private var height: CGFloat = 740
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public enum Tab: Sendable { case notes, transcript }
@@ -49,15 +50,15 @@ public struct LivePanelView: View {
                 ForEach(call.problems, id: \.self) {
                     ProblemBanner($0, compact: true, onFix: actions.fix).padding(.horizontal, 12).padding(.bottom, 10)
                 }
+                if let index = answerIndex {
+                    AnswerCard(answer: call.answers[index], isCurrent: index == currentIndex, maxHeight: height * 0.5, copy: actions.copy) { heldAnswer = nil }
+                        .padding(.horizontal, 12).padding(.bottom, 14)
+                }
                 if tab == .notes {
                     NotesTab(call: call).frame(maxHeight: .infinity)
                     if !call.notes.followUps.isEmpty { FollowUps(items: Array(call.notes.followUps.prefix(2))) }
                 } else {
                     TranscriptTab(lines: call.transcript).frame(maxHeight: .infinity)
-                }
-                if let index = answerIndex {
-                    AnswerCard(answer: call.answers[index], isLatest: index == call.answers.count - 1, copy: actions.copy) { heldAnswer = nil }
-                        .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 10)
                 }
             }
             .frame(maxWidth: 640).frame(maxWidth: .infinity)
@@ -65,17 +66,19 @@ public struct LivePanelView: View {
             footer
         }
         .frame(minWidth: 320, idealWidth: 360, minHeight: 420, idealHeight: 740)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         .background(Theme.window)
         .background { shortcuts }
         .tint(Theme.accent)
     }
 
-    private var answerIndex: Int? { call.answers.firstIndex { $0.id == heldAnswer } ?? call.answers.indices.last }
+    private var currentIndex: Int? { call.answers.firstIndex { $0.id == call.currentAnswerID } ?? call.answers.indices.last }
+    private var answerIndex: Int? { call.answers.firstIndex { $0.id == heldAnswer } ?? currentIndex }
     private var canAsk: Bool { call.status == .listening && call.hasClaude }
 
     private func stepAnswer(by step: Int) {
         guard let index = answerIndex, call.answers.indices.contains(index + step) else { return }
-        heldAnswer = index + step == call.answers.count - 1 ? nil : call.answers[index + step].id
+        heldAnswer = index + step == currentIndex ? nil : call.answers[index + step].id
     }
 
     // MARK: Header
@@ -190,16 +193,19 @@ private struct LevelMeters: View {
 
 // MARK: Suggested answer
 
-/// A fixed height: streaming text fills it from the top, so nothing around it moves and read lines stay put.
+/// As tall as what it says, up to `maxHeight`: one line for a quick question, a list of hints for a big one.
 private struct AnswerCard: View {
     let answer: SuggestedAnswer
-    let isLatest: Bool
+    let isCurrent: Bool
+    let maxHeight: CGFloat
     let copy: @MainActor (String) -> Void
-    let showLatest: @MainActor () -> Void
+    let showCurrent: @MainActor () -> Void
+    @State private var contentHeight: CGFloat = 20
     @State private var hasMore = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top, spacing: 8) {
                 Text(answer.question ?? "Suggested answer")
                     .font(.system(size: 11)).foregroundStyle(Theme.muted)
@@ -207,26 +213,30 @@ private struct AnswerCard: View {
                     .directed(by: answer.question ?? "")
                     .help(answer.question ?? "")
                     .accessibilityLabel(answer.question.map { "They asked: \($0)" } ?? "Suggested answer")
-                    .padding(.top, 6)
-                if !isLatest { Button("Latest", action: showLatest).buttonStyle(PillButtonStyle(kind: .quiet)) }
-                CopyButton { copy(answer.text) }.buttonStyle(IconButtonStyle()).help("Copy this answer")
+                    .padding(.top, 7)
+                if !isCurrent { Button("Back to current", action: showCurrent).buttonStyle(PillButtonStyle(kind: .quiet)).fixedSize() }
+                CopyButton { copy(answer.hints.isEmpty ? answer.text : answer.hints.map { "- \($0.text)" }.joined(separator: "\n")) }
+                    .buttonStyle(IconButtonStyle()).help("Copy this answer")
                     .opacity(answer.state == .done ? 1 : 0).disabled(answer.state != .done)
             }
             ScrollView {
-                content.frame(maxWidth: .infinity, alignment: .leading)
+                content
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
             }
+            .frame(height: min(contentHeight, maxHeight))
             .scrollBounceBehavior(.basedOnSize)
             .onScrollGeometryChange(for: Bool.self) { $0.contentSize.height - $0.visibleRect.maxY > 4 } action: { hasMore = $1 }
             .mask {
                 // A fade at the bottom says there is more to scroll to.
                 VStack(spacing: 0) {
                     Color.black
-                    LinearGradient(colors: [.black, .black.opacity(hasMore ? 0.05 : 1)], startPoint: .top, endPoint: .bottom).frame(height: 28)
+                    LinearGradient(colors: [.black, .black.opacity(hasMore && contentHeight > maxHeight ? 0.05 : 1)], startPoint: .top, endPoint: .bottom)
+                        .frame(height: min(28, contentHeight))
                 }
             }
         }
-        .padding(.leading, 14).padding(.trailing, 8).padding(.top, 8).padding(.bottom, 10)
-        .frame(height: 150, alignment: .top)
+        .padding(.leading, 14).padding(.trailing, 8).padding(.top, 6).padding(.bottom, 14)
         .card(fill: Theme.brandWash, border: Theme.brandBorder)
         .id(answer.id)
         .transition(.opacity)
@@ -235,18 +245,46 @@ private struct AnswerCard: View {
     @ViewBuilder private var content: some View {
         if case .failed(let reason) = answer.state {
             Text(reason).font(.system(size: 13)).foregroundStyle(Theme.redText)
+        } else if !answer.hints.isEmpty {
+            hints
         } else if answer.text.isEmpty && answer.state != .notSure {
             Text("Thinking…").font(.system(size: 14)).foregroundStyle(Theme.muted)
         } else {
             answerText
                 .font(.system(size: 14))
                 .lineSpacing(3)
-                .foregroundStyle(answer.state == .notSure ? Theme.body : Theme.text)
+                .foregroundStyle(answer.isSpent ? Theme.muted : answer.state == .notSure ? Theme.body : Theme.text)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
                 .directed(by: answer.text)
                 .accessibilityAddTraits(.updatesFrequently)
         }
+    }
+
+    /// Covered points are ticked and fade; the next one stands out.
+    private var hints: some View {
+        let next = answer.hints.firstIndex { !$0.isCovered }
+        return VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(answer.hints.enumerated()), id: \.offset) { index, hint in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Image(systemName: hint.isCovered ? "checkmark" : index == next ? "arrow.forward" : "circle.fill")
+                        .font(.system(size: hint.isCovered || index == next ? 10 : 4, weight: .semibold))
+                        .foregroundStyle(hint.isCovered ? Theme.muted : Theme.brandText)
+                        .frame(width: 12)
+                        .accessibilityHidden(true)
+                    Text(hint.text)
+                        .font(.system(size: 13, weight: index == next ? .medium : .regular))
+                        .foregroundStyle(hint.isCovered ? Theme.muted : index == next ? Theme.text : Theme.body)
+                        .lineSpacing(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                        .accessibilityLabel(hint.isCovered ? "Covered: \(hint.text)" : hint.text)
+                }
+                .directed(by: hint.text)
+            }
+        }
+        .environment(\.blockLanguage, CallTextDirection.language(of: answer.hints.map(\.text)))
+        .animation(reduceMotion || answer.state == .streaming ? nil : .easeOut(duration: 0.25), value: answer.hints)
     }
 
     private var answerText: Text {

@@ -153,9 +153,19 @@ public struct SuggestedAnswer: Identifiable, Equatable, Sendable {
     public var question: String?
     public var text: String
     public var state: State
+    /// For a big question, points to raise in order. They replace `text`.
+    public var hints: [Hint]
+    /// The user has already replied, so the answer can step back.
+    public var isSpent: Bool
 
-    public init(id: UUID = UUID(), question: String?, text: String = "", state: State = .thinking) {
-        (self.id, self.question, self.text, self.state) = (id, question, text, state)
+    public struct Hint: Equatable, Sendable {
+        public var text: String
+        public var isCovered: Bool
+        public init(_ text: String, isCovered: Bool = false) { (self.text, self.isCovered) = (text, isCovered) }
+    }
+
+    public init(id: UUID = UUID(), question: String?, text: String = "", state: State = .thinking, hints: [Hint] = [], isSpent: Bool = false) {
+        (self.id, self.question, self.text, self.state, self.hints, self.isSpent) = (id, question, text, state, hints, isSpent)
     }
 }
 
@@ -188,8 +198,10 @@ public struct LiveCall: Equatable, Sendable {
     public var detectedLanguage: SpokenLanguage?
     public var status: CallStatus
     public var clock: CallClock
-    /// Oldest first; the panel shows the last one.
+    /// Oldest first.
     public var answers: [SuggestedAnswer]
+    /// The one to show. Nil shows the last.
+    public var currentAnswerID: SuggestedAnswer.ID?
     public var answersAutomatically: Bool
     public var notes: LiveNotes
     public var notesUpdatedAt: Date?
@@ -202,7 +214,7 @@ public struct LiveCall: Equatable, Sendable {
     public var problems: [Problem]
 
     public init(title: String, language: LanguageSetting = .automatic, detectedLanguage: SpokenLanguage? = nil, status: CallStatus = .listening, clock: CallClock = CallClock(),
-                answers: [SuggestedAnswer] = [], answersAutomatically: Bool = true, notes: LiveNotes = LiveNotes(), notesUpdatedAt: Date? = nil,
+                answers: [SuggestedAnswer] = [], currentAnswerID: SuggestedAnswer.ID? = nil, answersAutomatically: Bool = true, notes: LiveNotes = LiveNotes(), notesUpdatedAt: Date? = nil,
                 isUpdatingNotes: Bool = false, hasClaude: Bool = true, transcript: [TranscriptLine] = [],
                 shareSources: [ShareSource] = [], sharingID: String? = nil, problems: [Problem] = []) {
         self.title = title
@@ -211,6 +223,7 @@ public struct LiveCall: Equatable, Sendable {
         self.status = status
         self.clock = clock
         self.answers = answers
+        self.currentAnswerID = currentAnswerID
         self.answersAutomatically = answersAutomatically
         self.notes = notes
         self.notesUpdatedAt = notesUpdatedAt

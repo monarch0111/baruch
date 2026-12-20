@@ -3,6 +3,7 @@ import Foundation
 /// The wording sent to Claude. Instructions are fixed text; everything from the call goes in the prompt, marked as data.
 enum Prompts {
     static let skip = "[skip]"
+    static let done = "[done]"
 
     private static func common(_ language: NotesLanguage) -> String {
         """
@@ -76,10 +77,20 @@ enum Prompts {
         """
         \(common(language))
 
-        Give the user something to say right now, in reply to the other side. They will glance at it and say it aloud, \
-        so write it in the first person as the user, the way people talk: the answer itself first, in one short \
+        Help the user reply to the other side right now. First judge the question:
+        - Most questions need a short answer to say.
+        - A big open question, which the user will talk about for several minutes, needs hints. Examples: designing a \
+        system, solving a case or a coding problem, explaining how something works in depth, presenting a plan, or \
+        telling the story of a project.
+        Reply with one or the other, never both, and don't say which it is.
+
+        Short answer: the user will glance at it and say it aloud, so write it in the first person as the user, the way people talk: the answer itself first, in one short \
         sentence, or two if needed, and at most 30 words in all. No introduction, no comments, and no question back \
         unless the answer depends on it. Leave out extra facts that weren't asked for.
+
+        Hints: \(hintRules) Give 4 to 6 hints and nothing else, each on its own line starting with "- ".
+
+        For both:
         - Facts about the user, their company, their work, prices, dates or promises may come only from the \
         background or the transcript. If the answer isn't there, say in one sentence that you're not sure and will \
         check, naming what you'll check. Never guess or fill in a likely answer.
@@ -94,6 +105,50 @@ enum Prompts {
         After the label, go straight to the point instead of repeating yes or no.
         - General knowledge is fine when you are confident of it.
         """
+    }
+
+    private static let hintRules = """
+        notes to glance at while talking, not a script. Put them in the order to raise them, as someone who is very good \
+        at this would. Each is one concrete point of at most 12 words, such as "Cache hot links in Redis, since reads \
+        far outnumber writes", never a bare heading like "Discuss caching". When the question leaves out something \
+        that changes the answer, start with the one or two things to ask, such as "Ask: how many users, and do links \
+        expire?". Show numbers worked out, such as "100M links a month is about 40 writes a second".
+        """
+
+    static func hintsInstructions(_ language: NotesLanguage) -> String {
+        """
+        \(common(language))
+
+        The user is talking through the question in <question>, with the hints in <hints> on their screen. Update the hints to \
+        fit what has been said since. Hints are \(hintRules)
+        - Start a line with "+ " if Me has made that point, in whatever words, and with "- " if it is still to come. \
+        Something only Them said is not covered by Me.
+        - Put covered hints first and keep only the last two of them. After them, give 3 to 5 that are still to come.
+        - The first one still to come is what helps at this moment. If Them just asked about or doubted something, it \
+        deals with that. If Me said something wrong that matters, it puts it right.
+        - Follow the choices that were made. If Me chose one option, or Them set a number or ruled something out, drop or \
+        change the hints that no longer fit, and work with the new facts.
+        - Otherwise keep hints word for word, since the user may be reading them.
+        - Facts about the user or their work may come only from the background or the transcript.
+        - If the conversation has clearly left the question for another topic, reply with exactly \(done). A question \
+        about a part of it is still the same topic.
+        Reply with the lines only.
+        """
+    }
+
+    static func hintsPrompt(background: String, notes: LiveNotes, recent: [TranscriptLine], slide: Slide?, question: String?,
+                            userName: String, participants: [String], hints: String) -> String {
+        [
+            section("user_name", userName),
+            section("participants", participants.joined(separator: "\n")),
+            section("background", background),
+            section("notes_so_far", describe(notes)),
+            section("transcript", transcript(recent)),
+            section("slide", slide?.text ?? ""),
+            section("question", question ?? "The latest open question in the transcript."),
+            section("hints", hints),
+            "Update the hints.",
+        ].compactMap { $0 }.joined(separator: "\n\n")
     }
 
     static func answerPrompt(background: String, notes: LiveNotes, recent: [TranscriptLine], slide: Slide?,

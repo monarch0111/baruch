@@ -47,6 +47,8 @@ struct Screen: Identifiable {
         Screen("2-window-live", 1120, 760, chrome: true) { LiveWindowDemo(call: Samples.live()) },
         Screen("2-window-live-hebrew", 1120, 760, chrome: true) { LiveWindowDemo(call: Samples.live(.hebrew, setting: .hebrew)) },
         Screen("2-window-side", 360, 820, chrome: true) { LiveWindowDemo(call: Samples.live()) },
+        Screen("2-window-side-hints", 360, 820, chrome: true) { LiveWindowDemo(call: Samples.live(answers: [Samples.designHints])) },
+        Screen("2-window-side-short", 360, 820, chrome: true) { LiveWindowDemo(call: Samples.live(answers: [SuggestedAnswer(question: "Could we start on February 2nd?", text: "Yes: February 2nd works, let's start the Leeds pilot then.\nNo: February 2nd won't work for us, let's find another date.", state: .done)])) },
         Screen("3-window-side-report", 360, 820, chrome: true) { LiveWindowDemo(call: Samples.live(), selection: Samples.report.id) },
         Screen("1-window-side-before-call", 360, 820, chrome: true) { HistoryDemo(calls: Samples.history, selection: nil) },
         Screen("2-window-live-reading-old-call", 1120, 760, chrome: true) { LiveWindowDemo(call: Samples.live(), selection: Samples.report.id) },

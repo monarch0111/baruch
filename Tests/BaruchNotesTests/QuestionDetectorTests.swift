@@ -8,6 +8,7 @@ struct QuestionDetectorTests {
         "I was wondering if the API supports webhooks", "We'd love to hear how you handled the migration",
         "Tell me about a time you disagreed with your manager.", "You support single sign-on, right? I think I saw that.",
         "One thing the drivers asked about, there's no signal up there, so what happens to the app when they lose the connection",
+        "So I'd like you to design a URL shortener", "Let's design a chat app.", "Design a parking garage.",
     ])
     func findsEnglishQuestions(text: String) {
         #expect(QuestionDetector.mightBeQuestion(text, language: .english))

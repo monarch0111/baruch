@@ -1,0 +1,16 @@
+# Invented interview. Me is the candidate. A big question gets hints, which should follow what Me says.
+# The candidate picks Postgres, gets pushed on reads and on duplicate codes, and forgets abuse and monitoring.
+[10:00:00] Them: Alright, so for the main part, I'd like you to design a URL shortener, something like Bitly. Take it wherever you want.
+[10:00:12] Me: Okay, so first let me check the scale. How many links are we creating, and do they expire?
+[10:00:20] Them: Say a hundred million new links a month, and they never expire.
+[10:00:27] Me: Okay, so that's around forty writes per second, and if reads are a hundred to one, about four thousand reads per second.
+[10:00:40] Me: For storage I'd go with Postgres, one table, with the short code as the primary key and the long URL.
+[10:00:52] Me: To make the code I'd hash the long URL with MD5 and take the first seven characters in base sixty two.
+[10:01:04] Them: What happens when two different URLs get the same code?
+[10:01:12] Me: Right, so on insert the primary key would fail, and then I'd add a salt and try again.
+[10:01:22] Me: Or we could avoid that with a counter, where each server takes a range of IDs, and then there are no collisions at all.
+[10:01:34] Them: Okay, I like that. And how do you keep redirects fast when one link goes viral?
+[10:01:44] Me: I'd put Redis in front of the database, since links never change once they're created, so caching is easy.
+[10:01:56] Me: And for the really hot ones we could let the CDN answer the redirect.
+[10:02:06] Them: Makes sense. Let's switch topics. How long is your notice period?
+[10:02:14] Me: It's one month, so I could start in early spring.

@@ -13,6 +13,8 @@ public final class CallNotes {
         /// Names of the other people on the call, if known. Helps with spelling and with who does what.
         public var participants: [String]
         public var interval: Duration
+        /// The least time between updates of the hints for a big question.
+        public var hintInterval = Duration.seconds(10)
         public var answersAutomatically: Bool
 
         public init(language: NotesLanguage, background: String = "", userName: String = "",
@@ -32,6 +34,8 @@ public final class CallNotes {
     public private(set) var notesError: ClaudeError?
     /// Newest last.
     public private(set) var answers: [Answer] = []
+    /// The answer that helps now: the newest, or the hints for a big question once a side question is dealt with.
+    public private(set) var currentAnswerID: Answer.ID?
     public private(set) var usage = ClaudeUsage()
     /// Time between notes updates. Can be changed during the call.
     public var interval: Duration { didSet { if timer != nil { startTimer() } } }
@@ -49,6 +53,8 @@ public final class CallNotes {
     private var answerRuns: [UUID: Task<Void, Never>] = [:]
     /// The last question the detector found, until the user speaks and its answer is out.
     private var latest: Detected?
+    private var followed: Followed?
+    private var followRun: Task<Void, Never>?
     private var isOver = false
 
     public init(cli: ClaudeCLI, configuration: Configuration) {
@@ -71,6 +77,10 @@ public final class CallNotes {
         lines.insert(line, at: index)
 
         if line.speaker == .me { heardMe(line) } else if answersAutomatically { heardThem(line) }
+        if followed != nil {
+            followed?.newWords += line.text.split(separator: " ").count
+            followTalk()
+        }
     }
 
     /// Call when the shared screen changes, and with nil when sharing ends.
@@ -88,6 +98,7 @@ public final class CallNotes {
         if question == nil, let latest, latest.isHidden { discard(latest.answer.id) }
         let entry = Answer(question: question)
         answers.append(entry)
+        currentAnswerID = entry.id
         answer(entry, detected: false)
     }
 
@@ -151,6 +162,7 @@ public final class CallNotes {
         timer = nil
         notesRun?.cancel()
         for id in answerRuns.keys { discard(id) }
+        stopFollowing()
     }
 
     // MARK: Private
@@ -230,6 +242,7 @@ public final class CallNotes {
         detected.wasSkipped = false
         latest = detected
         answerRuns.removeValue(forKey: detected.answer.id)?.cancel()
+        if followed?.id == detected.answer.id { stopFollowing() }
         answer(detected.answer, detected: true)
     }
 
@@ -251,7 +264,10 @@ public final class CallNotes {
                 if let index = answers.firstIndex(where: { $0.id == id }) {
                     entry.repliedAt = answers[index].repliedAt
                     answers[index] = entry
-                } else { answers.append(entry) }
+                } else {
+                    answers.append(entry)
+                    currentAnswerID = id
+                }
                 if latest?.answer.id == id { latest?.isHidden = false }
             }
             do {
@@ -273,13 +289,14 @@ public final class CallNotes {
                 let text = (reply?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                 if text.isEmpty || detected && text.hasPrefix(Prompts.skip) {
                     // A finished answer to the first part of the question is still worth keeping.
-                    answers.removeAll { $0.id == id && $0.state != .done }
+                    remove { $0.id == id && $0.state != .done }
                     if latest?.answer.id == id { latest?.wasSkipped = true }
                 } else {
                     entry.text = text
                     entry.state = .done
                     entry.finishedAfter = sinceAsked()
                     show()
+                    if !entry.hints.isEmpty { follow(id) }
                 }
             } catch {
                 guard !Task.isCancelled else { return }
@@ -296,8 +313,80 @@ public final class CallNotes {
     /// Stops an unfinished answer and removes it.
     private func discard(_ id: UUID) {
         answerRuns.removeValue(forKey: id)?.cancel()
-        answers.removeAll { $0.id == id && $0.state == .writing }
+        remove { $0.id == id && $0.state == .writing }
         if latest?.answer.id == id { latest = nil }
+    }
+
+    private func remove(where matches: (Answer) -> Bool) {
+        answers.removeAll(where: matches)
+        if !answers.contains(where: { $0.id == currentAnswerID }) { currentAnswerID = followed?.id ?? answers.last?.id }
+    }
+
+    // MARK: Hints that follow the talk
+
+    /// The hints on screen for a big question, kept up to date while people talk about it.
+    private struct Followed {
+        let id: Answer.ID
+        /// Said since the hints were last written.
+        var newWords = 0
+        var updated = ContinuousClock.now
+        var failures = 0
+    }
+
+    private func follow(_ id: Answer.ID) {
+        stopFollowing()
+        guard !isOver else { return }
+        followed = Followed(id: id)
+    }
+
+    private func stopFollowing() {
+        followed = nil
+        followRun?.cancel()
+        followRun = nil
+    }
+
+    /// Updates the hints once enough was said, one update at a time.
+    private func followTalk() {
+        guard let followed, followed.newWords >= 6, followRun == nil else { return }
+        followRun = Task {
+            do {
+                try await Task.sleep(until: followed.updated + configuration.hintInterval, clock: .continuous)
+                try await updateHints(followed.id)
+            } catch {
+                guard !Task.isCancelled else { return }
+                // The hints on screen still help, so this fails quietly, and gives up if it keeps failing.
+                self.followed?.failures += 1
+                self.followed?.updated = .now
+                if let failures = self.followed?.failures, failures >= 3 { self.followed = nil }
+            }
+            guard !Task.isCancelled else { return }
+            followRun = nil
+            followTalk()
+        }
+    }
+
+    private func updateHints(_ id: Answer.ID) async throws {
+        guard let answer = answers.first(where: { $0.id == id }) else { return stopFollowing() }
+        followed?.newWords = 0
+        let asked = Date()
+        let reply = try await cli.run(ClaudeCLI.Request(
+            instructions: Prompts.hintsInstructions(configuration.language),
+            prompt: Prompts.hintsPrompt(background: configuration.background, notes: notes, recent: recentLines(), slide: slide,
+                                        question: answer.question, userName: configuration.userName,
+                                        participants: configuration.participants, hints: answer.text),
+            jpeg: slide?.jpeg, timeout: .seconds(40)))
+        try Task.checkCancellation()
+        usage += reply.usage
+        followed?.updated = .now
+        followed?.failures = 0
+        let text = reply.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.hasPrefix(Prompts.done) { return followed = nil }
+        guard !Hint.parse(text).isEmpty, let index = answers.firstIndex(where: { $0.id == id }) else { return }
+        answers[index].text = text
+        // Back from a side question, once the user had replied to it and gone on talking.
+        if let current = answers.first(where: { $0.id == currentAnswerID }), let replied = current.repliedAt, replied < asked {
+            currentAnswerID = id
+        }
     }
 
     /// Everything the notes don't cover yet, and at least the last 12,000 characters, around 12 minutes of talk.

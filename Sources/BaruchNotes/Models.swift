@@ -74,6 +74,26 @@ public struct Answer: Identifiable, Equatable, Sendable {
     /// Seconds from `askedAt` until the first word, and until the whole answer.
     public internal(set) var firstWordAfter: Double?
     public internal(set) var finishedAfter: Double?
+
+    /// For a big open question, points to raise instead of words to say. Empty for a short answer.
+    public var hints: [Hint] { Hint.parse(text) }
+}
+
+/// One point to raise while talking through a big question.
+public struct Hint: Equatable, Sendable {
+    public var text: String
+    /// The user has made this point.
+    public var isCovered: Bool
+
+    /// Lines starting with "- " are still to come and "+ " are covered. Anything else is a short answer, not hints.
+    static func parse(_ text: String) -> [Hint] {
+        let lines = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        guard let first = lines.first, first.hasPrefix("- ") || first.hasPrefix("+ ") else { return [] }
+        return lines.compactMap { line in
+            guard line.hasPrefix("- ") || line.hasPrefix("+ ") else { return nil }
+            return Hint(text: String(line.dropFirst(2)), isCovered: line.hasPrefix("+"))
+        }
+    }
 }
 
 public struct ActionItem: Equatable, Sendable, Codable {

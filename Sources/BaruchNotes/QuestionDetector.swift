@@ -90,7 +90,7 @@ public enum QuestionDetector {
         |\\b(tell me|tell us|walk me through|walk us through|talk me through|talk us through|give me (an idea|a sense|an example)|give us (an idea|a sense|an example)|explain to (me|us)|help me understand|help us understand|describe (a|how|your|the)|share (your|how|an example))\\b\
         |\\b(i'm|i am|we're|i was|we were) (just |also |really )?(curious|wondering)\\b|\\b(i|we)('d| would) (love|like|want) to (hear|know|understand)\\b|\\bi wonder (if|whether|what|how)\\b\
         |\\b(any (idea|thoughts|update|updates|news|progress|luck|chance|concerns|objections|questions)|your thoughts|your take|your opinion|your view)\\b|\\blet me know\\b\
-        |\\bremind me\\b|\\bworks? for you\\b|\\b(my|the|one|another) question (is|would be|for you)\\b|, (right|correct|no|yeah)[.]?$\
+        |\\b(i|we)('d| would)? (like|love|want) you to\\b|\\b(let's|let us|to|please) design (a|an|the|something)\\b|^design (a|an|the)\\b|\\bremind me\\b|\\bworks? for you\\b|\\b(my|the|one|another) question (is|would be|for you)\\b|, (right|correct|no|yeah)[.]?$\
         |\\byou('d| would|'re| are) (be )?(okay|ok|fine|good|happy|comfortable) (with|to)\\b|\\beverybody (good|okay|ok|happy) with\\b\
         |\(opening)(why|how|what|who) (that|this|those|these|not|else)\\b(?! (i|we|is how|is why|is what)\\b)
         """).wordBoundaryKind(.simple)

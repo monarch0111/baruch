@@ -113,6 +113,15 @@ import SwiftUI
     static let earlierAnswer = SuggestedAnswer(question: "Is anything blocking the mobile release?",
                                                text: "Only the address step. Typing it by hand removes the dependency on the postcode lookup.", state: .done)
 
+    static let designHints = SuggestedAnswer(question: "So I'd like you to design a URL shortener, something like Bitly.", text: "hints", state: .done, hints: [
+        .init("Ask: how many links a month, and do they expire?", isCovered: true),
+        .init("Store short code and long URL in Postgres, code as primary key", isCovered: true),
+        .init("Same code twice: the insert fails, so retry with a salt"),
+        .init("Or hand each server a range of IDs, so codes never collide"),
+        .init("Cache hot links in Redis, since reads far outnumber writes"),
+        .init("Let the CDN answer redirects for links that go viral"),
+    ])
+
     static func live(_ language: SpokenLanguage = .english, status: CallStatus = .listening, answers: [SuggestedAnswer]? = nil,
                      notes: LiveNotes? = nil, problems: [Problem] = [], sharing: String? = nil,
                      setting: LanguageSetting? = nil, detecting: Bool = false, transcript: [TranscriptLine]? = nil) -> LiveCall {

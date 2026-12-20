@@ -142,7 +142,7 @@ final class AppModel {
         let notes = session.notes
         return LiveCall(
             title: title, language: session.language == .hebrew ? .hebrew : .english, status: status, clock: clock,
-            answers: notes?.answers.map(SuggestedAnswer.init) ?? [], answersAutomatically: session.answersAutomatically,
+            answers: notes?.answers.map(SuggestedAnswer.init) ?? [], currentAnswerID: notes?.currentAnswerID, answersAutomatically: session.answersAutomatically,
             notes: notes.map { .init(followUps: $0.notes.followUps, summary: $0.notes.summary, decisions: $0.notes.decisions) } ?? .init(),
             notesUpdatedAt: session.notesUpdatedAt, isUpdatingNotes: notes?.isUpdatingNotes ?? false, hasClaude: notes != nil,
             transcript: session.lines.map { .init(id: $0.id, side: $0.speaker == .me ? .me : .them, time: $0.time, text: $0.text, isFinal: $0.isFinal) },
@@ -289,10 +289,11 @@ extension Problem {
 extension SuggestedAnswer {
     init(_ answer: Answer) {
         let state: State = switch answer.state {
-        case .writing: answer.text.isEmpty ? .thinking : .streaming
+        case .writing: ["", "-"].contains(answer.text) ? .thinking : .streaming
         case .done: .done
         case .failed(let error): .failed(error.localizedDescription)
         }
-        self.init(id: answer.id, question: answer.question, text: answer.text, state: state)
+        self.init(id: answer.id, question: answer.question, text: answer.text, state: state,
+                  hints: answer.hints.map { Hint($0.text, isCovered: $0.isCovered) }, isSpent: answer.repliedAt != nil)
     }
 }

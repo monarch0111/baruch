@@ -23,6 +23,7 @@ import SwiftUI
         }
 
         let transcript = try await Panel(tab: .transcript) { call in
+            call.answers = []
             for i in 0..<20 { call.transcript.append(line("Earlier line \(i), so there is something to scroll.")) }
         }
         expect("transcript opens at the newest line", transcript.gap < 4)
@@ -35,7 +36,10 @@ import SwiftUI
         try await settle()
         expect("transcript holds still when scrolled up (\(before) to \(transcript.offset))", abs(transcript.offset - before) < 1 && transcript.gap > 4)
 
-        let notes = try await Panel(tab: .notes) { $0.notes.summary = Array(repeating: $0.notes.summary, count: 4).joined(separator: " ") }
+        let notes = try await Panel(tab: .notes) {
+            $0.answers = []
+            $0.notes.summary = Array(repeating: $0.notes.summary, count: 12).joined(separator: " ")
+        }
         try await notes.scroll(to: 60)
         let read = try notes.pixels(top: 200, height: 180)
         notes.box.call.notes = LiveNotes(followUps: ["Changed?"], summary: "Completely different.", decisions: [])
@@ -43,22 +47,16 @@ import SwiftUI
         expect("notes hold still when scrolled (offset \(notes.offset))", try notes.pixels(top: 200, height: 180) == read)
 
         let answer = try await Panel(tab: .notes)
-        answer.box.call.answers = [SuggestedAnswer(question: Samples.question)]
+        var growing = SuggestedAnswer(question: Samples.question, text: String(Samples.answer.prefix(80)), state: .streaming)
+        answer.box.call.answers = [growing]
         try await settle()
-        let above = try answer.pixels(top: 100, height: 370)
-        var growing = answer.box.call.answers[0]
-        for length in [10, 80, 400] {
-            growing.state = .streaming
+        let start = try answer.pixels(top: 50, height: 66)
+        for length in [120, 400] {
             growing.text = String((Samples.answer + " " + Samples.answer + " " + Samples.answer).prefix(length))
             answer.box.call.answers = [growing]
             try await settle()
-            expect("nothing above a \(length)-letter answer moves", try answer.pixels(top: 100, height: 370) == above)
+            expect("the start stays in place at \(length) letters", try answer.pixels(top: 50, height: 66) == start)
         }
-        let firstLine = try answer.pixels(top: 618, height: 16)
-        growing.text += " More words arriving at the end."
-        answer.box.call.answers = [growing]
-        try await settle()
-        expect("the start of a long answer stays in place", try answer.pixels(top: 618, height: 16) == firstLine)
         if failures > 0 { exit(1) }
     }
 
