@@ -3,6 +3,8 @@ import BaruchCore
 
 /// Unattended run for tests:
 /// Baruch -test-app <bundle id> -test-language hebrew -test-mic me.wav -test-start-file start.txt -test-seconds 30 -test-output out.txt
+/// -test-restart YES makes a short first call. -test-exit quit|term|kill ends Baruch while its recording is starting,
+/// -test-exit-delay <ms> after that began.
 /// Once Baruch is listening it writes a time to the start file. Both sides of the fake call start talking then.
 @MainActor
 enum AutomatedRun {
@@ -16,6 +18,7 @@ enum AutomatedRun {
         session.language = CallLanguage(rawValue: options.string(forKey: "test-language") ?? "") ?? .english
         session.usesMicrophone = false
         session.takesNotes = options.bool(forKey: "test-notes")
+        if let way = options.string(forKey: "test-exit") { exitWhileStarting(way, delay: options.integer(forKey: "test-exit-delay")) }
         if options.bool(forKey: "test-restart") {  // A short first call, to prove a second one works.
             await session.start()
             try? await Task.sleep(for: .seconds(3))
@@ -44,6 +47,18 @@ enum AutomatedRun {
         let result = session.plainText + warnings.map { "\nWARNING: \($0)" }.joined() + notes + problem + (session.error.map { "\nERROR: \($0)" } ?? "") + "\n"
         try? result.write(toFile: output, atomically: true, encoding: .utf8)
         NSApplication.shared.terminate(nil)
+    }
+
+    private static func exitWhileStarting(_ way: String, delay: Int) {
+        Thread.detachNewThread {  // Not a task, so nothing else can hold it up.
+            while !CallCapture.isActive { usleep(500) }
+            usleep(UInt32(delay) * 1_000)
+            switch way {
+            case "quit": CleanExit.onMain { NSApplication.shared.terminate(nil) }
+            case "term": kill(getpid(), SIGTERM)
+            default: kill(getpid(), SIGKILL)
+            }
+        }
     }
 
     private static func pause() async { try? await Task.sleep(for: .milliseconds(200)) }

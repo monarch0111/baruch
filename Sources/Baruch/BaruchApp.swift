@@ -4,6 +4,7 @@ import SwiftUI
 
 @main
 struct BaruchApp: App {
+    @NSApplicationDelegateAdaptor(CleanExit.self) private var cleanExit
     @State private var session: CallSession
 
     init() {
