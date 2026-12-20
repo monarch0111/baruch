@@ -53,6 +53,7 @@ final class CallCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked 
             } catch let error as SCStreamError where error.code == .failedToStartAudioCapture && attempt < 4 {
                 // macOS now and then refuses for a moment, for example right after another recording ended.
                 log.error("Audio capture didn't start, attempt \(attempt)")
+                try? await stream.stopCapture()
                 try await Task.sleep(for: .seconds(1))
             }
         }

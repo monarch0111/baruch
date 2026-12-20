@@ -24,6 +24,9 @@ final class CallSession {
     private(set) var lines: [Line] = []
     private(set) var level: [Speaker: Float] = [:]
     var error: String?
+    /// Set while the meeting app has been silent since the call began, which usually means it's muted there.
+    private(set) var silenceWarning: String?
+    private var heardThem = false
     var language = CallLanguage.english
     var appID: String?
 
@@ -76,6 +79,7 @@ final class CallSession {
         notes = nil
         finalNotes = nil
         notesProblem = nil
+        heardThem = false
         do {
             guard CGPreflightScreenCaptureAccess() else { throw SessionError(Self.needsRecordingPermission) }
             let hasMicrophone = usesMicrophone ? await AVCaptureDevice.requestAccess(for: .audio) : true
@@ -97,7 +101,10 @@ final class CallSession {
                         let message = error.localizedDescription
                         Task { @MainActor in self?.error = "Transcription problem: \(message)" }
                     }
-                    Task { @MainActor in self?.level[speaker] = level }
+                    Task { @MainActor in
+                        self?.level[speaker] = level
+                        if speaker == .them, level > 0.0005 { self?.heardSound() }
+                    }
                 },
                 onStop: { [weak self] error in
                     let message = error.localizedDescription
@@ -171,9 +178,11 @@ final class CallSession {
 
     /// ScreenCaptureKit keeps sending silence after the app quits, so end the call here.
     private func watchForQuit(of appID: String) {
+        let began = ContinuousClock.now
         quitWatch = Task { [weak self] in
             while !NSRunningApplication.runningApplications(withBundleIdentifier: appID).isEmpty {
                 do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                if ContinuousClock.now - began > .seconds(8) { self?.warnIfSilent() }
             }
             guard let self, state == .listening else { return }
             quitWatch = nil
@@ -182,7 +191,19 @@ final class CallSession {
         }
     }
 
+    private func heardSound() {
+        heardThem = true
+        silenceWarning = nil
+    }
+
+    private func warnIfSilent() {
+        guard !heardThem, silenceWarning == nil, state == .listening else { return }
+        let name = apps.first { $0.bundleIdentifier == appID }?.applicationName ?? "the meeting app"
+        silenceWarning = "No sound from \(name) yet. If someone is talking, check that the call or its browser tab isn't muted."
+    }
+
     private func tearDown() async {
+        silenceWarning = nil
         quitWatch?.cancel()
         quitWatch = nil
         microphonePlayback?.cancel()

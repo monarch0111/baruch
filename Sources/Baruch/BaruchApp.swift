@@ -36,6 +36,11 @@ struct ContentView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding([.horizontal, .bottom])
             }
+            if let warning = session.silenceWarning {
+                Label(warning, systemImage: "speaker.slash").font(.callout).foregroundStyle(.orange)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding([.horizontal, .bottom])
+            }
             Divider()
             Picker("View", selection: $showTranscript) {
                 Text("Summary").tag(false)

@@ -21,6 +21,7 @@ enum AutomatedRun {
             try? await Task.sleep(for: .seconds(3))
             await session.stop()
         }
+        var warnings: [String] = []
         await session.start()
         if session.state == .listening {
             let begin = Date().addingTimeInterval(2)
@@ -29,7 +30,10 @@ enum AutomatedRun {
                 try? "\(begin.timeIntervalSince1970)".write(toFile: file, atomically: true, encoding: .utf8)
             }
             let end = begin.addingTimeInterval(max(options.double(forKey: "test-seconds"), 3))
-            while session.state == .listening && Date() < end { await pause() }
+            while session.state == .listening && Date() < end {
+                if let warning = session.silenceWarning, warnings.last != warning { warnings.append(warning) }
+                await pause()
+            }
             await session.stop()
             while session.state != .idle { await pause() }  // The call may already be ending by itself.
             while session.isWritingFinalNotes { await pause() }
@@ -37,7 +41,7 @@ enum AutomatedRun {
         }
         let notes = session.finalNotes.map { "\n\n" + $0.markdown(title: "Final notes", date: Date(), language: session.language == .hebrew ? .hebrew : .english) } ?? ""
         let problem = session.notesProblem.map { "\nNOTES PROBLEM: \($0)" } ?? ""
-        let result = session.plainText + notes + problem + (session.error.map { "\nERROR: \($0)" } ?? "") + "\n"
+        let result = session.plainText + warnings.map { "\nWARNING: \($0)" }.joined() + notes + problem + (session.error.map { "\nERROR: \($0)" } ?? "") + "\n"
         try? result.write(toFile: output, atomically: true, encoding: .utf8)
         NSApplication.shared.terminate(nil)
     }
