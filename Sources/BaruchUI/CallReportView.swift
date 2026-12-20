@@ -31,7 +31,7 @@ public struct CallReportView: View {
 
     public var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 24) {
                 header
                 if let problem = report.problem { ProblemBanner(problem, onFix: actions.fix) }
                 PillTabs(title: "Show", options: [("Notes", .notes), ("Transcript", .transcript)], selection: $tab)
@@ -111,8 +111,7 @@ public struct CallReportView: View {
                 } else {
                     VStack(spacing: 0) {
                         ForEach(Array(report.actionItems.enumerated()), id: \.element.id) { index, item in
-                            if index > 0 { Divider().overlay(Theme.border) }
-                            ActionItemRow(item: item)
+                            ActionItemRow(item: item).padding(.top, index == 0 ? 0 : 14)
                         }
                     }
                     .environment(\.blockLanguage, CallTextDirection.language(of: report.actionItems.map(\.task)))
@@ -154,9 +153,7 @@ public struct CallReportView: View {
             }
             content()
         }
-        .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .card()
     }
 
     private func none(_ text: String) -> some View {
@@ -167,7 +164,7 @@ public struct CallReportView: View {
         if report.transcript.isEmpty {
             none("Nothing was said.").padding(.vertical, 40).frame(maxWidth: .infinity)
         } else {
-            TranscriptList(lines: report.transcript, size: 14).padding(16).card()
+            TranscriptList(lines: report.transcript, size: 14)
         }
     }
 }
@@ -178,21 +175,17 @@ private struct ActionItemRow: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Image(systemName: "circle").font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.brandText).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 3) {
                 Text(item.task)
                     .font(.system(size: 14)).foregroundStyle(Theme.text).lineSpacing(2)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
                 if item.owner != nil || item.due != nil {
-                    HStack(spacing: 6) {
-                        if let owner = item.owner { Chip(text: owner, icon: "person.fill").accessibilityLabel("Owner: \(owner)") }
-                        if let due = item.due { Chip(text: due, icon: "calendar").accessibilityLabel("Due: \(due)") }
-                    }
+                    Text([item.owner, item.due].compactMap { $0 }.joined(separator: " · ")).font(.system(size: 12)).foregroundStyle(Theme.muted)
                 }
             }
         }
         .directed(by: item.task)
-        .padding(.vertical, 10)
         .accessibilityElement(children: .combine)
     }
 }

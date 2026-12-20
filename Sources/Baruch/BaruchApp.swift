@@ -32,6 +32,7 @@ struct BaruchApp: App {
 
 struct MainView: View {
     @Bindable var model: AppModel
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         LibraryView(calls: model.pastCalls, ongoing: model.ongoing, search: $model.search, selection: $model.selection,
@@ -43,8 +44,11 @@ struct MainView: View {
                 Button("Cancel", role: .cancel) {}
             } message: { _ in Text("Its transcript and notes will be gone for good.") }
             .onChange(of: model.session.callID, initial: true) { _, id in
-                if AutomatedRun.isRequested, let id { model.selection = id }
+                guard AutomatedRun.isRequested, let id else { return }
+                model.selection = id
+                if AutomatedRun.usesSidePanel { model.stepAside() }
             }
+            .onAppear { model.openMainWindow = { openWindow(id: "main") } }
             .task {
                 guard !AutomatedRun.isRequested else { return }
                 await model.open()

@@ -27,10 +27,12 @@ final class AppModel {
     private var notice: String?
     private(set) var panelVisible = false
     @ObservationIgnored private var panel: SidePanel?
+    /// Set by the main window, since only a view can open it.
+    @ObservationIgnored var openMainWindow: () -> Void = {}
     @ObservationIgnored private var download: Task<Void, Never>?
 
     private enum Key {
-        static let app = "meetingApp", language = "language", userName = "userName", floats = "floatsDuringCalls", setupDone = "setupDone"
+        static let app = "meetingApp", language = "language", userName = "userName", setupDone = "setupDone"
     }
     private var defaults: UserDefaults { .standard }
 
@@ -108,7 +110,7 @@ final class AppModel {
         // The next call is about something else.
         setup.participants = ""
         setup.background = ""
-        if defaults.bool(forKey: Key.floats) { showPanel() }
+        stepAside()
     }
 
     static func names(in text: String) -> [String] {
@@ -155,23 +157,38 @@ final class AppModel {
     var levels: AudioLevels { AudioLevels(me: session.level[.me] ?? 0, them: session.level[.them] ?? 0) }
 
     func liveActions(inPanel: Bool) -> LiveCallActions {
-        let toggle: @MainActor () -> Void = { [self] in togglePanel() }
+        let hide: @MainActor () -> Void = { [self] in hidePanel() }
+        let float: @MainActor () -> Void = { [self] in stepAside() }
+        let openMain: @MainActor () -> Void = { [self] in
+            selection = session.callID
+            hidePanel()
+            openMainWindow()
+            NSApp.activate()
+        }
         return LiveCallActions(
-            stop: { [self] in Task { await session.stop() } },
+            stop: { [self] in
+                Task {
+                    if inPanel { NSApp.activate() }
+                    await session.stop()
+                }
+            },
             answerNow: { [self] in session.notes?.answerNow() },
             updateNotes: { [self] in Task { await session.notes?.updateNotes() } },
             answerAutomatically: { [self] in session.answersAutomatically = $0 },
             copy: { Self.copy($0) },
             fix: { [self] in fix($0) },
-            hide: inPanel ? toggle : nil,
-            float: inPanel || panelVisible ? nil : toggle)
+            hide: inPanel ? hide : nil,
+            float: inPanel ? nil : float,
+            openMain: inPanel ? openMain : nil)
     }
 
-    /// Opens or closes the floating panel, and does the same at the next call.
-    func togglePanel() {
-        if panelVisible { hidePanel() } else { showPanel() }
-        defaults.set(panelVisible, forKey: Key.floats)
+    /// Leaves the screen to the meeting: the main window goes away and the side panel takes over.
+    func stepAside() {
+        showPanel()
+        NSApp.windows.first { $0.identifier?.rawValue.hasPrefix("main") == true }?.orderOut(nil)
     }
+
+    func togglePanel() { if panelVisible { hidePanel() } else { showPanel() } }
 
     private func showPanel() {
         if panel == nil { panel = SidePanel(LiveContent(model: self, inPanel: true)) }
@@ -185,7 +202,11 @@ final class AppModel {
     }
 
     private func callEnded() {
-        hidePanel()
+        if panelVisible {
+            hidePanel()
+            selection = session.callID
+            openMainWindow()
+        }
         guard library.call(session.callID) == nil else { return }
         notice = [session.error, "Nothing was said, so there is nothing to keep from this call."].compactMap { $0 }.joined(separator: " ")
         if selection == session.callID { selection = nil }

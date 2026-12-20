@@ -1,13 +1,13 @@
 import AppKit
 import SwiftUI
 
-/// Window for `LivePanelView`: floats over the meeting on every space, and never takes focus from it when clicked.
+/// Window for `LivePanelView`: a full-height strip at the right edge of the screen until the user moves it. Floats over the meeting on every space, and never takes focus from it when clicked.
 @MainActor public final class SidePanel {
     private let panel: NSPanel
     public var isVisible: Bool { panel.isVisible }
 
     public init(_ content: some View) {
-        panel = KeyPanel(contentRect: NSRect(x: 0, y: 0, width: 400, height: 740),
+        panel = KeyPanel(contentRect: NSRect(x: 0, y: 0, width: 360, height: 740),
                          styleMask: [.nonactivatingPanel, .titled, .resizable, .fullSizeContentView], backing: .buffered, defer: true)
         panel.title = "Baruch"
         panel.titleVisibility = .hidden
@@ -20,9 +20,9 @@ import SwiftUI
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.contentView = NSHostingView(rootView: content.ignoresSafeArea())
         if let screen = NSScreen.main?.visibleFrame {
-            panel.setFrameOrigin(NSPoint(x: screen.maxX - panel.frame.width - 16, y: screen.maxY - panel.frame.height - 16))
+            panel.setFrame(NSRect(x: screen.maxX - 360 - 8, y: screen.minY + 8, width: 360, height: screen.height - 16), display: false)
         }
-        panel.setFrameAutosaveName("SidePanel")
+        panel.setFrameAutosaveName("SideStrip")
     }
 
     public func show() { panel.orderFrontRegardless() }

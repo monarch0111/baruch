@@ -22,7 +22,9 @@ import SwiftUI
             if !passed { failures += 1 }
         }
 
-        let transcript = try await Panel(tab: .transcript)
+        let transcript = try await Panel(tab: .transcript) { call in
+            for i in 0..<20 { call.transcript.append(line("Earlier line \(i), so there is something to scroll.")) }
+        }
         expect("transcript opens at the newest line", transcript.gap < 4)
         transcript.box.call.transcript.append(line("A new line while following."))
         try await settle()
@@ -33,7 +35,7 @@ import SwiftUI
         try await settle()
         expect("transcript holds still when scrolled up (\(before) to \(transcript.offset))", abs(transcript.offset - before) < 1 && transcript.gap > 4)
 
-        let notes = try await Panel(tab: .notes)
+        let notes = try await Panel(tab: .notes) { $0.notes.summary = Array(repeating: $0.notes.summary, count: 4).joined(separator: " ") }
         try await notes.scroll(to: 60)
         let read = try notes.pixels(top: 200, height: 240)
         notes.box.call.notes = LiveNotes(followUps: ["Changed?"], summary: "Completely different.", decisions: [])
@@ -70,7 +72,8 @@ import SwiftUI
         let window: NSWindow
         let host: NSView
 
-        init(tab: LivePanelView.Tab) async throws {
+        init(tab: LivePanelView.Tab, change: (inout LiveCall) -> Void = { _ in }) async throws {
+            change(&box.call)
             box.call.clock = CallClock(accumulated: 60)
             host = NSHostingView(rootView: Host(box: box, tab: tab).transaction { $0.disablesAnimations = true })
             window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 760), styleMask: .borderless, backing: .buffered, defer: false)
@@ -91,8 +94,8 @@ import SwiftUI
         var gap: CGFloat { scrollView.documentView!.frame.height - scrollView.contentView.bounds.maxY }
 
         func scroll(to y: CGFloat) async throws {
-            // Wheel events, so SwiftUI sees the user scrolling. A lazy list can revise its height on the way, so correct once or twice.
-            for _ in 0..<3 where abs(offset - y) >= 1 {
+            // Wheel events, so SwiftUI sees the user scrolling. A lazy list can revise its height on the way, so correct a few times.
+            for _ in 0..<8 where abs(offset - y) >= 1 {
                 guard let wheel = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: Int32(offset - y), wheel2: 0, wheel3: 0).flatMap(NSEvent.init)
                 else { throw CocoaError(.featureUnsupported) }
                 scrollView.scrollWheel(with: wheel)

@@ -15,9 +15,12 @@ public struct PreCallView: View {
     @Binding var setup: CallSetup
     let actions: PreCallActions
     @State private var dismissedAppID: MeetingApp.ID?
+    @State private var showsDetails: Bool
 
     public init(_ model: PreCall, setup: Binding<CallSetup>, actions: PreCallActions) {
         (self.model, self._setup, self.actions) = (model, setup, actions)
+        let filled = setup.wrappedValue
+        self._showsDetails = State(initialValue: !filled.participants.isEmpty || !filled.background.isEmpty)
     }
 
     public var body: some View {
@@ -123,13 +126,24 @@ public struct PreCallView: View {
                 PillTabs(title: "Language", options: languages.map { ($0.label, $0) }, selection: $setup.language)
             }
             Divider().overlay(Theme.border)
-            row("Your name") { field("Your name", prompt: "So Baruch knows when they ask you", text: $setup.userName) }
-            Divider().overlay(Theme.border)
-            row("Also on the call") { field("Also on the call", prompt: "Optional: names, separated by commas", text: $setup.participants) }
-            Divider().overlay(Theme.border)
-            background
-            Divider().overlay(Theme.border)
-            row("Claude account") { account }
+            Button { showsDetails.toggle() } label: {
+                row("Who's on it, and background") {
+                    Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.muted)
+                        .rotationEffect(.degrees(showsDetails ? 90 : 0)).accessibilityHidden(true)
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .help("Optional. Helps Baruch suggest better answers.")
+            .accessibilityLabel("Who's on it, and background").accessibilityValue(showsDetails ? "Open" : "Closed")
+            if showsDetails {
+                Divider().overlay(Theme.border)
+                row("Your name") { field("Your name", prompt: "So Baruch knows when they ask you", text: $setup.userName) }
+                Divider().overlay(Theme.border)
+                row("Also on the call") { field("Also on the call", prompt: "Names, separated by commas", text: $setup.participants) }
+                Divider().overlay(Theme.border)
+                background
+            }
         }
         .card()
         .tint(Theme.text)
@@ -148,11 +162,7 @@ public struct PreCallView: View {
 
     private var background: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 4) {
-                Text("Background notes").font(.system(size: 13)).foregroundStyle(Theme.text)
-                Text("Optional").font(.system(size: 12)).foregroundStyle(Theme.muted)
-            }
-            .accessibilityHidden(true)
+            Text("Background notes").font(.system(size: 13)).foregroundStyle(Theme.text).accessibilityHidden(true)
             TextEditor(text: $setup.background)
                 .font(.system(size: 13))
                 .scrollContentBackground(.hidden)
@@ -171,22 +181,6 @@ public struct PreCallView: View {
                 .background(Theme.fill, in: .rect(cornerRadius: Theme.innerRadius, style: .continuous))
         }
         .padding(.horizontal, 16).padding(.vertical, 12)
-    }
-
-    @ViewBuilder private var account: some View {
-        switch model.account {
-        case .checking:
-            ProgressView().controlSize(.small)
-            Text("Checking…").font(.system(size: 13)).foregroundStyle(Theme.muted)
-        case .signedIn(let name, let detail):
-            HStack(spacing: 8) {
-                Text(name).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.middle)
-                if let detail { Chip(text: detail) }
-            }
-            .accessibilityElement(children: .combine)
-        case .notInstalled: Chip(text: "Not installed", icon: "exclamationmark.triangle.fill", tone: .amber)
-        case .notLoggedIn: Chip(text: "Not logged in", icon: "exclamationmark.triangle.fill", tone: .amber)
-        }
     }
 
     private var languages: [LanguageSetting] { model.offersAutomaticLanguage ? LanguageSetting.allCases : [.english, .hebrew] }
@@ -212,7 +206,7 @@ public struct PreCallView: View {
             .buttonStyle(PillButtonStyle(kind: detected == nil ? .primary : .secondary, large: true))
             .keyboardShortcut(.defaultAction)
             .disabled(selectedApp == nil || !canStart)
-            Text(hasClaude ? "Sound stays on this Mac. The transcript goes to the Claude account above. Tell people you're taking notes."
+            Text(hasClaude ? "Sound stays on this Mac. The transcript goes to \(claudeAccount). Tell people you're taking notes."
                  : "Sound stays on this Mac. Tell people you're taking notes.")
                 .font(.system(size: 12)).foregroundStyle(Theme.muted)
                 .multilineTextAlignment(.center)
@@ -222,6 +216,9 @@ public struct PreCallView: View {
 
     private var selectedApp: MeetingApp? { model.apps.first { $0.id == setup.appID } }
     private var hasClaude: Bool { model.account != .notInstalled && model.account != .notLoggedIn }
+    private var claudeAccount: String {
+        if case .signedIn(let name, _) = model.account { "Claude (\(name))" } else { "your Claude account" }
+    }
     private var canStart: Bool {
         !model.isStarting && !model.problems.contains(.microphonePermission) && !model.problems.contains(.screenRecordingPermission)
     }
