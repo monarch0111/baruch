@@ -40,10 +40,30 @@ struct QuestionDetectorTests {
         #expect(!QuestionDetector.mightBeQuestion(text, language: .hebrew))
     }
 
+    @Test func noticesTheUsersName() {
+        func asks(_ text: String, _ name: String, _ language: NotesLanguage = .english) -> Bool {
+            QuestionDetector.mightBeQuestion(text, language: language, userName: name)
+        }
+        #expect(asks("Sam, thoughts", "Sam Reyes"))
+        #expect(!asks("Sam, thoughts", ""))
+        #expect(!asks("Thanks Sam, that was useful", "Sam Reyes"))
+        #expect(!asks("It's the same as before", "Sam Reyes"))
+        #expect(asks("נועם משהו להוסיף", "נעם ברק", .hebrew)) // the same name, spelled with a vowel letter
+        #expect(!asks("נדבר על זה מחר", "יעל", .hebrew))
+    }
+
+    @Test func keepsOnlyTheQuestion() {
+        func question(_ text: String) -> String? { QuestionDetector.question(in: text, language: .english) }
+        #expect(question("Let's talk money first. What does it cost per van? Because, uh,") == "What does it cost per van?")
+        #expect(question("Who owns it? It moved. And is it safe?") == "Who owns it? It moved. And is it safe?")
+        #expect(question("It moved.") == nil)
+    }
+
     /// Utterances and labels written by a model that hadn't seen the detector.
     @Test(arguments: [
         (NotesLanguage.english, "tuned", englishTuned), (.english, "fresh", englishFresh),
         (.hebrew, "tuned", hebrewTuned), (.hebrew, "fresh", hebrewFresh),
+        (.english, "spoken", englishSpoken), (.hebrew, "spoken", hebrewSpoken),
     ])
     func measure(language: NotesLanguage, set: String, utterances: [(text: String, needsAnswer: Bool)]) {
         let questions = utterances.filter(\.needsAnswer), statements = utterances.filter { !$0.needsAnswer }

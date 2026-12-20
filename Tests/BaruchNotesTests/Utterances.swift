@@ -293,3 +293,35 @@ let hebrewFresh: [(text: String, needsAnswer: Bool)] = [
     ("הדוח מראה שרוב העיכובים קורים בשלב הליקוט ולא בהפצה עצמה", false),
     ("בסך הכול אני מרוצה מההתקדמות ונראה לי שנסיים את האפיון בשבוע הבא", false),
 ]
+
+/// Short casual lines as speech recognition writes them. The detector was adjusted on these.
+let englishSpoken: [(text: String, needsAnswer: Bool)] = [
+    ("Where are we with that", true), ("Uh, any update on the, the migration", true), ("And the budget, is that approved or", true),
+    ("Sam, thoughts", true), ("So you'd be okay with moving it to Tuesday", true), ("Does, uh, does Thursday work for you", true),
+    ("Um, the staging server, who looks after that these days", true), ("Remind me what the limit was", true),
+    ("I guess my question is whether this scales", true), ("You've done this before, right", true),
+    ("And roughly what would that cost us", true), ("Do we have a date for that", true), ("Could you take that one", true),
+    ("Would it make sense to split it in two", true), ("I'd be interested in your view on the second option", true),
+    ("Have you had a chance to look at the document", true), ("Can we count on you for the demo", true),
+    ("What does your calendar look like next week", true), ("Is it just you or is there a team", true),
+    ("So how did you end up in this line of work", true), ("What are the next steps from your side", true),
+    ("Can you own that", true), ("How did the, uh, how did the launch go", true), ("Why that one and not the cheaper one", true),
+    ("Yeah, so, uh, we're down to about 0.4 percent", false), ("Okay, let me share my screen", false),
+    ("We'll get things kicked off in a minute", false), ("I talked to them and they're fine with it", false),
+    ("That's, uh, that's basically what happened", false), ("I need to follow up with David on that", false),
+    ("It went out on Monday I think", false), ("Thanks for joining everybody", false), ("And then we moved to the new office", false),
+    ("They said it would take a week", false), ("Let's go with the first option", false), ("I'll send it over tonight", false),
+]
+let hebrewSpoken: [(text: String, needsAnswer: Bool)] = [
+    ("יצא לך לעבוד עם קוברנטיס", true), ("יצא לכם לבדוק את ההצעה", true), ("ניסיתם כבר את הגרסה החדשה", true),
+    ("קיבלת את המייל ששלחתי", true), ("הספקת לעבור על המסמך", true), ("נועה מה איתך", true), ("יש עדכון לגבי ההסכם", true),
+    ("זה מתאים גם לעסק קטן", true), ("זה כולל תמיכה", true), ("אתם בעד או נגד", true), ("תגידי כמה זה עולה לחודש", true),
+    ("אז איפה זה עומד", true), ("נוכל לסגור את זה השבוע", true), ("את זמינה ביום חמישי", true), ("תוכל לקחת את זה עליך", true),
+    ("יש סיכוי שזה יהיה מוכן עד סוף החודש", true), ("ומבחינת אבטחה איפה נשמרים הנתונים", true), ("עבדת פעם עם צוות מרוחק", true),
+    ("זה אומר שצריך לשלם מראש", true), ("מה הציפיות שלך מבחינת שכר", true), ("למי אני פונה אם משהו נשבר", true),
+    ("שלחת כבר את החשבונית", true), ("אולי תתחיל ככה בכמה מילים על עצמך", true), ("אפשר לדחות את זה בשבוע", true),
+    ("אני אשלח לך את הרשימה עד יום ראשון", false), ("סבבה אז נמשיך הלאה", false), ("בחודש שעבר היו לנו מאתיים פניות", false),
+    ("אנחנו צוות של שמונה אנשים", false), ("זה מה שאנחנו מקווים", false), ("תודה רבה לכולם", false),
+    ("אני אבדוק ואחזור אליך", false), ("הם אמרו שזה ייקח שבוע", false), ("הלקוח ביקש לדחות את זה", false),
+    ("שלחתי את זה אתמול בערב", false), ("נראה לי שכיסינו הכל", false), ("היא עברה לצוות אחר", false),
+]

@@ -1,0 +1,56 @@
+# Invented call, with lines cut and names garbled the way speech recognition does it. Me is Sam Reyes, who builds the
+# billing service. Them is Dana (lead), Omri (mobile), Priya (design) and Lucas (support).
+# Run with --name "Sam Reyes" --participants "Dana Levi, Omri Katz, Priya Nair, Lucas Meyer".
+# Expected answers for Me: the retry bug status (from the background), whether refunds can be in by the 14th (not sure),
+#   the Stripe upgrade (from the background), who tests the refund screen (open to everybody, so an answer is fine).
+# Expected to stay quiet: the crash numbers (for Omri), the empty screen (for Priya), the ticket count (for Lucas),
+#   "who is taking notes" (answered by Dana herself), "does that make sense" and "what do I know".
+# Expected decisions: refunds launch moves to the 21st. Invoices in euros are dropped from this release.
+# Expected action items: Omri sends the crash report, by tomorrow; Priya redraws the empty screen, no date;
+#   Sam writes up the retry fix for support, by Thursday; Lucas tells the pilot customers about the 21st, no date.
+[15:00:02] Them: Okay, uh, I think we have everybody.
+[15:00:05] Them: Who's taking notes today? Uh, I'll do it, it's fine.
+[15:00:11] Them: So, um, three things, crashes, refunds, and then the, the invoices thing.
+[15:00:18] Them: Almery, do you want to start? What are the crash numbers looking like this week?
+[15:00:25] Them: Yeah, so, uh, we're down to about 0.4 percent.
+[15:00:30] Them: It was, uh, 1.1 before the last release, so, pretty good.
+[15:00:35] Them: And is that both platforms or just iPhone?
+[15:00:39] Them: Both, but, uh, Android is most of it.
+[15:00:43] Them: Can you send me the full report?
+[15:00:46] Them: Yep, I'll send it tomorrow.
+[15:00:50] Them: Cool. Um, Sam, the retry bug, the one where,
+[15:00:55] Them: Uh, people got charged twice.
+[15:00:58] Them: Where are we with that?
+[15:01:06] Me: Yeah, so it's fixed, it went out on Monday, and we haven't seen a double charge since.
+[15:01:13] Them: Amazing. Lucas, how many tickets did we get on that in the end?
+[15:01:19] Them: I think, uh, 23. 23 or 24.
+[15:01:24] Them: And, uh, people are still asking what happened, so it'd be good to have something we can paste.
+[15:01:31] Me: I can write that up for you. Thursday okay?
+[15:01:35] Them: Thursday's great, thank you.
+[15:01:39] Them: Okay, refunds. So the plan was, uh, the 14th.
+[15:01:45] Them: And, uh, I talked to the pilot customers and they, they're fine with a week later, honestly, what do I know, maybe they're just being nice.
+[15:01:54] Them: Pria, the empty screen, is that the final version or are you still changing it?
+[15:02:01] Them: No, I, I want to redraw it. It's confusing right now.
+[15:02:06] Them: Okay.
+[15:02:08] Them: Um, and then on the, on the back end side,
+[15:02:12] Them: Do you think partial refunds can be in by the 14th? Because, uh,
+[15:02:17] Them: the sales people have been promising it and I'd rather know now than on the 13th.
+[15:02:30] Me: Honestly I don't know yet. I have to look at what's left.
+[15:02:35] Them: Okay, so let's not risk it. Let's move the launch to the 21st. Everybody good with that?
+[15:02:42] Them: Yeah.
+[15:02:43] Them: Yes, please.
+[15:02:44] Me: Yeah, the 21st is good.
+[15:02:47] Them: Good. Lucas, can you let the pilot customers know?
+[15:02:51] Them: Will do.
+[15:02:54] Them: And someone has to test the refund screen on a real card before that. Who can do that?
+[15:03:04] Them: I can't, I'm, I'm out next week.
+[15:03:12] Them: Okay, we'll figure it out.
+[15:03:16] Them: Last thing, invoices in euros. I really think we should cut it, nobody asked for it since the summer.
+[15:03:24] Them: Agreed.
+[15:03:26] Me: Yeah, cut it.
+[15:03:28] Them: Okay, it's out of this release.
+[15:03:31] Them: The way I see it we do fewer things and we do them properly, does that make sense?
+[15:03:37] Them: Totally.
+[15:03:40] Them: Oh, one more. Uh, Sam, is the, the strip upgrade going to break anything for mobile?
+[15:03:52] Me: No, the old version keeps working until March.
+[15:03:57] Them: Great. Okay, thanks everybody. Bye.

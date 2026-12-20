@@ -55,7 +55,14 @@ do {
 
     var shownNotes = LiveNotes()
     var shownError: ClaudeError?
-    var shownAnswers: Set<UUID> = []
+    var shownAnswers: [UUID: Answer] = [:]
+    var now = first.time
+    var nowSet = ContinuousClock.now
+    /// The time on the call, in the transcript's own format.
+    func clock() -> String {
+        now.addingTimeInterval((ContinuousClock.now - nowSet).seconds * speed)
+            .formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).second(.twoDigits).locale(Locale(identifier: "en_GB")))
+    }
     func printNews() {
         if call.notes != shownNotes {
             shownNotes = call.notes
@@ -68,12 +75,14 @@ do {
             shownError = call.notesError
             if let shownError { print("  NOTES FAILED  \(shownError.localizedDescription)") }
         }
-        for answer in call.answers where answer.state != .writing && shownAnswers.insert(answer.id).inserted {
+        for answer in call.answers where answer.state != .writing {
+            let earlier = shownAnswers.updateValue(answer, forKey: answer.id)
+            if let earlier, earlier.text == answer.text, earlier.state == answer.state { continue }
             if case .failed(let error) = answer.state {
                 print("  ANSWER FAILED  \(error.localizedDescription)")
             } else {
                 let times = [answer.firstWordAfter, answer.finishedAfter].map { String(format: "%.1fs", $0 ?? 0) }
-                print("\n  ANSWER (first word \(times[0]), all \(times[1])) to: \(answer.question ?? "help now")\n    \(answer.text)\n")
+                print("\n  \(earlier == nil ? "ANSWER" : "NEW ANSWER") at \(clock()) (first word \(times[0]), all \(times[1])) to: \(answer.question ?? "help now")\n    \(answer.text.replacingOccurrences(of: "\n", with: "\n    "))\n")
             }
         }
     }
@@ -89,7 +98,8 @@ do {
     for line in lines {
         try await wait(line.time.timeIntervalSince(previous) / speed)
         previous = line.time
-        print("\(line.speaker.rawValue): \(line.text)")
+        (now, nowSet) = (line.time, .now)
+        print("[\(clock())] \(line.speaker.rawValue): \(line.text)")
         call.add(line)
     }
     try await wait(6)

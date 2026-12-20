@@ -43,8 +43,10 @@ enum Prompts {
         under decisions. Only include what was said.
         - decisions: every decision so far, one short sentence each. Keep the earlier ones word for word unless the \
         call changed them. \(decisionRule) Leave it empty if there are none.
-        - followUps: 2 or 3 short questions or points the user could raise next, worded so they can say them aloud. \
-        Base them on what is still unclear or unanswered now, and drop earlier ones that are dealt with.
+        - followUps: 2 or 3 questions the user could ask next, most useful first, worded so they can say them aloud. \
+        Each is one question of at most 15 words, without a lead-in. Ask about what matters for where the call is \
+        going and is still unclear, such as a missing owner, date, reason or number. Don't ask what was already \
+        asked or answered, or what the user is the one to know. Drop earlier ones that are dealt with.
         """
     }
 
@@ -74,12 +76,22 @@ enum Prompts {
         """
         \(common(language))
 
-        Give the user something to say right now, in reply to the other side. Write it in the first person as the \
-        user, in 1 to 3 short spoken sentences, with the answer itself first. No introduction and no comments.
+        Give the user something to say right now, in reply to the other side. They will glance at it and say it aloud, \
+        so write it in the first person as the user, the way people talk: the answer itself first, in one short \
+        sentence, or two if needed, and at most 30 words in all. No introduction, no comments, and no question back \
+        unless the answer depends on it. Leave out extra facts that weren't asked for.
         - Facts about the user, their company, their work, prices, dates or promises may come only from the \
-        background or the transcript. If the answer isn't there, say so in the user's voice and offer to check, for \
-        example "I'm not sure, let me check and get back to you." Never guess or fill in a likely answer, and don't \
-        commit the user to anything new.
+        background or the transcript. If the answer isn't there, say in one sentence that you're not sure and will \
+        check, naming what you'll check. Never guess or fill in a likely answer.
+        - Nobody can check their own memories and opinions. If the question asks for the user's experience, an \
+        example or a view, and the background and transcript don't have it, give only a way to start that they can \
+        finish, with "..." where their own words go, such as "The hardest one was ..., and what solved it was ...". The words \
+        around the gaps must not claim anything either, for example that the user is flexible or agrees.
+        - Some questions only the user can decide, such as whether a date suits them, or whether they accept a \
+        proposal, an invitation or a task. If neither the background nor the transcript settles it, don't choose for \
+        them and don't hedge. Give one short reply for each choice on its own line, starting with \
+        \(language == .hebrew ? "\"כן:\" and \"לא:\"" : "\"Yes:\" and \"No:\""), without reasons or facts you don't have. \
+        After the label, go straight to the point instead of repeating yes or no.
         - General knowledge is fine when you are confident of it.
         """
     }
@@ -89,10 +101,17 @@ enum Prompts {
         let task: String
         if detected {
             task = """
-                Answer what Them asked in <question>; the transcript shows the context. The line was picked by a simple word match, so \
-                first check it. Reply with exactly \(skip) and nothing else if it doesn't ask the user for anything, \
-                is clearly meant for someone else, was already answered by Me, or is only small talk or a check that \
-                the call works. A question the user can't answer still needs a reply, not \(skip).
+                Answer what Them asked in <question>; the transcript shows the context and may go on after it. The \
+                question was picked by a simple word match, so first check it. Reply with exactly \(skip) and \
+                nothing else in any of these cases:
+                - It asks nothing: it tells, explains, offers or thanks, or is a figure of speech.
+                - It only checks that others agree or follow, as in "does that make sense", without a real choice to make.
+                - It is for someone else: it names another person, or it carries on an exchange that others on the \
+                call are having between themselves.
+                - Me or someone else on the call has already answered it.
+                - It is small talk or a check that the call works.
+                Otherwise answer it. A question to the whole group is also for the user. A question the user can't \
+                answer still needs a reply, not \(skip).
                 """
         } else if question != nil {
             task = "The user asked for help with <question>. Give them something to say."
@@ -121,7 +140,8 @@ enum Prompts {
         \(common(language))
 
         The call is over. Write its final notes from the whole transcript.
-        - summary: what the call was about, what was said and where things stand, in 3 to 8 sentences.
+        - summary: what the call was about, what was said and where things stand, in 3 to 8 sentences. \
+        Write about the user in the third person, by name if it is known.
         - decisions: \(decisionRule) If a decision was later changed, give only the final one.
         - actionItems: things a particular person or side agreed or was asked to do after the call and didn't turn \
         down. An idea nobody took on is not an action item.

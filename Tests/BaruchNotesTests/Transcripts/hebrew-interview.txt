@@ -1,0 +1,37 @@
+# Invented call, without punctuation and with lines cut the way Hebrew speech recognition does it. Me is Noam Barak, a
+# developer interviewing for a job. Them is Tamar (team lead) and Eitan (recruiter) from a company called Shaked Systems.
+# Run with --language hebrew --name "נעם ברק" --participants "תמר שגב, איתן לוי".
+# Expected answers for Me: about himself, why he is leaving, the hard bug (background has no example, so it must not invent one),
+#   Kubernetes (background says only a little), start date (background), salary (not in the background, so no number).
+# Expected to stay quiet: "איתן אתה רוצה להוסיף משהו" (for Eitan), "איך אומרים" and "אתה יודע".
+# Expected decisions: none, or that the next step is a home assignment.
+# Expected action items: Eitan sends the home assignment, by tomorrow; Noam returns it, within a week.
+[11:00:02] Them: היי נועם נעים מאוד אני תמר אני ראש הצוות ואיתן פה איתי מהגיוס
+[11:00:09] Me: היי, נעים מאוד.
+[11:00:12] Them: אז קודם כל תודה שהתפנית אנחנו נעשה את זה איך אומרים קליל
+[11:00:19] Them: אולי תתחיל ככה בכמה מילים על עצמך
+[11:00:23] Them: מה עשית עד היום ומה אתה עושה עכשיו
+[11:00:38] Me: בטח. אני מפתח שש שנים, היום אני בצוות שרתים בחברת ביטוח.
+[11:00:46] Them: יפה ולמה אתה רוצה לעזוב
+[11:00:58] Me: אני מחפש מוצר ומקום שבו אני יותר קרוב ללקוחות.
+[11:01:04] Them: הגיוני אצלנו אתה יודע כל מפתח מדבר עם לקוחות לפחות פעם בשבוע
+[11:01:12] Them: אנחנו צוות של שמונה אנשים עובדים בעיקר עם פייתון וקוברנטיס
+[11:01:19] Them: יצא לך לעבוד עם קוברנטיס
+[11:01:31] Me: קצת. אני פורס לשם שירותים אבל לא ניהלתי אשכול בעצמי.
+[11:01:38] Them: אוקיי זה בסדר גמור
+[11:01:42] Them: ספר לי על איזה באג קשה שנתקלת בו
+[11:01:46] Them: משהו שבאמת לקח לך זמן
+[11:02:06] Me: היה לנו תור הודעות שנתקע פעם בשבוע, ובסוף זה היה חיבור שלא נסגר.
+[11:02:15] Them: ואיך מצאתם את זה
+[11:02:27] Me: הוספנו מדידות ואז ראינו שמספר החיבורים רק עולה.
+[11:02:34] Them: מעולה איתן אתה רוצה להוסיף משהו
+[11:02:39] Them: כן רק כמה דברים טכניים מבחינת זמינות מתי תוכל להתחיל
+[11:02:50] Me: יש לי חודש הודעה מראש.
+[11:02:55] Them: סבבה ומה הציפיות שלך מבחינת שכר
+[11:03:10] Me: אני מעדיף לשמוע קודם מה הטווח שלכם.
+[11:03:15] Them: הוגן אני אבדוק מה אפשר להגיד ואחזור אליך
+[11:03:20] Them: השלב הבא זה תרגיל בית אני אשלח לך אותו עד מחר ויש לך שבוע להחזיר
+[11:03:28] Me: מצוין, אחזיר תוך שבוע.
+[11:03:32] Them: יש לך שאלות אלינו
+[11:03:46] Me: לא כרגע, תודה רבה.
+[11:03:50] Them: תודה לך נועם יום טוב

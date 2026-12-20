@@ -67,8 +67,11 @@ public struct Answer: Identifiable, Equatable, Sendable {
     public internal(set) var question: String?
     public internal(set) var text = ""
     public internal(set) var state = State.writing
-    public let askedAt = Date()
-    /// Seconds until the first word, and until the whole answer.
+    /// When the last line of the question arrived.
+    public internal(set) var askedAt = Date()
+    /// When the user next spoke at any length. The answer has probably served its purpose then, so it can step back.
+    public internal(set) var repliedAt: Date?
+    /// Seconds from `askedAt` until the first word, and until the whole answer.
     public internal(set) var firstWordAfter: Double?
     public internal(set) var finishedAfter: Double?
 }
