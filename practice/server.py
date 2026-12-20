@@ -5,7 +5,7 @@ Started by practice/start.sh. Only answers to this Mac's own browser.
 """
 import base64, http.server, json, os, subprocess, sys, tempfile, threading
 
-ROOT, PORT = sys.argv[1], int(sys.argv[2])
+ROOT = sys.argv[1]
 HERE = os.path.join(ROOT, "practice")
 TRANSCRIBER = os.path.join(ROOT, ".build/release/transcribe-file")
 COMPANIONS = json.load(open(os.path.join(HERE, "companions.json")))
@@ -80,7 +80,7 @@ class Page(http.server.BaseHTTPRequestHandler):
 
     def is_ours(self):
         """Other websites must not be able to use this server through the browser."""
-        here = f"127.0.0.1:{PORT}"
+        here = f"127.0.0.1:{self.server.server_port}"
         return self.headers["Host"] == here and self.headers.get("Origin", f"http://{here}") == f"http://{here}"
 
     def answer(self, body, kind):
@@ -145,8 +145,11 @@ class Page(http.server.BaseHTTPRequestHandler):
         pass
 
 
-server = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), Page)
-print(f"Practice call: http://127.0.0.1:{PORT}/", flush=True)
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page)  # Any free port.
+url = f"http://127.0.0.1:{server.server_port}/"
+print(f"Practice call: {url}", flush=True)
+if "--open" in sys.argv and subprocess.run(["open", "-a", "Google Chrome", url], stderr=subprocess.DEVNULL).returncode:
+    subprocess.run(["open", url])
 try:
     server.serve_forever()
 except KeyboardInterrupt:

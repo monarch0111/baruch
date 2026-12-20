@@ -132,7 +132,7 @@ public struct PreCallView: View {
                     .labelStyle(.titleAndIcon)
             }
             .fixedSize()
-            .accessibilityLabel("Meeting app").accessibilityValue("\(selectedApp?.name ?? "None"). \(appReason)")
+            .accessibilityLabel("Meeting app").accessibilityValue("\(selectedApp?.name ?? "Automatic"). \(appReason)")
         }
         .padding(.horizontal, 16).padding(.vertical, 8)
         .frame(minHeight: 46)
@@ -195,7 +195,7 @@ public struct PreCallView: View {
     private var startButton: some View {
         Button(action: actions.start) {
             HStack(spacing: 8) {
-                if model.isStarting || model.isWaiting { ProgressView().controlSize(.small).environment(\.colorScheme, .dark) }
+                if model.isStarting || model.isWaiting { ProgressView().controlSize(.small).environment(\.colorScheme, .dark).accessibilityHidden(true) }
                 Text(model.isStarting ? "Getting ready…" : model.isWaiting ? "Waiting for your call. Click to cancel" : hasClaude ? "Start listening" : "Start transcript only")
             }
             .frame(maxWidth: .infinity)
