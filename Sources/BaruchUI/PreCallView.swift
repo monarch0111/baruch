@@ -28,7 +28,7 @@ public struct PreCallView: View {
                 header.padding(.bottom, 4)
                 ForEach(model.problems, id: \.self) { ProblemBanner($0, onFix: actions.fix) }
                 form
-                footer
+                startButton
             }
             .frame(maxWidth: 480)
             .padding(24)
@@ -192,31 +192,21 @@ public struct PreCallView: View {
 
     // MARK: Start
 
-    private var footer: some View {
-        VStack(spacing: 12) {
-            Button(action: actions.start) {
-                HStack(spacing: 8) {
-                    if model.isStarting { ProgressView().controlSize(.small).environment(\.colorScheme, .dark) }
-                    Text(model.isStarting ? "Getting ready…" : hasClaude ? "Start listening" : "Start transcript only")
-                }
-                .frame(maxWidth: .infinity)
+    private var startButton: some View {
+        Button(action: actions.start) {
+            HStack(spacing: 8) {
+                if model.isStarting { ProgressView().controlSize(.small).environment(\.colorScheme, .dark) }
+                Text(model.isStarting ? "Getting ready…" : hasClaude ? "Start listening" : "Start transcript only")
             }
-            .buttonStyle(PillButtonStyle(kind: .primary, large: true))
-            .keyboardShortcut(.defaultAction)
-            .disabled(selectedApp == nil || !canStart)
-            Text(hasClaude ? "Sound stays on this Mac. The transcript goes to \(claudeAccount). Tell people you're taking notes."
-                 : "Sound stays on this Mac. Tell people you're taking notes.")
-                .font(.system(size: 12)).foregroundStyle(Theme.muted)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity)
         }
+        .buttonStyle(PillButtonStyle(kind: .primary, large: true))
+        .keyboardShortcut(.defaultAction)
+        .disabled(selectedApp == nil || !canStart)
     }
 
     private var selectedApp: MeetingApp? { model.apps.first { $0.id == setup.appID ?? model.automaticApp?.id } }
     private var hasClaude: Bool { model.account != .notInstalled && model.account != .notLoggedIn }
-    private var claudeAccount: String {
-        if case .signedIn(let name, _) = model.account { "Claude (\(name))" } else { "your Claude account" }
-    }
     private var canStart: Bool {
         !model.isStarting && !model.problems.contains(.microphonePermission) && !model.problems.contains(.screenRecordingPermission)
     }
