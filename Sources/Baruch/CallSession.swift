@@ -1,6 +1,7 @@
 import AVFoundation
 import ScreenCaptureKit
 import BaruchCore
+import BaruchNotes
 import AppKit
 import Observation
 
@@ -10,6 +11,8 @@ struct Line: Identifiable {
     let time: Date
     var text: String
     var isFinal: Bool
+
+    var forNotes: TranscriptLine { TranscriptLine(id: id, speaker: speaker == .me ? .me : .them, time: time, text: text) }
 }
 
 @MainActor @Observable
@@ -23,6 +26,17 @@ final class CallSession {
     var error: String?
     var language = CallLanguage.english
     var appID: String?
+
+    /// Live notes from Claude. Nil until Claude is ready.
+    private(set) var notes: CallNotes?
+    /// Written from the whole transcript once the call is over.
+    private(set) var finalNotes: CallSummary?
+    private(set) var isWritingFinalNotes = false
+    /// Why there are no notes. The transcript carries on without them.
+    private(set) var notesProblem: String?
+    /// Off in most tests, because every summary uses the Claude plan.
+    var takesNotes = true
+    private var notesSetup: Task<Void, Never>?
 
     /// Off in tests, which play a file as "me" instead.
     var usesMicrophone = true
@@ -59,6 +73,9 @@ final class CallSession {
         state = .preparing
         error = nil
         lines = []
+        notes = nil
+        finalNotes = nil
+        notesProblem = nil
         do {
             guard CGPreflightScreenCaptureAccess() else { throw SessionError(Self.needsRecordingPermission) }
             let hasMicrophone = usesMicrophone ? await AVCaptureDevice.requestAccess(for: .audio) : true
@@ -93,6 +110,7 @@ final class CallSession {
             try await capture.start(appID: appID, useMicrophone: usesMicrophone)
             state = .listening
             watchForQuit(of: appID)
+            if takesNotes { startNotes() }
         } catch {
             await tearDown()
             self.error = error.localizedDescription
@@ -104,7 +122,46 @@ final class CallSession {
         guard state == .listening else { return }
         state = .stopping
         await tearDown()
+        // The last words reach `lines` just after the engines finish.
+        try? await Task.sleep(for: .milliseconds(300))
+        notesSetup?.cancel()
+        notesSetup = nil
         state = .idle
+        await writeFinalNotes()
+    }
+
+    /// Can be called again after a failure.
+    func writeFinalNotes() async {
+        guard let notes, finalNotes == nil, !isWritingFinalNotes, !lines.isEmpty else { return }
+        isWritingFinalNotes = true
+        notesProblem = nil
+        defer { isWritingFinalNotes = false }
+        do {
+            let summary = try await notes.finish()
+            if self.notes === notes { finalNotes = summary }
+        } catch { if self.notes === notes { notesProblem = error.localizedDescription } }
+    }
+
+    /// Finds Claude in the background, so a slow or missing Claude never delays the transcript.
+    private func startNotes() {
+        let language: NotesLanguage = language == .hebrew ? .hebrew : .english
+        notesSetup = Task { [weak self] in
+            do {
+                let cli = try await ClaudeCLI.find()
+                guard try await cli.account().isLoggedIn else { throw ClaudeError.notLoggedIn }
+                guard let self, !Task.isCancelled else { return }
+                // Suggested answers come with the side panel.
+                let call = CallNotes(cli: cli, configuration: .init(language: language, answersAutomatically: false))
+                for line in lines where line.isFinal { call.add(line.forNotes) }
+                notes = call
+                call.start()
+                // The first summary shouldn't take the whole interval.
+                try await Task.sleep(for: .seconds(45))
+                await call.updateNotes()
+            } catch {
+                if !Task.isCancelled { self?.notesProblem = error.localizedDescription }
+            }
+        }
     }
 
     var plainText: String {
@@ -151,11 +208,13 @@ final class CallSession {
             if text.isEmpty { lines.remove(at: i) } else {
                 lines[i].text = text
                 lines[i].isFinal = update.isFinal
+                if update.isFinal { notes?.add(lines[i].forNotes) }
             }
         } else if !text.isEmpty {
             let line = Line(speaker: speaker, time: update.began ?? Date(), text: text, isFinal: update.isFinal)
             let index = lines.lastIndex { $0.time <= line.time }.map { $0 + 1 } ?? 0
             lines.insert(line, at: index)
+            if line.isFinal { notes?.add(line.forNotes) }
         }
     }
 

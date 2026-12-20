@@ -43,7 +43,7 @@ Words wrong, on 20 recordings per language of people reading aloud ([FLEURS](htt
 
 ## Privacy
 
-Audio is transcribed on your Mac. It isn't uploaded or saved to disk. Tell people when you're taking notes of a call; in some places the law requires it.
+Audio is transcribed on your Mac. It isn't uploaded or saved to disk. The text of the transcript is sent to Claude, through your own `claude` login, to write the summaries. Tell people when you're taking notes of a call; in some places the law requires it.
 
 ## Testing without a call
 

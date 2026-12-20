@@ -12,6 +12,8 @@ final class CallCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked 
     private let onStop: @Sendable (any Error) -> Void
     private let queue = DispatchQueue(label: "baruch.audio")
     private var stream: SCStream?
+    /// What arrived so far, for the log. Only used on `queue`.
+    private var received: [Speaker: (buffers: Int, loud: Int)] = [:]
 
     init(onAudio: @escaping @Sendable (Speaker, AVAudioPCMBuffer) -> Void,
          onStop: @escaping @Sendable (any Error) -> Void) {
@@ -59,11 +61,21 @@ final class CallCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked 
     func stop() async {
         try? await stream?.stopCapture()
         stream = nil
+        queue.sync {
+            for (speaker, count) in received {
+                log.notice("\(speaker.rawValue, privacy: .public): \(count.buffers) buffers, \(count.loud) with sound")
+            }
+        }
     }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
         guard type != .screen, let buffer = Self.pcmBuffer(from: sample) else { return }
-        onAudio(type == .microphone ? .me : .them, buffer)
+        let speaker = type == .microphone ? Speaker.me : .them
+        received[speaker, default: (0, 0)].buffers += 1
+        if let data = buffer.floatChannelData?[0], (0..<Int(buffer.frameLength)).contains(where: { abs(data[$0 * buffer.stride]) > 0.0005 }) {
+            received[speaker, default: (0, 0)].loud += 1
+        }
+        onAudio(speaker, buffer)
     }
 
     func stream(_ stream: SCStream, didStopWithError error: any Error) { onStop(error) }

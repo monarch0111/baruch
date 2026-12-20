@@ -15,6 +15,7 @@ enum AutomatedRun {
         session.appID = app
         session.language = CallLanguage(rawValue: options.string(forKey: "test-language") ?? "") ?? .english
         session.usesMicrophone = false
+        session.takesNotes = options.bool(forKey: "test-notes")
         if options.bool(forKey: "test-restart") {  // A short first call, to prove a second one works.
             await session.start()
             try? await Task.sleep(for: .seconds(3))
@@ -31,9 +32,12 @@ enum AutomatedRun {
             while session.state == .listening && Date() < end { await pause() }
             await session.stop()
             while session.state != .idle { await pause() }  // The call may already be ending by itself.
+            while session.isWritingFinalNotes { await pause() }
             await pause()
         }
-        let result = session.plainText + (session.error.map { "\nERROR: \($0)" } ?? "") + "\n"
+        let notes = session.finalNotes.map { "\n\n" + $0.markdown(title: "Final notes", date: Date(), language: session.language == .hebrew ? .hebrew : .english) } ?? ""
+        let problem = session.notesProblem.map { "\nNOTES PROBLEM: \($0)" } ?? ""
+        let result = session.plainText + notes + problem + (session.error.map { "\nERROR: \($0)" } ?? "") + "\n"
         try? result.write(toFile: output, atomically: true, encoding: .utf8)
         NSApplication.shared.terminate(nil)
     }

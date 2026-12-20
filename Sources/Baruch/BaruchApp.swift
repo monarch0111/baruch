@@ -1,4 +1,5 @@
 import BaruchCore
+import BaruchNotes
 import SwiftUI
 
 @main
@@ -25,6 +26,7 @@ struct ContentView: View {
     @Bindable var session: CallSession
     @AppStorage("setupDone") private var setupDone = false
     @State private var showSetup = false
+    @State private var showTranscript = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -35,7 +37,12 @@ struct ContentView: View {
                     .padding([.horizontal, .bottom])
             }
             Divider()
-            transcript
+            Picker("View", selection: $showTranscript) {
+                Text("Summary").tag(false)
+                Text("Transcript").tag(true)
+            }
+            .pickerStyle(.segmented).labelsHidden().padding([.horizontal, .top])
+            if showTranscript { transcript } else { SummaryView(session: session) }
         }
         .sheet(isPresented: $showSetup) { SetupView() }
         .task {
