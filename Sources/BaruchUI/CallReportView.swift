@@ -39,7 +39,7 @@ public struct CallReportView: View {
                 if tab == .notes { notes } else { transcript }
             }
             .frame(maxWidth: 680)
-            .padding(.horizontal, 32).padding(.vertical, 28)
+            .padding(.horizontal, 24).padding(.vertical, 24)
             .frame(maxWidth: .infinity)
         }
         .background(Theme.window)
@@ -47,49 +47,65 @@ public struct CallReportView: View {
     }
 
     private var header: some View {
-        HStack(alignment: .top, spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                // A field only while renaming: macOS would put the cursor in it whenever the window opens.
-                Group {
-                    if isRenaming {
-                        TextField("Title", text: $title, axis: .vertical)
-                            .textFieldStyle(.plain)
-                            .focused($editingTitle)
-                            .onAppear { editingTitle = true }
-                            .onSubmit { editingTitle = false }
-                            .onExitCommand { title = report.title; editingTitle = false }
-                            .onChange(of: editingTitle) {
-                                guard !editingTitle else { return }
-                                saveTitle()
-                                isRenaming = false
-                            }
-                    } else {
-                        Button { isRenaming = true } label: { Text(title).multilineTextAlignment(.leading).contentShape(.rect) }
-                            .buttonStyle(.plain).focusable(false)
-                            .accessibilityHint("Renames the call")
-                    }
-                }
-                    .font(.system(size: 22, weight: .semibold)).tracking(-0.4)
-                    .foregroundStyle(Theme.text)
-                    .directed(by: title)
-                    .onDisappear(perform: saveTitle)
-                    .help("Click to rename")
-                    .accessibilityLabel("Call title")
-                Text("\(report.date.formatted(date: .abbreviated, time: .shortened)) · \(durationText(report.duration)) · \(report.appName)")
-                    .font(.system(size: 12)).foregroundStyle(Theme.muted)
+        // Side by side when there is room, stacked in a narrow window.
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: 12) {
+                titleAndDate
+                Spacer(minLength: 0)
+                buttons
             }
-            Spacer(minLength: 0)
-            Group {
-                CopyButton(title: "Copy", action: actions.copyMarkdown)
-                    .help("Copy as Markdown (⇧⌘C)").keyboardShortcut("c", modifiers: [.command, .shift])
-                Button("Export…", systemImage: "square.and.arrow.up", action: actions.exportMarkdown)
-                    .help("Save as a Markdown file (⌘E)").keyboardShortcut("e")
-                Button("Delete…", systemImage: "trash", action: actions.delete).buttonStyle(IconButtonStyle()).help("Delete this call")
+            .frame(minWidth: 480)
+            VStack(alignment: .leading, spacing: 12) {
+                titleAndDate
+                buttons
             }
-            .buttonStyle(PillButtonStyle())
-            .fixedSize()
-            .disabled(report.state == .writing)
         }
+    }
+
+    private var titleAndDate: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            // A field only while renaming: macOS would put the cursor in it whenever the window opens.
+            Group {
+                if isRenaming {
+                    TextField("Title", text: $title, axis: .vertical)
+                        .textFieldStyle(.plain)
+                        .focused($editingTitle)
+                        .onAppear { editingTitle = true }
+                        .onSubmit { editingTitle = false }
+                        .onExitCommand { title = report.title; editingTitle = false }
+                        .onChange(of: editingTitle) {
+                            guard !editingTitle else { return }
+                            saveTitle()
+                            isRenaming = false
+                        }
+                } else {
+                    Button { isRenaming = true } label: { Text(title).multilineTextAlignment(.leading).contentShape(.rect) }
+                        .buttonStyle(.plain).focusable(false)
+                        .accessibilityHint("Renames the call")
+                }
+            }
+            .font(.system(size: 18, weight: .semibold)).tracking(-0.4)
+            .foregroundStyle(Theme.text)
+            .directed(by: title)
+            .onDisappear(perform: saveTitle)
+            .help("Click to rename")
+            .accessibilityLabel("Call title")
+            Text("\(report.date.formatted(date: .abbreviated, time: .shortened)) · \(durationText(report.duration)) · \(report.appName)")
+                .font(.system(size: 12)).foregroundStyle(Theme.muted)
+        }
+    }
+
+    private var buttons: some View {
+        HStack(spacing: 8) {
+            CopyButton(title: "Copy", action: actions.copyMarkdown)
+                .help("Copy as Markdown (⇧⌘C)").keyboardShortcut("c", modifiers: [.command, .shift])
+            Button("Export…", systemImage: "square.and.arrow.up", action: actions.exportMarkdown)
+                .help("Save as a Markdown file (⌘E)").keyboardShortcut("e")
+            Button("Delete…", systemImage: "trash", action: actions.delete).buttonStyle(IconButtonStyle()).help("Delete this call")
+        }
+        .buttonStyle(PillButtonStyle())
+        .fixedSize()
+        .disabled(report.state == .writing)
     }
 
     private func saveTitle() {
@@ -133,7 +149,7 @@ public struct CallReportView: View {
                 }
             }
             section("Decisions", count: report.decisions.count) {
-                if report.decisions.isEmpty { none("Nothing was decided.") } else { BulletList(items: report.decisions, size: 14) }
+                if report.decisions.isEmpty { none("Nothing was decided.") } else { BulletList(items: report.decisions, size: 13) }
             }
         }
     }
@@ -149,12 +165,12 @@ public struct CallReportView: View {
     /// The last notes from during the call, while there are no final ones.
     @ViewBuilder private var draft: some View {
         if !report.summary.isEmpty { section("Summary from during the call") { summary(report.summary) } }
-        if !report.decisions.isEmpty { section("Decisions", count: report.decisions.count) { BulletList(items: report.decisions, size: 14) } }
+        if !report.decisions.isEmpty { section("Decisions", count: report.decisions.count) { BulletList(items: report.decisions, size: 13) } }
     }
 
     private func summary(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: 15)).foregroundStyle(Theme.text).lineSpacing(5)
+            .font(.system(size: 13)).foregroundStyle(Theme.text).lineSpacing(4)
             .fixedSize(horizontal: false, vertical: true)
             .textSelection(.enabled)
             .directed(by: text)
@@ -179,7 +195,7 @@ public struct CallReportView: View {
         if report.transcript.isEmpty {
             none("Nothing was said.").padding(.vertical, 40).frame(maxWidth: .infinity)
         } else {
-            TranscriptList(lines: report.transcript, size: 14)
+            TranscriptList(lines: report.transcript, size: 13)
         }
     }
 }
@@ -192,11 +208,11 @@ private struct ActionItemRow: View {
             Image(systemName: "circle").font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.brandText).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.task)
-                    .font(.system(size: 14)).foregroundStyle(Theme.text).lineSpacing(2)
+                    .font(.system(size: 13)).foregroundStyle(Theme.text).lineSpacing(2)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
                 if item.owner != nil || item.due != nil {
-                    Text([item.owner, item.due].compactMap { $0 }.joined(separator: " · ")).font(.system(size: 12)).foregroundStyle(Theme.muted)
+                    Text([item.owner, item.due].compactMap { $0 }.joined(separator: " · ")).font(.system(size: 11)).foregroundStyle(Theme.muted)
                 }
             }
         }

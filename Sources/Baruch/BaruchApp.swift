@@ -18,9 +18,10 @@ struct BaruchApp: App {
 
     var body: some Scene {
         Window("Baruch", id: "main") {
-            MainView(model: model).frame(minWidth: 720, minHeight: 560)
+            MainView(model: model).frame(minWidth: 340, minHeight: 480)
         }
         .defaultSize(width: 1120, height: 760)
+        .commands { WindowPlaceCommands() }
         MenuBarExtra {
             MenuBarContent(model: model)
         } label: {
@@ -32,8 +33,6 @@ struct BaruchApp: App {
 
 struct MainView: View {
     @Bindable var model: AppModel
-    @Environment(\.openWindow) private var openWindow
-
     var body: some View {
         LibraryView(calls: model.pastCalls, ongoing: model.ongoing, search: $model.search, selection: $model.selection,
                     delete: { model.deleting = model.library.call($0) }) { detail }
@@ -46,9 +45,8 @@ struct MainView: View {
             .onChange(of: model.session.callID, initial: true) { _, id in
                 guard AutomatedRun.isRequested, let id else { return }
                 model.selection = id
-                if AutomatedRun.usesSidePanel { model.stepAside() }
+                if let edge = AutomatedRun.side { WindowPlace.send(to: edge) }
             }
-            .onAppear { model.openMainWindow = { openWindow(id: "main") } }
             .task {
                 guard !AutomatedRun.isRequested else { return }
                 await model.open()
@@ -57,7 +55,7 @@ struct MainView: View {
 
     @ViewBuilder private var detail: some View {
         if let id = model.selection, id == model.ongoing?.id {
-            LiveContent(model: model, inPanel: false)
+            LiveContent(model: model)
         } else if let id = model.selection, let report = model.report(id) {
             CallReportView(report, actions: model.reportActions(id)).id(id)
         } else {
@@ -76,11 +74,10 @@ struct MainView: View {
 /// Its own view, so the words arriving during a call don't redraw the rest of the window.
 struct LiveContent: View {
     let model: AppModel
-    let inPanel: Bool
 
     var body: some View {
         if let call = model.liveCall {
-            LivePanelView(call, levels: { model.levels }, actions: model.liveActions(inPanel: inPanel))
+            LivePanelView(call, levels: { model.levels }, actions: model.liveActions)
         }
     }
 }
@@ -91,7 +88,7 @@ private struct MenuBarContent: View {
 
     var body: some View {
         MenuBarView(call: model.liveCall, detectedApp: nil, recent: model.pastCalls(matching: ""), actions: .init(
-            start: { show(nil) }, stop: { Task { await model.session.stop() } }, showPanel: { model.showPanel() },
+            start: { show(nil) }, stop: { Task { await model.session.stop() } },
             openMain: { show(model.ongoing?.id ?? model.selection) }, quit: { NSApp.terminate(nil) }, open: { show($0) }))
     }
 

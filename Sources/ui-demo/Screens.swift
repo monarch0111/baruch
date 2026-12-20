@@ -46,6 +46,9 @@ struct Screen: Identifiable {
         live("2-live-no-sound", Samples.live(answers: [], notes: LiveNotes(), problems: [.noSound("Google Chrome")], transcript: [])),
         Screen("2-window-live", 1120, 760, chrome: true) { LiveWindowDemo(call: Samples.live()) },
         Screen("2-window-live-hebrew", 1120, 760, chrome: true) { LiveWindowDemo(call: Samples.live(.hebrew, setting: .hebrew)) },
+        Screen("2-window-side", 360, 820, chrome: true) { LiveWindowDemo(call: Samples.live()) },
+        Screen("3-window-side-report", 360, 820, chrome: true) { LiveWindowDemo(call: Samples.live(), selection: Samples.report.id) },
+        Screen("1-window-side-before-call", 360, 820, chrome: true) { HistoryDemo(calls: Samples.history, selection: nil) },
         Screen("2-window-live-reading-old-call", 1120, 760, chrome: true) { LiveWindowDemo(call: Samples.live(), selection: Samples.report.id) },
 
         // 3. After a call
@@ -91,7 +94,7 @@ struct Screen: Identifiable {
         Screen("8-app-icon") { AppIconDemo() },
     ]
 
-    static let liveActions = LiveCallActions(stop: {}, answerNow: {}, updateNotes: {}, answerAutomatically: { _ in }, copy: { _ in }, fix: { _ in }, hide: {})
+    static let liveActions = LiveCallActions(stop: {}, answerNow: {}, updateNotes: {}, answerAutomatically: { _ in }, copy: { _ in }, fix: { _ in })
     static let reportActions = CallReportActions(copyMarkdown: {}, exportMarkdown: {}, retry: {}, delete: {}, rename: { _ in }, fix: { _ in })
 
     private static func pre(_ model: PreCall, _ setup: CallSetup) -> PreCallDemo { PreCallDemo(model: model, setup: setup) }
@@ -111,7 +114,7 @@ struct Screen: Identifiable {
     private static func menu(_ name: String, call: LiveCall?, detected: MeetingApp? = nil) -> Screen {
         Screen(name) {
             MenuBarView(call: call, detectedApp: detected, recent: Samples.history,
-                        actions: .init(start: {}, stop: {}, showPanel: {}, openMain: {}, quit: {}, open: { _ in }))
+                        actions: .init(start: {}, stop: {}, openMain: {}, quit: {}, open: { _ in }))
         }
     }
 }
@@ -162,7 +165,7 @@ struct LiveWindowDemo: View {
                 CallReportView(Samples.report, actions: Screens.reportActions)
             } else {
                 LivePanelView(call, levels: { Samples.levels }, actions: LiveCallActions(
-                    stop: {}, answerNow: {}, updateNotes: {}, answerAutomatically: { _ in }, copy: { _ in }, fix: { _ in }, float: {}))
+                    stop: {}, answerNow: {}, updateNotes: {}, answerAutomatically: { _ in }, copy: { _ in }, fix: { _ in }))
             }
         }
     }

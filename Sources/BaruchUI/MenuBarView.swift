@@ -3,17 +3,17 @@ import SwiftUI
 /// Content for `MenuBarExtra` with `.menuBarExtraStyle(.window)`.
 public struct MenuBarView: View {
     public struct Actions {
-        var start, stop, showPanel, openMain, quit: @MainActor () -> Void
+        var start, stop, openMain, quit: @MainActor () -> Void
         var pause, resume: (@MainActor () -> Void)?
         var open: @MainActor (PastCall.ID) -> Void
 
         /// `start` takes notes for the detected app, or opens the new-call screen when there is none.
         /// Without `pause` and `resume` there is no Pause button.
-        public init(start: @escaping @MainActor () -> Void, stop: @escaping @MainActor () -> Void, showPanel: @escaping @MainActor () -> Void,
+        public init(start: @escaping @MainActor () -> Void, stop: @escaping @MainActor () -> Void,
                     openMain: @escaping @MainActor () -> Void, quit: @escaping @MainActor () -> Void, open: @escaping @MainActor (PastCall.ID) -> Void,
                     pause: (@MainActor () -> Void)? = nil, resume: (@MainActor () -> Void)? = nil) {
             (self.start, self.pause, self.resume, self.stop) = (start, pause, resume, stop)
-            (self.showPanel, self.openMain, self.quit, self.open) = (showPanel, openMain, quit, open)
+            (self.openMain, self.quit, self.open) = (openMain, quit, open)
         }
     }
 
@@ -76,7 +76,7 @@ public struct MenuBarView: View {
                 Button("Stop", systemImage: "stop.fill", action: actions.stop).buttonStyle(PillButtonStyle())
                     .disabled(call.status == .preparing || call.status == .finishing)
                 Spacer()
-                Button("Show panel", action: actions.showPanel).buttonStyle(PillButtonStyle(kind: .quiet))
+                Button("Show", action: actions.openMain).buttonStyle(PillButtonStyle(kind: .quiet))
             }
         }
         .padding(.horizontal, 4)

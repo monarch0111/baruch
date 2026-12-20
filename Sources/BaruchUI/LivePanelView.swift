@@ -6,21 +6,18 @@ public struct LiveCallActions {
     var answerAutomatically: @MainActor (Bool) -> Void
     var copy: @MainActor (String) -> Void
     var fix: @MainActor (Problem) -> Void
-    var hide, float, openMain, pause, resume: (@MainActor () -> Void)?
+    var pause, resume: (@MainActor () -> Void)?
     var share: (@MainActor (ShareSource.ID?) -> Void)?
     var setLanguage: (@MainActor (LanguageSetting) -> Void)?
-    var staysOnTop: Binding<Bool>?
 
-    /// `hide` closes the floating panel and `float` opens it. `share(nil)` means the user stopped presenting.
+    /// `share(nil)` means the user stopped presenting.
     public init(stop: @escaping @MainActor () -> Void, answerNow: @escaping @MainActor () -> Void, updateNotes: @escaping @MainActor () -> Void,
                 answerAutomatically: @escaping @MainActor (Bool) -> Void, copy: @escaping @MainActor (String) -> Void,
-                fix: @escaping @MainActor (Problem) -> Void, hide: (@MainActor () -> Void)? = nil, float: (@MainActor () -> Void)? = nil,
-                openMain: (@MainActor () -> Void)? = nil, staysOnTop: Binding<Bool>? = nil,
+                fix: @escaping @MainActor (Problem) -> Void,
                 pause: (@MainActor () -> Void)? = nil, resume: (@MainActor () -> Void)? = nil,
                 share: (@MainActor (ShareSource.ID?) -> Void)? = nil, setLanguage: (@MainActor (LanguageSetting) -> Void)? = nil) {
         (self.stop, self.answerNow, self.updateNotes, self.answerAutomatically) = (stop, answerNow, updateNotes, answerAutomatically)
-        (self.copy, self.fix, self.hide, self.float, self.openMain) = (copy, fix, hide, float, openMain)
-        self.staysOnTop = staysOnTop
+        (self.copy, self.fix) = (copy, fix)
         (self.pause, self.resume, self.share, self.setLanguage) = (pause, resume, share, setLanguage)
     }
 }
@@ -54,6 +51,7 @@ public struct LivePanelView: View {
                 }
                 if tab == .notes {
                     NotesTab(call: call).frame(maxHeight: .infinity)
+                    if !call.notes.followUps.isEmpty { FollowUps(items: Array(call.notes.followUps.prefix(2))) }
                 } else {
                     TranscriptTab(lines: call.transcript).frame(maxHeight: .infinity)
                 }
@@ -94,10 +92,6 @@ public struct LivePanelView: View {
                 .buttonStyle(PillButtonStyle()).help("Stop and write up the notes (⌘.)").keyboardShortcut(".")
                 .disabled(call.status == .preparing || call.status == .finishing)
             menu
-            if let hide = actions.hide {
-                Button("Hide", systemImage: "minus", action: hide)
-                    .buttonStyle(IconButtonStyle()).help("Hide this panel (⌘W). Baruch keeps listening; bring it back from the menu bar.")
-            }
         }
         .padding(.leading, 16).padding(.trailing, 12).padding(.vertical, 12)
     }
@@ -127,10 +121,6 @@ public struct LivePanelView: View {
                     Section("Displays") { sources(.display) }
                 }
             }
-            if actions.float != nil || actions.openMain != nil { Divider() }
-            if let staysOnTop = actions.staysOnTop { Toggle("Keep on top of other windows", isOn: staysOnTop) }
-            if let openMain = actions.openMain { Button("Open the full window", action: openMain) }
-            if let float = actions.float { Button("Show as a side panel", action: float) }
         } label: {
             Label("More", systemImage: "ellipsis")
         }
@@ -151,7 +141,6 @@ public struct LivePanelView: View {
             Button("") { if canAsk && !call.isUpdatingNotes { actions.updateNotes() } }.keyboardShortcut("r")
             Button("") { stepAnswer(by: -1) }.keyboardShortcut("[")
             Button("") { stepAnswer(by: 1) }.keyboardShortcut("]")
-            if let hide = actions.hide { Button("", action: hide).keyboardShortcut("w") }
             if let toggle = call.status == .paused ? actions.resume : call.status == .listening ? actions.pause : nil {
                 Button("", action: toggle).keyboardShortcut("p")
             }
@@ -174,7 +163,7 @@ public struct LivePanelView: View {
                     Text(line?.text ?? "Nothing heard yet").foregroundStyle(Theme.muted).lineLimit(1).truncationMode(.head)
                 }
             }
-            .font(.system(size: 12))
+            .font(.system(size: 11))
             .directed(by: tab == .notes ? line?.text ?? "" : "")
             .environment(\.blockLanguage, tab == .notes ? line?.language : nil)
             .padding(.horizontal, 16)
@@ -213,7 +202,7 @@ private struct AnswerCard: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 8) {
                 Text(answer.question ?? "Suggested answer")
-                    .font(.system(size: 12)).foregroundStyle(Theme.muted)
+                    .font(.system(size: 11)).foregroundStyle(Theme.muted)
                     .lineLimit(2)
                     .directed(by: answer.question ?? "")
                     .help(answer.question ?? "")
@@ -237,7 +226,7 @@ private struct AnswerCard: View {
             }
         }
         .padding(.leading, 14).padding(.trailing, 8).padding(.top, 8).padding(.bottom, 10)
-        .frame(height: 190, alignment: .top)
+        .frame(height: 150, alignment: .top)
         .card(fill: Theme.brandWash, border: Theme.brandBorder)
         .id(answer.id)
         .transition(.opacity)
@@ -247,11 +236,11 @@ private struct AnswerCard: View {
         if case .failed(let reason) = answer.state {
             Text(reason).font(.system(size: 13)).foregroundStyle(Theme.redText)
         } else if answer.text.isEmpty && answer.state != .notSure {
-            Text("Thinking…").font(.system(size: 16)).foregroundStyle(Theme.muted)
+            Text("Thinking…").font(.system(size: 14)).foregroundStyle(Theme.muted)
         } else {
             answerText
-                .font(.system(size: 16))
-                .lineSpacing(4)
+                .font(.system(size: 14))
+                .lineSpacing(3)
                 .foregroundStyle(answer.state == .notSure ? Theme.body : Theme.text)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
@@ -280,19 +269,18 @@ private struct NotesTab: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: 18) {
                 if shown.summary.isEmpty {
                     Text(call.hasClaude ? "The first summary comes after about a minute." : "The summary starts once Claude is ready. The transcript is being saved.")
-                        .font(.system(size: 14)).foregroundStyle(Theme.muted)
+                        .font(.system(size: 13)).foregroundStyle(Theme.muted)
                 } else {
                     Text(shown.summary)
-                        .font(.system(size: 15)).foregroundStyle(Theme.text).lineSpacing(5)
+                        .font(.system(size: 13)).foregroundStyle(Theme.text).lineSpacing(3)
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
                         .directed(by: shown.summary)
                 }
-                if !shown.decisions.isEmpty { section("Decided") { BulletList(items: shown.decisions) } }
-                if !shown.followUps.isEmpty { section("You could ask") { FollowUps(items: Array(shown.followUps.prefix(2))) } }
+                if !shown.decisions.isEmpty { section("Decided") { BulletList(items: shown.decisions, size: 12) } }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 16).padding(.top, 2).padding(.bottom, 16)
@@ -322,20 +310,23 @@ private struct NotesTab: View {
     }
 }
 
-/// Questions the user could ask.
+/// Questions the user could ask. Outside the notes' scroll view, so a long summary never pushes them out of sight.
 private struct FollowUps: View {
     let items: [String]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            SectionLabel("You could ask")
             ForEach(Array(items.enumerated()), id: \.offset) { _, text in
                 Text(text)
-                    .font(.system(size: 13)).foregroundStyle(Theme.body).lineSpacing(2)
+                    .font(.system(size: 12)).foregroundStyle(Theme.body).lineSpacing(2)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
                     .directed(by: text)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 16).padding(.vertical, 8)
         .environment(\.blockLanguage, CallTextDirection.language(of: items))
     }
 }

@@ -52,6 +52,7 @@ public struct PreCallView: View {
                 .padding(.top, 14)
             Text("Baruch listens from your Mac. Nothing joins the meeting.")
                 .font(.system(size: 13)).foregroundStyle(Theme.muted)
+                .multilineTextAlignment(.center)
                 .padding(.top, 4)
         }
     }

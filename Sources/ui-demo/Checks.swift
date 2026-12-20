@@ -37,10 +37,10 @@ import SwiftUI
 
         let notes = try await Panel(tab: .notes) { $0.notes.summary = Array(repeating: $0.notes.summary, count: 4).joined(separator: " ") }
         try await notes.scroll(to: 60)
-        let read = try notes.pixels(top: 200, height: 240)
+        let read = try notes.pixels(top: 200, height: 180)
         notes.box.call.notes = LiveNotes(followUps: ["Changed?"], summary: "Completely different.", decisions: [])
         try await settle()
-        expect("notes hold still when scrolled (offset \(notes.offset))", try notes.pixels(top: 200, height: 240) == read)
+        expect("notes hold still when scrolled (offset \(notes.offset))", try notes.pixels(top: 200, height: 180) == read)
 
         let answer = try await Panel(tab: .notes)
         answer.box.call.answers = [SuggestedAnswer(question: Samples.question)]
@@ -54,11 +54,11 @@ import SwiftUI
             try await settle()
             expect("nothing above a \(length)-letter answer moves", try answer.pixels(top: 100, height: 370) == above)
         }
-        let firstLine = try answer.pixels(top: 560, height: 26)
+        let firstLine = try answer.pixels(top: 618, height: 16)
         growing.text += " More words arriving at the end."
         answer.box.call.answers = [growing]
         try await settle()
-        expect("the start of a long answer stays in place", try answer.pixels(top: 560, height: 26) == firstLine)
+        expect("the start of a long answer stays in place", try answer.pixels(top: 618, height: 16) == firstLine)
         if failures > 0 { exit(1) }
     }
 

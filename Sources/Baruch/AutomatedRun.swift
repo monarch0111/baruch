@@ -1,17 +1,18 @@
 import AppKit
 import BaruchCore
+import BaruchUI
 
 /// Unattended run for tests:
 /// Baruch -test-app <bundle id> -test-language hebrew -test-mic me.wav -test-start-file start.txt -test-seconds 30 -test-output out.txt
 /// -test-restart YES makes a short first call. -test-exit quit|term|kill ends Baruch while its recording is starting,
 /// -test-exit-delay <ms> after that began.
 /// -test-name, -test-participants "A, B" and -test-background are what the user would fill in before the call.
-/// -test-side-panel YES shows the call in the side panel, as a real one does.
+/// -test-side left|right sends the window to that side of the screen.
 /// -test-stay-open YES leaves Baruch open at the end, to look at the result.
 /// Once Baruch is listening it writes a time to the start file. Both sides of the fake call start talking then.
 @MainActor
 enum AutomatedRun {
-    static var usesSidePanel: Bool { UserDefaults.standard.bool(forKey: "test-side-panel") }
+    static var side: WindowPlace.Edge? { UserDefaults.standard.string(forKey: "test-side").flatMap(WindowPlace.Edge.init) }
     static var isRequested: Bool { UserDefaults.standard.string(forKey: "test-app") != nil }
 
     static func runIfRequested(_ session: CallSession) async {

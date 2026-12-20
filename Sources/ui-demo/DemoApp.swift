@@ -11,9 +11,11 @@ struct DemoApp: App {
         Window("Baruch UI demo", id: "demo") {
             NavigationSplitView {
                 List(Screens.all, selection: $selection) { Text($0.name) }
-                Button("Play a call in the side panel") { player.play() }.padding()
+                Button("Play a call") { player.play() }.padding()
             } detail: {
-                if let screen = Screens.all.first(where: { $0.name == selection }) {
+                if player.call != nil {
+                    PlayerView(player: player).frame(width: 360)
+                } else if let screen = Screens.all.first(where: { $0.name == selection }) {
                     screen.view.frame(width: screen.size?.width, height: screen.size?.height).id(screen.name)
                 }
             }
@@ -21,7 +23,7 @@ struct DemoApp: App {
         .defaultSize(width: 1100, height: 820)
         MenuBarExtra {
             MenuBarView(call: player.call, detectedApp: nil, recent: Samples.history,
-                        actions: .init(start: { player.play() }, stop: { player.stop() }, showPanel: { player.togglePanel() }, openMain: {},
+                        actions: .init(start: { player.play() }, stop: { player.stop() }, openMain: {},
                                        quit: { NSApp.terminate(nil) }, open: { _ in }, pause: { player.pause() }, resume: { player.resume() }))
         } label: {
             MenuBarIcon(status: player.call?.status)
@@ -34,7 +36,6 @@ struct DemoApp: App {
 @MainActor @Observable final class CallPlayer {
     var call: LiveCall?
     var levels = AudioLevels()
-    @ObservationIgnored private var panel: SidePanel?
     @ObservationIgnored private var script: Task<Void, any Error>?
 
     func play() {
@@ -44,8 +45,6 @@ struct DemoApp: App {
         fresh.detectedLanguage = nil
         fresh.clock = CallClock(runningSince: Date())
         call = fresh
-        if panel == nil { panel = SidePanel(PlayerView(player: self)) }
-        panel?.show()
         script = Task {
             for line in Samples.transcriptEnglish {
                 try await say(line)
@@ -73,11 +72,8 @@ struct DemoApp: App {
 
     func stop() {
         script?.cancel()
-        panel?.hide()
         call = nil
     }
-
-    func togglePanel() { panel?.isVisible == true ? panel?.hide() : panel?.show() }
 
     private func tick(_ milliseconds: Int) async throws {
         try await Task.sleep(for: .milliseconds(milliseconds))
@@ -127,7 +123,7 @@ private struct PlayerView: View {
         if let call = player.call {
             LivePanelView(call, levels: { player.levels }, actions: LiveCallActions(
                 stop: { player.stop() }, answerNow: {}, updateNotes: {}, answerAutomatically: { player.call?.answersAutomatically = $0 },
-                copy: { _ in }, fix: { _ in }, hide: { player.togglePanel() }, pause: { player.pause() }, resume: { player.resume() },
+                copy: { _ in }, fix: { _ in }, pause: { player.pause() }, resume: { player.resume() },
                 share: { player.call?.sharingID = $0 }, setLanguage: { player.call?.language = $0 }))
         }
     }

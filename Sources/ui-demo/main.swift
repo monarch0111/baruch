@@ -2,7 +2,7 @@ import AppKit
 import BaruchUI
 import SwiftUI
 
-// ui-demo                            browse every screen, and play a scripted call in the side panel
+// ui-demo                            browse every screen, and play a scripted call
 // ui-demo --shots <folder> [filter]  write PNGs, light and dark
 // ui-demo --icon <file.icns>         write the app icon
 // ui-demo --check                    check that new content doesn't move what is being read

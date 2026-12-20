@@ -10,6 +10,8 @@ public struct LibraryView<Detail: View>: View {
     let delete: @MainActor (PastCall.ID) -> Void
     let detail: Detail
     @FocusState private var searching: Bool
+    @State private var isNarrow = false
+    @State private var columns = NavigationSplitViewVisibility.all
 
     /// `calls` is newest first and already filtered by `search`. A nil `selection` shows the new-call screen.
     /// Selecting `ongoing` uses its id, like any other call.
@@ -21,7 +23,7 @@ public struct LibraryView<Detail: View>: View {
     }
 
     public var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columns) {
             VStack(spacing: 0) {
                 VStack(spacing: 8) {
                     if let ongoing { live(ongoing) } else { newCall }
@@ -30,11 +32,41 @@ public struct LibraryView<Detail: View>: View {
                 .padding(.horizontal, 12).padding(.bottom, 8)
                 if calls.isEmpty { empty } else { list }
             }
+            .toolbar(removing: isNarrow ? .sidebarToggle : nil)
             .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 340)
         } detail: {
-            detail
+            detail.toolbar {
+                if isNarrow { ToolbarItem(placement: .navigation) { callsMenu } }
+                ToolbarSpacer(.flexible)
+                ToolbarItemGroup(placement: .primaryAction) {
+                    Button("Send to the left side", systemImage: "rectangle.lefthalf.inset.filled") { WindowPlace.send(to: .left) }
+                        .help("Make this a strip at the left edge of the screen (⌃⌘←)")
+                    Button("Send to the right side", systemImage: "rectangle.righthalf.inset.filled") { WindowPlace.send(to: .right) }
+                        .help("Make this a strip at the right edge of the screen (⌃⌘→)")
+                    if isNarrow {
+                        Button("Back to full size", systemImage: "arrow.up.left.and.arrow.down.right") { WindowPlace.restore() }
+                            .help("Back to the full window (⌃⌘↑)")
+                    }
+                }
+            }
+            .toolbar(removing: .title)
+        }
+        .onGeometryChange(for: Bool.self) { $0.size.width < WindowPlace.narrow } action: {
+            isNarrow = $0
+            columns = $0 ? .detailOnly : .all
         }
         .tint(Theme.accent)
+    }
+
+    /// Stands in for the list when there is no room for it.
+    private var callsMenu: some View {
+        Menu("Calls", systemImage: "list.bullet") {
+            if let ongoing { Button("Back to the call") { selection = ongoing.id } } else { Button("New call") { selection = nil } }
+            Section("Recent calls") {
+                ForEach(calls.prefix(8)) { call in Button(call.title) { selection = call.id } }
+            }
+        }
+        .help("Calls")
     }
 
     private func live(_ call: OngoingCall) -> some View {
