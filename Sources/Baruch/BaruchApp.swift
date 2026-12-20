@@ -3,7 +3,7 @@ import SwiftUI
 
 @main
 struct BaruchApp: App {
-    @NSApplicationDelegateAdaptor private var delegate: AppDelegate
+    @NSApplicationDelegateAdaptor(CleanExit.self) private var cleanExit
     @State private var model: AppModel
 
     init() {
@@ -11,7 +11,7 @@ struct BaruchApp: App {
         let library = CallLibrary(folder: AutomatedRun.isRequested ? nil : CallLibrary.defaultFolder)
         let session = CallSession(library: library)
         _model = State(initialValue: AppModel(session: session, library: library))
-        AppDelegate.willQuit = { session.save() }
+        CleanExit.willQuit = { session.save() }
         // Not tied to the window: macOS may not open one when the app starts in the background.
         Task { await AutomatedRun.runIfRequested(session) }
     }
@@ -28,14 +28,6 @@ struct BaruchApp: App {
         }
         .menuBarExtraStyle(.window)
     }
-}
-
-@MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
-    static var willQuit: () -> Void = {}
-
-    /// Closing the window must not end a call. Baruch stays in the menu bar.
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
-    func applicationWillTerminate(_ notification: Notification) { Self.willQuit() }
 }
 
 struct MainView: View {
