@@ -14,7 +14,9 @@
   button { font: inherit; font-weight: 600; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--text); padding: 10px 16px; cursor: pointer }
   button:focus-visible { outline: 3px solid #2dd4bf; outline-offset: 2px }
   #choices { display: grid; gap: 10px; margin: 20px 0 }
-  #choices button { text-align: left; padding: 14px 16px }
+  #choices div { display: flex; gap: 8px }
+  #choices button { padding: 14px 16px }
+  #choices button:first-child { flex: 1; text-align: left }
   #choices span { display: block; font-weight: 400; color: var(--muted) }
   #call { text-align: center }
   #face { width: 132px; height: 132px; margin: 0 auto 18px; border-radius: 50%; background: var(--accent); color: #fff; display: grid; place-items: center; font-size: 52px; font-weight: 600;
@@ -30,7 +32,7 @@
 <main>
   <section id="lobby">
     <h1>Practice call</h1>
-    <p>Pick who to talk to. Wear headphones, or your microphone will hear them too.</p>
+    <p>Pick who to talk to. Wear headphones, or your microphone will hear them too.<br>First paste the background into Baruch, so it can suggest answers.</p>
     <div id="choices"></div>
   </section>
   <section id="call" hidden>
@@ -39,7 +41,6 @@
     <p id="job"></p>
     <p id="state" role="status"></p>
     <div class="row">
-      <button id="facts">Copy background for Baruch</button>
       <button id="show" aria-expanded="false">Show captions</button>
       <button id="skip">Interrupt</button>
       <button id="end">End call</button>
@@ -64,7 +65,17 @@ fetch("/companions").then(r => r.json()).then(all => all.forEach(c => {
   about.textContent = c.you
   button.append(about)
   button.onclick = () => join(c).catch(error => { fail(error.name === "NotAllowedError" ? "Allow the microphone for this page, then try again." : error); leave() })
-  $("choices").append(button)
+  const copy = document.createElement("button")
+  copy.textContent = "Copy background"
+  copy.ariaLabel = `Copy background about the call with ${c.name}`
+  copy.onclick = async () => {
+    await navigator.clipboard.writeText(c.facts)
+    copy.textContent = "Copied"
+    setTimeout(() => { copy.textContent = "Copy background" }, 1500)
+  }
+  const row = document.createElement("div")
+  row.append(button, copy)
+  $("choices").append(row)
 })).catch(fail)
 
 async function join(c) {
@@ -200,11 +211,6 @@ $("show").onclick = () => {
   const isHidden = $("captions").hidden = !$("captions").hidden
   $("show").textContent = isHidden ? "Show captions" : "Hide captions"
   $("show").ariaExpanded = String(!isHidden)
-}
-$("facts").onclick = async () => {
-  await navigator.clipboard.writeText(companion.facts)
-  $("facts").textContent = "Copied"
-  setTimeout(() => { $("facts").textContent = "Copy background for Baruch" }, 1500)
 }
 addEventListener("pagehide", () => navigator.sendBeacon("/end"))
 </script>
