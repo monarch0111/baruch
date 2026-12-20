@@ -42,6 +42,9 @@ struct MainView: View {
                 Button("Delete", role: .destructive) { model.delete(call) }
                 Button("Cancel", role: .cancel) {}
             } message: { _ in Text("Its transcript and notes will be gone for good.") }
+            .onChange(of: model.session.callID, initial: true) { _, id in
+                if AutomatedRun.isRequested, let id { model.selection = id }
+            }
             .task {
                 guard !AutomatedRun.isRequested else { return }
                 await model.open()

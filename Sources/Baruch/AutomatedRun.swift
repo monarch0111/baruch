@@ -5,6 +5,7 @@ import BaruchCore
 /// Baruch -test-app <bundle id> -test-language hebrew -test-mic me.wav -test-start-file start.txt -test-seconds 30 -test-output out.txt
 /// -test-restart YES makes a short first call. -test-exit quit|term|kill ends Baruch while its recording is starting,
 /// -test-exit-delay <ms> after that began.
+/// -test-stay-open YES leaves Baruch open at the end, to look at the result.
 /// Once Baruch is listening it writes a time to the start file. Both sides of the fake call start talking then.
 @MainActor
 enum AutomatedRun {
@@ -46,7 +47,7 @@ enum AutomatedRun {
         let problem = session.notesProblem.map { "\nNOTES PROBLEM: \($0)" } ?? ""
         let result = session.plainText + warnings.map { "\nWARNING: \($0)" }.joined() + notes + problem + (session.error.map { "\nERROR: \($0)" } ?? "") + "\n"
         try? result.write(toFile: output, atomically: true, encoding: .utf8)
-        NSApplication.shared.terminate(nil)
+        if !options.bool(forKey: "test-stay-open") { NSApplication.shared.terminate(nil) }
     }
 
     private static func exitWhileStarting(_ way: String, delay: Int) {
