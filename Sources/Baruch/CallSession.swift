@@ -141,9 +141,10 @@ final class CallSession {
                     }
                 })
             self.capture = capture
-            try await capture.start(appID: appID, useMicrophone: usesMicrophone)
+            let recorded = try await capture.start(appID: appID, useMicrophone: usesMicrophone)
+            if !recorded.appName.isEmpty { appName = recorded.appName }
             beginCall()
-            watchForQuit(of: appID)
+            watchForQuit(of: recorded.processes)
         } catch {
             await tearDown()
             self.error = error.localizedDescription
@@ -257,10 +258,11 @@ final class CallSession {
     }
 
     /// ScreenCaptureKit keeps sending silence after the app quits, so end the call here.
-    private func watchForQuit(of appID: String) {
+    /// Asks about the processes themselves: just after launch, `NSRunningApplication` can leave out apps that are running.
+    private func watchForQuit(of processes: [pid_t]) {
         let began = ContinuousClock.now
         quitWatch = Task { [weak self] in
-            while !NSRunningApplication.runningApplications(withBundleIdentifier: appID).isEmpty {
+            while processes.contains(where: { kill($0, 0) == 0 || errno == EPERM }) {
                 do { try await Task.sleep(for: .seconds(1)) } catch { return }
                 if ContinuousClock.now - began > .seconds(8) { self?.warnIfSilent() }
             }

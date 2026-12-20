@@ -35,7 +35,8 @@ final class CallCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked 
         self.onStop = onStop
     }
 
-    func start(appID: String, useMicrophone: Bool = true) async throws {
+    /// Gives the app's name and the processes being recorded.
+    func start(appID: String, useMicrophone: Bool = true) async throws -> (appName: String, processes: [pid_t]) {
         let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false)
         let apps = content.applications.filter { $0.bundleIdentifier == appID }
         guard !apps.isEmpty else { throw SessionError("The meeting app is no longer running.") }
@@ -61,6 +62,7 @@ final class CallCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked 
             return task
         }
         try await starting.value
+        return (apps[0].applicationName, apps.map(\.processID))
     }
 
     private func open(_ filter: SCContentFilter, _ config: SCStreamConfiguration) async throws {
