@@ -89,7 +89,7 @@ public struct MenuBarView: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(detectedApp.map { "On a call in \($0.name)?" } ?? "Not listening")
                         .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
-                    Text(detectedApp == nil ? "Notes from your calls stay on this Mac." : "It just started using the microphone.")
+                    Text(detectedApp == nil ? "Notes from your calls stay on this Mac." : "It's using the microphone.")
                         .font(.system(size: 12)).foregroundStyle(Theme.muted).lineLimit(1)
                 }
             }

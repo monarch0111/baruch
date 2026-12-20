@@ -79,8 +79,17 @@ public struct MeetingApp: Identifiable, Equatable {
     }
 }
 
+/// The app Baruch picks when the user doesn't.
+public struct AutomaticApp: Equatable, Sendable {
+    public enum Reason: Sendable { case microphone, sound, lastTime }
+    public var id: MeetingApp.ID
+    public var reason: Reason
+    public init(id: String, reason: Reason) { (self.id, self.reason) = (id, reason) }
+}
+
 /// What the user picks before a call.
 public struct CallSetup: Equatable, Sendable {
+    /// Nil leaves it to Baruch.
     public var appID: MeetingApp.ID?
     /// Nil follows the app's front window.
     public var windowID: MeetingApp.Window.ID?
@@ -100,8 +109,8 @@ public struct CallSetup: Equatable, Sendable {
 
 public struct PreCall: Equatable {
     public var apps: [MeetingApp]
-    /// The app that just began using the microphone, if any.
-    public var detectedAppID: MeetingApp.ID?
+    /// Used unless the user picks another app.
+    public var automaticApp: AutomaticApp?
     public var account: ClaudeAccount
     public var problems: [Problem]
     public var hebrewModelReady: Bool
@@ -109,10 +118,10 @@ public struct PreCall: Equatable {
     public var offersAutomaticLanguage: Bool
     public var isStarting: Bool
 
-    public init(apps: [MeetingApp] = [], detectedAppID: String? = nil, account: ClaudeAccount = .checking,
+    public init(apps: [MeetingApp] = [], automaticApp: AutomaticApp? = nil, account: ClaudeAccount = .checking,
                 problems: [Problem] = [], hebrewModelReady: Bool = true, offersAutomaticLanguage: Bool = false, isStarting: Bool = false) {
         self.apps = apps
-        self.detectedAppID = detectedAppID
+        self.automaticApp = automaticApp
         self.account = account
         self.problems = problems
         self.hebrewModelReady = hebrewModelReady

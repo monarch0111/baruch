@@ -63,6 +63,7 @@ struct MainView: View {
                 start: { Task { await model.start() } }, refreshApps: { Task { await model.refresh() } },
                 improveHebrew: { model.showsHebrewSetup = true }, fix: { model.fix($0) }))
                 .task { if !AutomatedRun.isRequested { await model.refresh() } }
+                .task { if !AutomatedRun.isRequested { await model.watchApps() } }
                 // Coming back from System Settings or Terminal, where things get fixed.
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                     if !AutomatedRun.isRequested { Task { await model.refresh(mayAsk: false) } }
@@ -87,9 +88,14 @@ private struct MenuBarContent: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        MenuBarView(call: model.liveCall, detectedApp: nil, recent: model.pastCalls(matching: ""), actions: .init(
-            start: { show(nil) }, stop: { Task { await model.session.stop() } },
+        MenuBarView(call: model.liveCall, detectedApp: model.appOnCall, recent: model.pastCalls(matching: ""), actions: .init(
+            start: {
+                let isOnCall = model.appOnCall != nil
+                show(nil)
+                if isOnCall { Task { await model.start() } }
+            }, stop: { Task { await model.session.stop() } },
             openMain: { show(model.ongoing?.id ?? model.selection) }, quit: { NSApp.terminate(nil) }, open: { show($0) }))
+            .task { if !AutomatedRun.isRequested { await model.watchApps() } }
     }
 
     private func show(_ selection: UUID?) {

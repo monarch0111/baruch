@@ -14,7 +14,6 @@ public struct PreCallView: View {
     let model: PreCall
     @Binding var setup: CallSetup
     let actions: PreCallActions
-    @State private var dismissedAppID: MeetingApp.ID?
     @State private var showsDetails: Bool
 
     public init(_ model: PreCall, setup: Binding<CallSetup>, actions: PreCallActions) {
@@ -27,7 +26,6 @@ public struct PreCallView: View {
         ScrollView {
             VStack(spacing: 16) {
                 header.padding(.bottom, 4)
-                if let detected { offer(detected) }
                 ForEach(model.problems, id: \.self) { ProblemBanner($0, onFix: actions.fix) }
                 form
                 footer
@@ -57,55 +55,11 @@ public struct PreCallView: View {
         }
     }
 
-    // MARK: Detected call
-
-    private var detected: MeetingApp? {
-        model.apps.first { $0.id == model.detectedAppID && $0.id != dismissedAppID }
-    }
-
-    private func offer(_ app: MeetingApp) -> some View {
-        HStack(spacing: 12) {
-            AppIcon(app: app, size: 32)
-            VStack(alignment: .leading, spacing: 1) {
-                Text("On a call in \(app.name)?")
-                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
-                Text("It just started using the microphone.").font(.system(size: 12)).foregroundStyle(Theme.muted)
-            }
-            Spacer(minLength: 8)
-            Button("Not now") { dismissedAppID = app.id }.buttonStyle(PillButtonStyle(kind: .quiet))
-            Button("Start") {
-                if setup.appID != app.id {
-                    setup.appID = app.id
-                    setup.windowID = nil
-                }
-                actions.start()
-            }
-            .buttonStyle(PillButtonStyle(kind: .primary))
-            .disabled(!canStart)
-            .accessibilityLabel("Start notes for \(app.name)")
-        }
-        .padding(12)
-        .card(fill: Theme.brandWash, border: Theme.brandBorder)
-    }
-
     // MARK: Form
 
     private var form: some View {
         VStack(alignment: .leading, spacing: 0) {
-            row("Meeting app") {
-                Picker("Meeting app", selection: appSelection) {
-                    Text("Choose…").tag(MeetingApp.ID?.none)
-                    ForEach(model.apps) { app in
-                        Label { Text(app.name) } icon: { app.icon.map { Image(nsImage: $0.resized(to: 16)) } }
-                            .labelStyle(.titleAndIcon)
-                            .tag(Optional(app.id))
-                    }
-                }
-                .labelsHidden().fixedSize()
-                Button("Refresh the list of apps", systemImage: "arrow.clockwise", action: actions.refreshApps)
-                    .buttonStyle(IconButtonStyle())
-                    .help("Refresh the list of apps")
-            }
+            appRow
             Divider().overlay(Theme.border)
             if let windows = selectedApp?.windows, !windows.isEmpty {
                 row("Window") {
@@ -149,6 +103,49 @@ public struct PreCallView: View {
         .card()
         .tint(Theme.text)
         .disabled(model.isStarting)
+    }
+
+    private var appRow: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Meeting app").font(.system(size: 13)).foregroundStyle(Theme.text)
+                Text(appReason).font(.system(size: 11)).foregroundStyle(Theme.muted)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityHidden(true)
+            Spacer(minLength: 0)
+            Menu {
+                Picker("Meeting app", selection: appSelection) {
+                    Text("Automatic").tag(MeetingApp.ID?.none)
+                    Divider()
+                    ForEach(model.apps) { app in
+                        Label { Text(app.name) } icon: { app.icon.map { Image(nsImage: $0.resized(to: 16)) } }
+                            .labelStyle(.titleAndIcon)
+                            .tag(Optional(app.id))
+                    }
+                }
+                .pickerStyle(.inline).labelsHidden()
+                Divider()
+                Button("Refresh This List", action: actions.refreshApps)
+            } label: {
+                Label { Text(selectedApp?.name ?? "Choose…") } icon: { selectedApp?.icon.map { Image(nsImage: $0.resized(to: 16)) } }
+                    .labelStyle(.titleAndIcon)
+            }
+            .fixedSize()
+            .accessibilityLabel("Meeting app").accessibilityValue("\(selectedApp?.name ?? "None"). \(appReason)")
+        }
+        .padding(.horizontal, 16).padding(.vertical, 8)
+        .frame(minHeight: 46)
+    }
+
+    private var appReason: String {
+        if setup.appID != nil, selectedApp != nil { return "Your choice" }
+        return switch selectedApp == nil ? nil : model.automaticApp?.reason {
+        case .microphone: "Using the microphone now"
+        case .sound: "Playing sound now"
+        case .lastTime: "Used last time"
+        case nil: "Found when your call starts"
+        }
     }
 
     private func row(_ label: String, @ViewBuilder content: () -> some View) -> some View {
@@ -204,7 +201,7 @@ public struct PreCallView: View {
                 }
                 .frame(maxWidth: .infinity)
             }
-            .buttonStyle(PillButtonStyle(kind: detected == nil ? .primary : .secondary, large: true))
+            .buttonStyle(PillButtonStyle(kind: .primary, large: true))
             .keyboardShortcut(.defaultAction)
             .disabled(selectedApp == nil || !canStart)
             Text(hasClaude ? "Sound stays on this Mac. The transcript goes to \(claudeAccount). Tell people you're taking notes."
@@ -215,7 +212,7 @@ public struct PreCallView: View {
         }
     }
 
-    private var selectedApp: MeetingApp? { model.apps.first { $0.id == setup.appID } }
+    private var selectedApp: MeetingApp? { model.apps.first { $0.id == setup.appID ?? model.automaticApp?.id } }
     private var hasClaude: Bool { model.account != .notInstalled && model.account != .notLoggedIn }
     private var claudeAccount: String {
         if case .signedIn(let name, _) = model.account { "Claude (\(name))" } else { "your Claude account" }

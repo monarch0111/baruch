@@ -23,6 +23,10 @@ final class AppModel {
     private(set) var account = BaruchUI.ClaudeAccount.checking
     private(set) var permissionProblems: [Problem] = []
     private(set) var hebrew = HebrewSetup(hasWhisper: HebrewModel.hasWhisper, download: HebrewModel.isDownloaded ? .done : .notStarted)
+    /// The app that seems to have the call, kept up to date by `watchApps`.
+    private(set) var automaticApp: AutomaticApp?
+    /// Apps that use sound but can't be recorded, so the list isn't read again for them every time.
+    @ObservationIgnored private var unlisted: Set<String> = []
     /// Why the last call left nothing behind.
     private var notice: String?
     @ObservationIgnored private var download: Task<Void, Never>?
@@ -35,13 +39,12 @@ final class AppModel {
     init(session: CallSession, library: CallLibrary) {
         (self.session, self.library) = (session, library)
         let defaults = UserDefaults.standard
-        setup = CallSetup(appID: defaults.string(forKey: Key.app), language: defaults.string(forKey: Key.language) == "hebrew" ? .hebrew : .english,
+        setup = CallSetup(language: defaults.string(forKey: Key.language) == "hebrew" ? .hebrew : .english,
                           userName: defaults.string(forKey: Key.userName) ?? NSFullUserName())
         session.onEnd = { [weak self] in self?.callEnded() }
     }
 
     private func remember() {
-        defaults.set(setup.appID, forKey: Key.app)
         defaults.set(setup.language.rawValue, forKey: Key.language)
         defaults.set(setup.userName, forKey: Key.userName)
     }
@@ -62,6 +65,31 @@ final class AppModel {
         if !CGPreflightScreenCaptureAccess() { permissionProblems.append(.screenRecordingPermission) }
         if [.denied, .restricted].contains(AVCaptureDevice.authorizationStatus(for: .audio)) { permissionProblems.append(.microphonePermission) }
         await checkAccount()
+    }
+
+    /// Runs while the choice of app is on screen.
+    func watchApps() async {
+        while !Task.isCancelled {
+            if session.state == .idle { await findApp() }
+            try? await Task.sleep(for: .seconds(3))
+        }
+    }
+
+    private func findApp() async {
+        let uses = await MeetingAppFinder.current()
+        let missing = Set(uses.keys).subtracting(session.apps.map(\.bundleIdentifier))
+        if !missing.isSubset(of: unlisted), CGPreflightScreenCaptureAccess() {  // Opened after the list was made.
+            await session.refreshApps()
+            unlisted = missing.subtracting(session.apps.map(\.bundleIdentifier))
+        }
+        let found = MeetingAppFinder.pick(from: uses, running: session.apps.map(\.bundleIdentifier), last: defaults.string(forKey: Key.app))
+        if found != automaticApp { automaticApp = found }
+    }
+
+    /// For the menu bar: only an app that has the microphone is likely to be on a call.
+    var appOnCall: MeetingApp? {
+        guard let automaticApp, automaticApp.reason == .microphone else { return nil }
+        return preCall.apps.first { $0.id == automaticApp.id }
     }
 
     /// The login is only ever shown on screen.
@@ -89,11 +117,11 @@ final class AppModel {
         return PreCall(apps: session.apps.map { app in
             MeetingApp(id: app.bundleIdentifier, name: app.applicationName,
                        icon: NSRunningApplication(processIdentifier: app.processID)?.icon)
-        }, account: account, problems: problems, hebrewModelReady: hebrew.hasWhisper && hebrew.download == .done, isStarting: session.state == .preparing)
+        }, automaticApp: automaticApp, account: account, problems: problems, hebrewModelReady: hebrew.hasWhisper && hebrew.download == .done, isStarting: session.state == .preparing)
     }
 
     func start() async {
-        guard session.state == .idle, let appID = setup.appID else { return }
+        guard session.state == .idle, let appID = setup.appID ?? automaticApp?.id else { return }
         notice = nil
         session.appID = appID
         session.language = setup.language == .hebrew ? .hebrew : .english
@@ -103,7 +131,9 @@ final class AppModel {
         await session.start()
         guard session.state == .listening, let id = session.callID else { return await refresh() }
         selection = id
-        // The next call is about something else.
+        defaults.set(appID, forKey: Key.app)
+        // The next call is about something else, maybe in another app.
+        setup.appID = nil
         setup.participants = ""
         setup.background = ""
     }
