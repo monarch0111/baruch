@@ -36,6 +36,24 @@ struct CallNotesTests {
         #expect(input[new...].contains("second words"))
     }
 
+    @Test func everyRequestNamesTheParticipants() async throws {
+        let fake = try FakeClaude(FakeClaude.say(
+            #"{"type":"result","is_error":false,"result":"A","structured_output":{"summary":"S","decisions":[],"followUps":[],"actionItems":[]}}"#))
+        let call = CallNotes(cli: fake.cli, configuration: .init(
+            language: .english, userName: "Noa", participants: ["Dana Levi", "Omri"]))
+        call.add(line(.them, "hello there", at: 1))
+        await call.updateNotes()
+        call.answerNow("What next?")
+        #expect(await eventually { call.answers.last?.state == .done })
+        _ = try await call.finish()
+        #expect(fake.runs == 3)
+        for run in 1...3 {
+            let input = fake.saved("input", run: run)
+            #expect(input.contains("<participants>") && input.contains("Dana Levi") && input.contains("Omri"))
+            #expect(input.contains("Noa"))
+        }
+    }
+
     @Test func failedUpdateIsCoveredByTheNext() async throws {
         let fake = try FakeClaude("if [ $n = 1 ]; then\n\(FakeClaude.failure("Overloaded"))\nfi\n\(notesReply)")
         let call = call(fake)

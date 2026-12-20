@@ -17,6 +17,10 @@ enum Prompts {
 
         The background, if there is any, is what the user wrote before the call. Use it as reference.
 
+        The participants, if listed, are the other people expected on the call. Use the list to spell names that \
+        speech recognition got wrong. The transcript doesn't say which of them is speaking, so credit something to a \
+        person only when the words make clear who it was. Someone listed may not have joined.
+
         Write in \(language == .hebrew ? "Hebrew, keeping names and technical terms as they were said" : "English"). \
         Use plain text without Markdown.
         """
@@ -50,10 +54,12 @@ enum Prompts {
         "followUps":{"type":"array","items":{"type":"string"}}}}
         """
 
-    static func notesPrompt(background: String, previous: LiveNotes, context: [TranscriptLine],
+    static func notesPrompt(background: String, userName: String, participants: [String], previous: LiveNotes, context: [TranscriptLine],
                             new: [TranscriptLine], slide: Slide?) -> String {
         [
             section("background", background),
+            section("user_name", userName),
+            section("participants", participants.joined(separator: "\n")),
             section("notes_so_far", describe(previous)),
             section("already_in_notes", transcript(context)),
             section("new_transcript", transcript(new)),
@@ -79,7 +85,7 @@ enum Prompts {
     }
 
     static func answerPrompt(background: String, notes: LiveNotes, recent: [TranscriptLine], slide: Slide?,
-                             question: String?, userName: String, detected: Bool) -> String {
+                             question: String?, userName: String, participants: [String], detected: Bool) -> String {
         let task: String
         if detected {
             task = """
@@ -98,6 +104,7 @@ enum Prompts {
         }
         return [
             section("user_name", userName),
+            section("participants", participants.joined(separator: "\n")),
             section("background", background),
             section("notes_so_far", describe(notes)),
             section("transcript", transcript(recent)),
@@ -135,10 +142,11 @@ enum Prompts {
         "owner":{"type":["string","null"]},"due":{"type":["string","null"]}}}}}}
         """
 
-    static func summaryPrompt(background: String, userName: String, transcript lines: [TranscriptLine],
+    static func summaryPrompt(background: String, userName: String, participants: [String], transcript lines: [TranscriptLine],
                               slides: [String]) -> String {
         [
             section("user_name", userName),
+            section("participants", participants.joined(separator: "\n")),
             section("background", background),
             section("transcript", transcript(lines)),
             section("slides", slides.joined(separator: "\n---\n")),

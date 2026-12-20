@@ -10,14 +10,17 @@ public final class CallNotes {
         public var background: String
         /// Helps tell questions for the user from questions for someone else on the call.
         public var userName: String
+        /// Names of the other people on the call, if known. Helps with spelling and with who does what.
+        public var participants: [String]
         public var interval: Duration
         public var answersAutomatically: Bool
 
         public init(language: NotesLanguage, background: String = "", userName: String = "",
-                    interval: Duration = .seconds(30), answersAutomatically: Bool = true) {
+                    participants: [String] = [], interval: Duration = .seconds(120), answersAutomatically: Bool = true) {
             self.language = language
             self.background = background
             self.userName = userName
+            self.participants = participants
             self.interval = interval
             self.answersAutomatically = answersAutomatically
         }
@@ -101,7 +104,8 @@ public final class CallNotes {
         let slide = slideIsInNotes ? nil : self.slide
         let request = ClaudeCLI.Request(
             instructions: Prompts.notesInstructions(configuration.language),
-            prompt: Prompts.notesPrompt(background: configuration.background, previous: notes,
+            prompt: Prompts.notesPrompt(background: configuration.background, userName: configuration.userName,
+                                        participants: configuration.participants, previous: notes,
                                         context: Array(context), new: new, slide: slide),
             jpeg: slide?.jpeg, jsonSchema: Prompts.notesSchema)
 
@@ -133,7 +137,7 @@ public final class CallNotes {
         var summary = try await decode(CallSummary.self, from: ClaudeCLI.Request(
             instructions: Prompts.summaryInstructions(configuration.language),
             prompt: Prompts.summaryPrompt(background: configuration.background, userName: configuration.userName,
-                                          transcript: lines, slides: slideTexts),
+                                          participants: configuration.participants, transcript: lines, slides: slideTexts),
             jsonSchema: Prompts.summarySchema, effort: .high, timeout: .seconds(240)))
         summary.decisions = summary.decisions.cleaned()
         summary.actionItems = summary.actionItems.compactMap { item in
@@ -180,6 +184,7 @@ public final class CallNotes {
             instructions: Prompts.answerInstructions(configuration.language),
             prompt: Prompts.answerPrompt(background: configuration.background, notes: notes, recent: recentLines(),
                                          slide: slide, question: question, userName: configuration.userName,
+                                         participants: configuration.participants,
                                          detected: detected),
             jpeg: slide?.jpeg, timeout: .seconds(40))
         answerRuns[id] = Task {

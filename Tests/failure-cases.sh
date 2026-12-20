@@ -48,7 +48,8 @@ if [ -f "$HOME/Library/Application Support/Baruch/ggml-ivrit-turbo.bin" ] && com
     server=""; for _ in $(seq 100); do
       shell=$(pgrep -P "$pid" sh); [ -z "$shell" ] || server=$(pgrep -P "$shell" whisper-server); [ -z "$server" ] || break; sleep 0.2
     done
-    [ $signal = normal ] || { until [ -e "$start" ]; do sleep 0.2; done; sleep 3; kill -$signal "$pid"; }
+    [ $signal = normal ] || { until [ -e "$start" ] || ! kill -0 "$pid" 2>/dev/null; do sleep 0.2; done
+      [ -e "$start" ] || { echo "FAIL: Baruch ended before it was listening: $(cat "$out")"; failed=1; }; sleep 3; kill -$signal "$pid" 2>/dev/null; }
     wait $!; sleep 3
     [ -n "$server" ] && ! kill -0 "$server" 2>/dev/null; verdict $? "no whisper-server left after quit ($signal), server was ${server:-never seen}"
     kill "$meeting" 2>/dev/null

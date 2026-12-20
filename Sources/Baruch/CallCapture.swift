@@ -39,12 +39,21 @@ final class CallCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked 
         config.minimumFrameInterval = CMTime(value: 1, timescale: 1)
 
         let filter = SCContentFilter(display: display, including: apps, exceptingWindows: [])
-        let stream = SCStream(filter: filter, configuration: config, delegate: self)
-        try stream.addStreamOutput(self, type: .audio, sampleHandlerQueue: queue)
-        if useMicrophone { try stream.addStreamOutput(self, type: .microphone, sampleHandlerQueue: queue) }
-        try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
-        try await stream.startCapture()
-        self.stream = stream
+        for attempt in 1... {
+            let stream = SCStream(filter: filter, configuration: config, delegate: self)
+            try stream.addStreamOutput(self, type: .audio, sampleHandlerQueue: queue)
+            if useMicrophone { try stream.addStreamOutput(self, type: .microphone, sampleHandlerQueue: queue) }
+            try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
+            do {
+                try await stream.startCapture()
+                self.stream = stream
+                return
+            } catch let error as SCStreamError where error.code == .failedToStartAudioCapture && attempt < 4 {
+                // macOS now and then refuses for a moment, for example right after another recording ended.
+                log.error("Audio capture didn't start, attempt \(attempt)")
+                try await Task.sleep(for: .seconds(1))
+            }
+        }
     }
 
     func stop() async {

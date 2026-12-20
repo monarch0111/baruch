@@ -7,9 +7,10 @@ let usage = """
     usage: notes-demo transcript.txt [options]
       --language english|hebrew   default english
       --speed N                   play N times faster than the call (default 1)
-      --interval N                seconds of call time between notes updates (default 30)
+      --interval N                seconds of call time between notes updates (default 120)
       --background file.txt       what the user wrote before the call
       --name NAME                 the user's name
+      --participants "A, B"       the other people on the call
       --ask TEXT                  ask for help on demand at the end of the call
       --slide image.jpg           show this slide from the start
       --markdown file.md          save the final notes
@@ -27,7 +28,7 @@ var path: String?
 var arguments = CommandLine.arguments.dropFirst()
 while let argument = arguments.popFirst() {
     if argument.hasPrefix("--") {
-        let known = ["language", "speed", "interval", "background", "name", "ask", "slide", "markdown"]
+        let known = ["language", "speed", "interval", "background", "name", "participants", "ask", "slide", "markdown"]
         let name = String(argument.dropFirst(2))
         guard known.contains(name), let value = arguments.popFirst() else { fail(usage) }
         options[name] = value
@@ -35,7 +36,7 @@ while let argument = arguments.popFirst() {
 }
 guard let path, let language = NotesLanguage(rawValue: options["language"] ?? "english"),
       let speed = Double(options["speed"] ?? "1"), speed > 0,
-      let interval = Double(options["interval"] ?? "30"), interval > 0 else { fail(usage) }
+      let interval = Double(options["interval"] ?? "120"), interval > 0 else { fail(usage) }
 
 do {
     let lines = TranscriptLine.parse(try String(contentsOfFile: path, encoding: .utf8))
@@ -47,6 +48,7 @@ do {
 
     let call = CallNotes(cli: cli, configuration: .init(
         language: language, background: background, userName: options["name"] ?? "",
+        participants: (options["participants"] ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) },
         interval: .seconds(interval / speed)))
     if let slide = options["slide"] { call.show(Slide(jpeg: try Data(contentsOf: URL(filePath: slide)))) }
     call.start()
