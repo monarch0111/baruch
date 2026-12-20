@@ -1,0 +1,6 @@
+them: Good morning. Thanks for joining the call today.
+me: Happy to be here. I finished the launch plan yesterday.
+them: Great. Can you share the budget with the marketing team before Friday?
+me: Yes, I will send the budget on Thursday afternoon.
+them: Perfect. The customer demo is now scheduled for next Tuesday.
+me: I will prepare the slides and test the microphone.

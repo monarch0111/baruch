@@ -1,0 +1,15 @@
+# Invented call. Expected decisions: none. Expected action items: none.
+# Expected answer: the question about the keynote can't be answered from the call, so it should say it isn't sure.
+[09:30:01] Them: Morning! I'm just calling to say how the conference went.
+[09:30:06] Me: Oh nice, tell me everything.
+[09:30:10] Them: It was fun. Around four hundred people, way more than last year, and the food was terrible as always.
+[09:30:19] Me: Classic.
+[09:30:22] Them: The best talk was about warehouse robots. A woman from Norway showed how they cut walking time by half.
+[09:30:32] Me: Wow, that's a lot.
+[09:30:35] Them: Yeah. Maybe one day we should try something like that here, who knows.
+[09:30:41] Me: Maybe, yeah.
+[09:30:44] Them: By the way, do you remember who gave the keynote two years ago?
+[09:30:56] Me: No idea, honestly.
+[09:30:59] Them: Ha, me neither. Anyway it was good to see everybody again.
+[09:31:05] Me: Sounds like a good trip. Enjoy your weekend.
+[09:31:09] Them: You too, bye.

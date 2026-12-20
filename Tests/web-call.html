@@ -1,0 +1,61 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Baruch test call</title>
+<style>body { font: 20px system-ui; margin: 3em } button { font-size: 1em }</style>
+<h1>Baruch test call</h1>
+<p id="state">Starting…</p>
+<button id="join" hidden>Join call</button>
+<audio id="remote" autoplay></audio>
+<script>
+// A real WebRTC call between two peers in this page. The remote side "speaks" them.wav,
+// and the page plays the received track in an <audio> element, as Google Meet does.
+const state = document.getElementById("state"), join = document.getElementById("join"), audio = document.getElementById("remote")
+const say = text => { state.textContent = text; fetch("/status", { method: "POST", body: text }) }
+const started = async () => {  // Baruch writes the start time once it is listening.
+  for (;;) {
+    const reply = await fetch("/start")
+    if (reply.status === 200) return Number(await reply.text()) * 1000
+    await new Promise(next => setTimeout(next, 100))
+  }
+}
+addEventListener("error", e => say("error: " + e.message))
+addEventListener("unhandledrejection", e => say("error: " + e.reason))
+
+async function call() {
+  const context = new AudioContext({ sampleRate: 48000 })
+  const speech = await context.decodeAudioData(await (await fetch("/them.wav")).arrayBuffer())
+  const microphone = context.createMediaStreamDestination()
+
+  const remote = new RTCPeerConnection(), local = new RTCPeerConnection()
+  remote.onicecandidate = e => local.addIceCandidate(e.candidate)
+  local.onicecandidate = e => remote.addIceCandidate(e.candidate)
+  local.ontrack = e => { audio.srcObject = e.streams[0] ?? new MediaStream([e.track]) }
+  local.onconnectionstatechange = () => say("webrtc " + local.connectionState)
+  remote.addTrack(microphone.stream.getAudioTracks()[0], microphone.stream)
+  await remote.setLocalDescription(await remote.createOffer())
+  await local.setRemoteDescription(remote.localDescription)
+  await local.setLocalDescription(await local.createAnswer())
+  await remote.setRemoteDescription(local.localDescription)
+
+  async function play() {
+    join.hidden = true
+    await Promise.race([Promise.all([context.resume(), audio.play()]),
+                        new Promise((_, no) => setTimeout(() => no(new Error("no answer from the browser")), 1500))])
+    if (context.state !== "running") throw new Error("audio context is " + context.state)
+    say("ready")
+    const startAt = await started()
+    const source = new AudioBufferSourceNode(context, { buffer: speech })
+    const wait = (startAt - Date.now()) / 1000
+    source.connect(microphone)
+    source.start(context.currentTime + Math.max(wait, 0), Math.max(-wait, 0))
+    source.onended = async () => {
+      const stats = [...(await local.getStats()).values()].find(s => s.type === "inbound-rtp")
+      say(`finished, received ${stats?.packetsReceived} audio packets`)
+    }
+    say("playing")
+  }
+  join.onclick = () => play().catch(e => say("error: " + e.message))
+  try { await play() } catch (e) { join.hidden = false; say("autoplay blocked, click Join call: " + e.message) }
+}
+call()
+</script>

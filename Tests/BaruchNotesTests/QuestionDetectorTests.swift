@@ -1,0 +1,60 @@
+import Testing
+@testable import BaruchNotes
+
+struct QuestionDetectorTests {
+    @Test(arguments: [
+        "What's your timeline for the rollout", "so how many people are on your team right now",
+        "Can you walk me through the pricing?", "Okay. And who owns the data once we sign", "is there a discount for annual plans",
+        "I was wondering if the API supports webhooks", "We'd love to hear how you handled the migration",
+        "Tell me about a time you disagreed with your manager.", "You support single sign-on, right? I think I saw that.",
+        "One thing the drivers asked about, there's no signal up there, so what happens to the app when they lose the connection",
+    ])
+    func findsEnglishQuestions(text: String) {
+        #expect(QuestionDetector.mightBeQuestion(text, language: .english))
+    }
+
+    @Test(arguments: [
+        "What I like about it is the speed.", "We launched it when the old system failed", "That's how we got here",
+        "Yeah, that makes sense", "Can you hear me?", "I sent the report yesterday",
+    ])
+    func ignoresEnglishStatements(text: String) {
+        #expect(!QuestionDetector.mightBeQuestion(text, language: .english))
+    }
+
+    @Test(arguments: [
+        "כמה זמן לוקח לכם להקים את המערכת", "אז מתי אתם יכולים להתחיל", "אתה יכול לספר לי על הניסיון שלך",
+        "יש לכם תמיכה בעברית", "אפשר לקבל הנחה אם נשלם מראש", "ולמה עזבת את העבודה הקודמת", "תוכלי להסביר איך זה עובד",
+        "האם המחיר כולל הדרכה", "אשמח לשמוע על הצוות שלכם", "מה דעתך על ההצעה", "how does זה עובד עם ה-API",
+        "אנחנו עובדים עם קמיליון המערכת שלכם מתחברת לקמיליון", "יום שני בעשר מתאים לך",
+        "היי מה שלומך רציתי לשאול מתי אתם מתחילים",
+    ])
+    func findsHebrewQuestionsWithoutMarks(text: String) {
+        #expect(QuestionDetector.mightBeQuestion(text, language: .hebrew))
+    }
+
+    @Test(arguments: [
+        "שלחתי את הדוח אתמול", "מה שאמרת נשמע לי הגיוני", "יש לנו כמה לקוחות גדולים בצפון", "אנחנו עובדים עם הספק הזה שנתיים",
+        "שומעים אותי", "הפגישה הבאה תהיה ביום שלישי", "מי שרוצה מוזמן להצטרף",
+    ])
+    func ignoresHebrewStatements(text: String) {
+        #expect(!QuestionDetector.mightBeQuestion(text, language: .hebrew))
+    }
+
+    /// Utterances and labels written by a model that hadn't seen the detector.
+    @Test(arguments: [
+        (NotesLanguage.english, "tuned", englishTuned), (.english, "fresh", englishFresh),
+        (.hebrew, "tuned", hebrewTuned), (.hebrew, "fresh", hebrewFresh),
+    ])
+    func measure(language: NotesLanguage, set: String, utterances: [(text: String, needsAnswer: Bool)]) {
+        let questions = utterances.filter(\.needsAnswer), statements = utterances.filter { !$0.needsAnswer }
+        let missed = questions.filter { !QuestionDetector.mightBeQuestion($0.text, language: language) }
+        let falseAlarms = statements.filter { QuestionDetector.mightBeQuestion($0.text, language: language) }
+        print("DETECTION \(language) \(set): found \(questions.count - missed.count) of \(questions.count) questions, "
+            + "\(falseAlarms.count) false alarms in \(statements.count) statements")
+        for item in missed { print("  missed: \(item.text)") }
+        for item in falseAlarms { print("  false alarm: \(item.text)") }
+        // A miss costs the user an answer; a false alarm costs one small hidden Claude call.
+        #expect(Double(missed.count) <= 0.1 * Double(questions.count))
+        #expect(Double(falseAlarms.count) <= 0.4 * Double(statements.count))
+    }
+}

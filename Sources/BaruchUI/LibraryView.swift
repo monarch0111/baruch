@@ -1,0 +1,149 @@
+import SwiftUI
+
+/// The main window: past calls and search on the left, the selected call (or a new one) on the right.
+public struct LibraryView<Detail: View>: View {
+    let calls: [PastCall]
+    @Binding var search: String
+    @Binding var selection: PastCall.ID?
+    let delete: @MainActor (PastCall.ID) -> Void
+    let detail: Detail
+    @FocusState private var searching: Bool
+
+    /// `calls` is newest first and already filtered by `search`. A nil `selection` shows the new-call screen.
+    public init(calls: [PastCall], search: Binding<String>, selection: Binding<PastCall.ID?>,
+                delete: @escaping @MainActor (PastCall.ID) -> Void, @ViewBuilder detail: () -> Detail) {
+        (self.calls, self._search, self._selection, self.delete) = (calls, search, selection, delete)
+        self.detail = detail()
+    }
+
+    public var body: some View {
+        NavigationSplitView {
+            VStack(spacing: 0) {
+                VStack(spacing: 8) {
+                    newCall
+                    searchField
+                }
+                .padding(.horizontal, 12).padding(.bottom, 8)
+                if calls.isEmpty { empty } else { list }
+            }
+            .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 340)
+        } detail: {
+            detail
+        }
+        .tint(Theme.accent)
+    }
+
+    private var newCall: some View {
+        Button { selection = nil } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "square.and.pencil").foregroundStyle(Theme.brandText)
+                Text("New call").foregroundStyle(Theme.text)
+                Spacer()
+            }
+            .font(.system(size: 13, weight: .medium))
+            .padding(.horizontal, 12)
+            .frame(height: 36)
+            .card(radius: Theme.innerRadius, fill: selection == nil ? Theme.brandTint : Theme.card,
+                  border: selection == nil ? Theme.brandBorder : Theme.border)
+            .contentShape(.rect(cornerRadius: Theme.innerRadius))
+        }
+        .buttonStyle(.plain)
+        .keyboardShortcut("n")
+        .help("New call (⌘N)")
+        .accessibilityAddTraits(selection == nil ? .isSelected : [])
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle(Theme.muted).accessibilityHidden(true)
+            TextField("Search calls", text: $search, prompt: Text("Search calls"))
+                .textFieldStyle(.plain).font(.system(size: 13))
+                .focused($searching)
+                .onExitCommand { search = "" }
+            if !search.isEmpty {
+                Button("Clear search", systemImage: "xmark.circle.fill") { search = "" }
+                    .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(Theme.muted)
+            }
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 32)
+        .background(Theme.fill, in: .rect(cornerRadius: 10, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(searching ? Theme.brand : .clear, lineWidth: 1.5) }
+        .background { Button("Find") { searching = true }.keyboardShortcut("f").opacity(0).accessibilityHidden(true) }
+    }
+
+    private var list: some View {
+        List(selection: $selection) {
+            ForEach(groups, id: \.title) { group in
+                Section {
+                    ForEach(group.calls) { call in
+                        row(call)
+                            .listRowBackground(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(call.id == selection ? Theme.brandTint : .clear).padding(.horizontal, 8))
+                            .contextMenu { Button("Delete", role: .destructive) { delete(call.id) } }
+                    }
+                } header: {
+                    Text(group.title).font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.muted)
+                }
+            }
+        }
+        .listStyle(.sidebar)
+        .scrollContentBackground(.hidden)
+        .onDeleteCommand { if let selection { delete(selection) } }
+    }
+
+    private func row(_ call: PastCall) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(call.title).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.text).lineLimit(1)
+                .writingDirection(strategy: .contentBased)
+            if let snippet = call.snippet {
+                highlighted(snippet).font(.system(size: 12)).foregroundStyle(Theme.muted).lineLimit(2)
+                    .writingDirection(strategy: .contentBased)
+            }
+            Text("\(when(call.date)) · \(durationText(call.duration)) · \(call.appName)")
+                .font(.system(size: 11)).foregroundStyle(Theme.muted).lineLimit(1)
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func highlighted(_ text: String) -> Text {
+        var result = AttributedString(text)
+        if let range = result.range(of: search, options: [.caseInsensitive, .diacriticInsensitive]) {
+            result[range].font = .system(size: 12, weight: .semibold)
+            result[range].foregroundColor = Theme.text
+        }
+        return Text(result)
+    }
+
+    private var empty: some View {
+        Text(search.isEmpty ? "Your calls will show up here." : "No calls match “\(search)”.")
+            .font(.system(size: 12)).foregroundStyle(Theme.muted)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 20).padding(.top, 32)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    // MARK: Grouping
+
+    private var groups: [(title: String, calls: [PastCall])] {
+        var groups: [(title: String, calls: [PastCall])] = []
+        for call in calls {
+            let title = groupTitle(call.date)
+            if groups.last?.title == title { groups[groups.count - 1].calls.append(call) } else { groups.append((title, [call])) }
+        }
+        return groups
+    }
+
+    private func groupTitle(_ date: Date) -> String {
+        let calendar = Calendar.current
+        if calendar.isDateInToday(date) { return "Today" }
+        if calendar.isDateInYesterday(date) { return "Yesterday" }
+        if date > calendar.date(byAdding: .day, value: -7, to: Date())! { return "Last 7 days" }
+        return date.formatted(.dateTime.month(.wide).year())
+    }
+
+    private func when(_ date: Date) -> String {
+        Calendar.current.isDateInToday(date) || Calendar.current.isDateInYesterday(date)
+            ? date.formatted(date: .omitted, time: .shortened) : date.formatted(.dateTime.day().month(.abbreviated))
+    }
+}

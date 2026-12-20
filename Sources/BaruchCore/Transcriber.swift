@@ -1,0 +1,110 @@
+import AVFoundation
+import Foundation
+
+public enum CallLanguage: String, CaseIterable, Identifiable, Sendable {
+    case english, hebrew
+    public var id: String { rawValue }
+    public var label: String { self == .english ? "English" : "Hebrew" }
+}
+
+/// What the user picks before a call.
+public enum LanguageChoice: String, CaseIterable, Identifiable, Sendable {
+    case automatic, english, hebrew
+    public var id: String { rawValue }
+    public var label: String { fixed?.label ?? "Automatic" }
+    /// Nil when Baruch should work out the language itself.
+    public var fixed: CallLanguage? { CallLanguage(rawValue: rawValue) }
+}
+
+public struct TranscriptUpdate: Sendable {
+    public let text: String
+    /// False while the engine may still revise the text.
+    public let isFinal: Bool
+    /// When the speech began, if the engine knows it.
+    public let began: Date?
+    public let language: CallLanguage
+}
+
+/// Turns one side of a call into text on this Mac.
+public protocol Transcriber: Sendable {
+    func feed(_ buffer: AVAudioPCMBuffer) throws
+    /// Flushes remaining audio and waits for the last results.
+    func finish() async throws
+}
+
+public struct TranscriberError: LocalizedError {
+    public let errorDescription: String?
+    init(_ message: String) { errorDescription = message }
+}
+
+/// Picks the engines for a call: Apple's by default, or Whisper for Hebrew when the user has installed it.
+public final class TranscriptionEngine: Sendable {
+    private let choice: LanguageChoice
+    private let whisper: LazyWhisper?
+    private let detected: DetectedLanguage
+    private let modelName: String?
+
+    /// `onLanguage` is called when an automatic call's language becomes known, and again if it changes.
+    public init(
+        choice: LanguageChoice, onLanguage: @escaping @Sendable (CallLanguage) -> Void = { _ in }
+    ) async throws {
+        self.choice = choice
+        detected = DetectedLanguage(onChange: onLanguage)
+        modelName = nil
+        whisper = choice != .english && HebrewModel.isReady ? LazyWhisper(language: "he", model: HebrewModel.fileURL) : nil
+        // An automatic call may never need Whisper, so it only takes the memory once someone speaks Hebrew.
+        if choice == .hebrew { _ = try await whisper?.server() }
+    }
+
+    public convenience init(language: CallLanguage) async throws {
+        try await self.init(choice: language == .english ? .english : .hebrew)
+    }
+
+    /// For measuring other Whisper models.
+    package init(language: CallLanguage, whisperModel: URL) async throws {
+        choice = language == .english ? .english : .hebrew
+        detected = DetectedLanguage { _ in }
+        modelName = whisperModel.lastPathComponent
+        whisper = LazyWhisper(language: language == .english ? "en" : "he", model: whisperModel)
+        _ = try await whisper?.server()
+    }
+
+    public var name: String {
+        if let modelName { return modelName }
+        guard whisper != nil else { return "Apple" }
+        return choice == .automatic ? "Apple and Whisper (ivrit.ai)" : "Whisper (ivrit.ai)"
+    }
+
+    public func makeTranscriber(
+        onUpdate: @escaping @Sendable (TranscriptUpdate) -> Void
+    ) async throws -> any Transcriber {
+        guard let language = choice.fixed else {
+            return try await AutomaticTranscriber.start(whisper: whisper, detected: detected, onUpdate: onUpdate)
+        }
+        if let whisper {
+            return WhisperTranscriber(server: try await whisper.server(), language: language, onUpdate: onUpdate)
+        }
+        return try await AppleTranscriber.start(language: language, onUpdate: onUpdate)
+    }
+
+    public func stop() { whisper?.stop() }
+}
+
+/// The last language heard from either side of an automatic call.
+final class DetectedLanguage: @unchecked Sendable {
+    private let lock = NSLock()
+    private var current: CallLanguage?
+    private let onChange: @Sendable (CallLanguage) -> Void
+
+    init(onChange: @escaping @Sendable (CallLanguage) -> Void) { self.onChange = onChange }
+
+    var value: CallLanguage? { lock.withLock { current } }
+
+    func report(_ language: CallLanguage) {
+        let changed = lock.withLock { () -> Bool in
+            defer { current = language }
+            return current != language
+        }
+        if changed { onChange(language) }
+    }
+}

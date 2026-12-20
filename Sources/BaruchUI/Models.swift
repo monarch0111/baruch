@@ -1,0 +1,288 @@
+import AppKit
+import Foundation
+
+// Plain values the app fills in. Nothing here knows about audio, the CLI or storage.
+
+public enum Side: Sendable { case me, them }
+
+public enum SpokenLanguage: String, CaseIterable, Identifiable, Sendable {
+    case english, hebrew
+    public var id: Self { self }
+    public var label: String { self == .english ? "English" : "Hebrew" }
+}
+
+public enum LanguageSetting: String, CaseIterable, Identifiable, Sendable {
+    case automatic, english, hebrew
+    public var id: Self { self }
+    public var label: String {
+        switch self {
+        case .automatic: "Automatic"
+        case .english: "English"
+        case .hebrew: "Hebrew"
+        }
+    }
+}
+
+public struct TranscriptLine: Identifiable, Equatable, Sendable {
+    public var id: UUID
+    public var side: Side
+    public var time: Date
+    public var text: String
+    /// False while the words may still change.
+    public var isFinal: Bool
+    /// What the line was transcribed as, if known. Only helps place short lines such as "OK"; the text decides the rest.
+    public var language: SpokenLanguage?
+
+    public init(id: UUID = UUID(), side: Side, time: Date, text: String, isFinal: Bool = true, language: SpokenLanguage? = nil) {
+        (self.id, self.side, self.time, self.text, self.isFinal, self.language) = (id, side, time, text, isFinal, language)
+    }
+}
+
+// MARK: Problems
+
+public enum Problem: Hashable, Sendable {
+    case microphonePermission
+    case screenRecordingPermission
+    case claudeNotInstalled
+    case claudeNotLoggedIn
+    /// Transcription carries on; notes and answers wait.
+    case usageLimit(resets: Date?)
+    case other(String)
+}
+
+public enum ClaudeAccount: Equatable, Sendable {
+    case checking
+    /// `name` is whatever identifies the login, usually an email; `detail` the plan or organization.
+    case signedIn(name: String, detail: String?)
+    case notInstalled
+    case notLoggedIn
+}
+
+// MARK: Before a call
+
+public struct MeetingApp: Identifiable, Equatable {
+    public struct Window: Identifiable, Equatable, Sendable {
+        public var id: String
+        public var title: String
+        public init(id: String, title: String) { (self.id, self.title) = (id, title) }
+    }
+
+    public var id: String
+    public var name: String
+    public var icon: NSImage?
+    public var windows: [Window]
+
+    public init(id: String, name: String, icon: NSImage? = nil, windows: [Window] = []) {
+        (self.id, self.name, self.icon, self.windows) = (id, name, icon, windows)
+    }
+}
+
+/// What the user picks before a call.
+public struct CallSetup: Equatable, Sendable {
+    public var appID: MeetingApp.ID?
+    /// Nil follows the app's front window.
+    public var windowID: MeetingApp.Window.ID?
+    public var language: LanguageSetting
+    public var background: String
+
+    public init(appID: String? = nil, windowID: String? = nil, language: LanguageSetting = .automatic, background: String = "") {
+        (self.appID, self.windowID, self.language, self.background) = (appID, windowID, language, background)
+    }
+}
+
+public struct PreCall: Equatable {
+    public var apps: [MeetingApp]
+    /// The app that just began using the microphone, if any.
+    public var detectedAppID: MeetingApp.ID?
+    public var account: ClaudeAccount
+    public var problems: [Problem]
+    public var hebrewModelReady: Bool
+    public var isStarting: Bool
+
+    public init(apps: [MeetingApp] = [], detectedAppID: String? = nil, account: ClaudeAccount = .checking,
+                problems: [Problem] = [], hebrewModelReady: Bool = true, isStarting: Bool = false) {
+        self.apps = apps
+        self.detectedAppID = detectedAppID
+        self.account = account
+        self.problems = problems
+        self.hebrewModelReady = hebrewModelReady
+        self.isStarting = isStarting
+    }
+}
+
+// MARK: During a call
+
+public enum CallStatus: Sendable { case preparing, listening, paused, finishing }
+
+/// Elapsed time that the views tick themselves.
+public struct CallClock: Equatable, Sendable {
+    public var accumulated: TimeInterval
+    /// Nil while paused.
+    public var runningSince: Date?
+
+    public init(accumulated: TimeInterval = 0, runningSince: Date? = nil) {
+        (self.accumulated, self.runningSince) = (accumulated, runningSince)
+    }
+
+    public func elapsed(at now: Date = Date()) -> TimeInterval {
+        accumulated + (runningSince.map { max(0, now.timeIntervalSince($0)) } ?? 0)
+    }
+}
+
+public struct SuggestedAnswer: Identifiable, Equatable, Sendable {
+    public enum State: Equatable, Sendable {
+        case thinking, streaming, done
+        /// Claude had nothing to base an answer on; `text` says what is missing.
+        case notSure
+        case failed(String)
+    }
+
+    public var id: UUID
+    /// Nil when the user asked for an answer without a detected question.
+    public var question: String?
+    public var text: String
+    public var state: State
+
+    public init(id: UUID = UUID(), question: String?, text: String = "", state: State = .thinking) {
+        (self.id, self.question, self.text, self.state) = (id, question, text, state)
+    }
+}
+
+public struct LiveNotes: Equatable, Sendable {
+    /// The panel shows the first three.
+    public var followUps: [String]
+    public var summary: String
+    public var decisions: [String]
+
+    public init(followUps: [String] = [], summary: String = "", decisions: [String] = []) {
+        (self.followUps, self.summary, self.decisions) = (followUps, summary, decisions)
+    }
+
+    var isEmpty: Bool { followUps.isEmpty && summary.isEmpty && decisions.isEmpty }
+}
+
+/// A window or display the user may be presenting.
+public struct ShareSource: Identifiable, Equatable, Sendable {
+    public enum Kind: Sendable { case window, display }
+    public var id: String
+    public var name: String
+    public var kind: Kind
+    public init(id: String, name: String, kind: Kind) { (self.id, self.name, self.kind) = (id, name, kind) }
+}
+
+public struct LiveCall: Equatable, Sendable {
+    public var title: String
+    public var language: LanguageSetting
+    /// What is being spoken now; nil while working it out. May change during the call. Ignored unless `language` is automatic.
+    public var detectedLanguage: SpokenLanguage?
+    public var status: CallStatus
+    public var clock: CallClock
+    /// Oldest first; the panel shows the last one.
+    public var answers: [SuggestedAnswer]
+    public var notes: LiveNotes
+    public var transcript: [TranscriptLine]
+    public var shareSources: [ShareSource]
+    public var sharingID: ShareSource.ID?
+    public var problem: Problem?
+
+    public init(title: String, language: LanguageSetting = .automatic, detectedLanguage: SpokenLanguage? = nil, status: CallStatus = .listening, clock: CallClock = CallClock(),
+                answers: [SuggestedAnswer] = [], notes: LiveNotes = LiveNotes(), transcript: [TranscriptLine] = [],
+                shareSources: [ShareSource] = [], sharingID: String? = nil, problem: Problem? = nil) {
+        self.title = title
+        self.language = language
+        self.detectedLanguage = detectedLanguage
+        self.status = status
+        self.clock = clock
+        self.answers = answers
+        self.notes = notes
+        self.transcript = transcript
+        self.shareSources = shareSources
+        self.sharingID = sharingID
+        self.problem = problem
+    }
+}
+
+/// Loudness per side, 0...1. Kept out of `LiveCall` because it changes many times a second.
+public struct AudioLevels: Equatable, Sendable {
+    public var me: Float
+    public var them: Float
+    public init(me: Float = 0, them: Float = 0) { (self.me, self.them) = (me, them) }
+}
+
+// MARK: After a call
+
+public struct ActionItem: Identifiable, Equatable, Sendable {
+    public var id: UUID
+    public var task: String
+    /// Only when someone said it on the call.
+    public var owner: String?
+    public var due: String?
+
+    public init(id: UUID = UUID(), task: String, owner: String? = nil, due: String? = nil) {
+        (self.id, self.task, self.owner, self.due) = (id, task, owner, due)
+    }
+}
+
+public struct CallReport: Identifiable, Equatable, Sendable {
+    public enum State: Equatable, Sendable { case writing, ready, failed(Problem) }
+
+    public var id: UUID
+    public var title: String
+    public var appName: String
+    public var date: Date
+    public var duration: TimeInterval
+    public var state: State
+    public var summary: String
+    public var decisions: [String]
+    public var actionItems: [ActionItem]
+    public var transcript: [TranscriptLine]
+
+    public init(id: UUID = UUID(), title: String, appName: String, date: Date, duration: TimeInterval,
+                state: State = .ready, summary: String = "", decisions: [String] = [], actionItems: [ActionItem] = [], transcript: [TranscriptLine] = []) {
+        self.id = id
+        self.title = title
+        self.appName = appName
+        self.date = date
+        self.duration = duration
+        self.state = state
+        self.summary = summary
+        self.decisions = decisions
+        self.actionItems = actionItems
+        self.transcript = transcript
+    }
+}
+
+// MARK: History
+
+public struct PastCall: Identifiable, Equatable, Sendable {
+    public var id: UUID
+    public var title: String
+    public var appName: String
+    public var date: Date
+    public var duration: TimeInterval
+    /// Where the search text was found, if it wasn't the title.
+    public var snippet: String?
+
+    public init(id: UUID = UUID(), title: String, appName: String, date: Date, duration: TimeInterval, snippet: String? = nil) {
+        (self.id, self.title, self.appName, self.date, self.duration, self.snippet) = (id, title, appName, date, duration, snippet)
+    }
+}
+
+// MARK: Setup
+
+public struct HebrewSetup: Equatable, Sendable {
+    public enum Download: Equatable, Sendable {
+        case notStarted
+        /// 0...1
+        case running(Double)
+        case failed(String)
+        case done
+    }
+
+    public var hasWhisper: Bool
+    public var download: Download
+
+    public init(hasWhisper: Bool, download: Download = .notStarted) {
+        (self.hasWhisper, self.download) = (hasWhisper, download)
+    }
+}

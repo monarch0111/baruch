@@ -1,0 +1,166 @@
+import BaruchUI
+import SwiftUI
+
+struct Screen: Identifiable {
+    let name: String
+    var size: CGSize?
+    var windowChrome = false
+    let view: AnyView
+    var id: String { name }
+
+    @MainActor init(_ name: String, _ width: CGFloat? = nil, _ height: CGFloat? = nil, chrome: Bool = false, @ViewBuilder _ view: @MainActor () -> some View) {
+        self.name = name
+        if let width, let height { size = CGSize(width: width, height: height) }
+        windowChrome = chrome
+        self.view = AnyView(view())
+    }
+}
+
+@MainActor enum Screens {
+    static let all: [Screen] = [
+        // 1. Before a call
+        Screen("1-before-call-ready", 620, 720) { pre(PreCall(apps: Samples.apps, account: Samples.account), CallSetup(appID: "chrome", windowID: "w1")) },
+        Screen("1-before-call-detected", 620, 780) { pre(PreCall(apps: Samples.apps, detectedAppID: "chrome", account: Samples.account), CallSetup(appID: "chrome", windowID: "w1", background: Samples.backgroundEnglish)) },
+        Screen("1-before-call-hebrew", 620, 740) { pre(PreCall(apps: Samples.apps, account: Samples.account, hebrewModelReady: false), CallSetup(appID: "chrome", background: Samples.backgroundHebrew)) },
+        Screen("1-before-call-language-set", 620, 720) { pre(PreCall(apps: Samples.apps, account: Samples.account), CallSetup(appID: "chrome", language: .hebrew)) },
+        Screen("1-before-call-starting", 620, 720) { pre(PreCall(apps: Samples.apps, account: Samples.account, isStarting: true), CallSetup(appID: "chrome", windowID: "w1")) },
+
+        // 2. During a call
+        live("2-live-answer", Samples.live(sharing: "s1")),
+        live("2-live-waiting", Samples.live(answers: [], notes: LiveNotes())),
+        live("2-live-thinking", Samples.live(answers: [Samples.earlierAnswer, SuggestedAnswer(question: Samples.question)])),
+        live("2-live-streaming", Samples.live(answers: [Samples.earlierAnswer, SuggestedAnswer(question: Samples.question, text: String(Samples.answer.prefix(74)), state: .streaming)])),
+        live("2-live-not-sure", Samples.live(answers: [SuggestedAnswer(question: "What did the security review say about storing cards?", text: "The security review hasn't come up on this call or in your notes. You could offer to check and reply today.", state: .notSure)])),
+        live("2-live-long-answer", Samples.live(answers: [SuggestedAnswer(question: Samples.question, text: Samples.answer + " If you want a safer number to plan with, I would use half of the gain until we see the side by side results.", state: .done)])),
+        live("2-live-paused", Samples.live(status: .paused)),
+        live("2-live-transcript", Samples.live(), tab: .transcript),
+        live("2-live-hebrew", Samples.live(.hebrew)),
+        live("2-live-hebrew-streaming", Samples.live(.hebrew, answers: [SuggestedAnswer(question: Samples.questionHebrew, text: String(Samples.answerHebrew.prefix(60)), state: .streaming)])),
+        live("2-live-hebrew-transcript", Samples.live(.hebrew), tab: .transcript),
+
+        live("2-live-detecting-language", Samples.live(answers: [], notes: LiveNotes(), detecting: true, transcript: [])),
+        live("2-live-language-corrected", Samples.live(.hebrew, setting: .hebrew)),
+        live("2-live-mixed-transcript", Samples.live(transcript: Samples.transcriptMixed), tab: .transcript),
+
+        // 3. After a call
+        Screen("3-after-call", 760, 780) { report(Samples.report) },
+        Screen("3-after-call-transcript", 760, 780) { report(Samples.report, tab: .transcript) },
+        Screen("3-after-call-no-actions", 760, 560) { report(Samples.edited(Samples.report) { $0.actionItems = []; $0.decisions = [] }) },
+        Screen("3-after-call-writing", 760, 360) { report(Samples.edited(Samples.report) { $0.state = .writing }) },
+        Screen("3-after-call-mixed-transcript", 760, 780) { report(Samples.edited(Samples.report) { $0.transcript = Samples.timed(Samples.transcriptMixed, from: $0.date) }, tab: .transcript) },
+        Screen("3-after-call-hebrew", 760, 780) { report(Samples.reportHebrew) },
+        Screen("3-after-call-hebrew-transcript", 760, 780) { report(Samples.reportHebrew, tab: .transcript) },
+
+        // 4. History
+        Screen("4-history", 1060, 760, chrome: true) { HistoryDemo(calls: Samples.history, selection: Samples.report.id) },
+        Screen("4-history-search", 1060, 760, chrome: true) { HistoryDemo(calls: Samples.searchResults, search: "postcode", selection: Samples.report.id) },
+        Screen("4-history-hebrew", 1060, 760, chrome: true) { HistoryDemo(calls: Samples.history, selection: Samples.reportHebrew.id) },
+        Screen("4-history-empty", 1060, 760, chrome: true) { HistoryDemo(calls: [], selection: nil) },
+
+        // 5. First run
+        setup("5-setup-not-downloaded", HebrewSetup(hasWhisper: true)),
+        setup("5-setup-missing-whisper", HebrewSetup(hasWhisper: false)),
+        setup("5-setup-downloading", HebrewSetup(hasWhisper: true, download: .running(0.42))),
+        setup("5-setup-downloaded-missing-whisper", HebrewSetup(hasWhisper: false, download: .done)),
+        setup("5-setup-failed", HebrewSetup(hasWhisper: true, download: .failed("The download stopped. Check your connection; it continues where it left off."))),
+        setup("5-setup-done", HebrewSetup(hasWhisper: true, download: .done)),
+
+        // 6. Menu bar
+        menu("6-menu-idle", call: nil),
+        menu("6-menu-detected", call: nil, detected: Samples.apps[0]),
+        menu("6-menu-listening", call: Samples.live()),
+        menu("6-menu-paused", call: Samples.live(.hebrew, status: .paused)),
+        Screen("6-menu-icons") { MenuIconsDemo() },
+
+        // 7. Problems
+        Screen("7-problem-permissions", 620, 960) { pre(PreCall(apps: [], account: Samples.account, problems: [.screenRecordingPermission, .microphonePermission]), CallSetup()) },
+        Screen("7-problem-claude-missing", 620, 840) { pre(PreCall(apps: Samples.apps, account: .notInstalled, problems: [.claudeNotInstalled]), CallSetup(appID: "chrome")) },
+        Screen("7-problem-claude-logged-out", 620, 840) { pre(PreCall(apps: Samples.apps, account: .notLoggedIn, problems: [.claudeNotLoggedIn]), CallSetup(appID: "chrome")) },
+        live("7-problem-usage-limit-live", Samples.live(problem: .usageLimit(resets: Samples.day(0, 15, 0)))),
+        live("7-problem-logged-out-live", Samples.live(answers: [], notes: LiveNotes(), problem: .claudeNotLoggedIn)),
+        Screen("7-problem-usage-limit-after", 760, 420) { report(Samples.edited(Samples.report) { $0.state = .failed(.usageLimit(resets: Samples.day(0, 15, 0))) }) },
+
+        Screen("8-app-icon") { AppIconDemo() },
+    ]
+
+    static let liveActions = LiveCallActions(pause: {}, resume: {}, stop: {}, hide: {}, answerNow: {}, share: { _ in }, setLanguage: { _ in }, copy: { _ in }, fix: { _ in })
+
+    private static func pre(_ model: PreCall, _ setup: CallSetup) -> PreCallDemo { PreCallDemo(model: model, setup: setup) }
+
+    private static func live(_ name: String, _ call: LiveCall, tab: LivePanelView.Tab = .notes) -> Screen {
+        Screen(name, 400, 760) { LivePanelView(call, levels: Samples.levels, tab: tab, actions: liveActions) }
+    }
+
+    private static func report(_ report: CallReport, tab: CallReportView.Tab = .notes) -> CallReportView {
+        CallReportView(report, tab: tab, actions: CallReportActions(copyMarkdown: {}, exportMarkdown: {}, retry: {}, fix: { _ in }))
+    }
+
+    private static func setup(_ name: String, _ model: HebrewSetup) -> Screen {
+        Screen(name) { HebrewSetupView(model, actions: .init(download: {}, cancelDownload: {}, checkWhisper: {}, close: {})) }
+    }
+
+    private static func menu(_ name: String, call: LiveCall?, detected: MeetingApp? = nil) -> Screen {
+        Screen(name) {
+            MenuBarView(call: call, detectedApp: detected, recent: Samples.history, panelVisible: true,
+                        actions: .init(start: {}, pause: {}, resume: {}, stop: {}, togglePanel: {}, openMain: {}, quit: {}, open: { _ in }))
+        }
+    }
+}
+
+struct PreCallDemo: View {
+    let model: PreCall
+    @State var setup: CallSetup
+
+    var body: some View {
+        PreCallView(model, setup: $setup, actions: PreCallActions(start: {}, refreshApps: {}, improveHebrew: {}, fix: { _ in }))
+    }
+}
+
+struct HistoryDemo: View {
+    let calls: [PastCall]
+    @State var search = ""
+    @State var selection: PastCall.ID?
+
+    var body: some View {
+        LibraryView(calls: calls, search: $search, selection: $selection, delete: { _ in }) {
+            if selection == nil {
+                PreCallDemo(model: PreCall(apps: Samples.apps, account: Samples.account), setup: CallSetup(appID: "chrome"))
+            } else {
+                CallReportView(selection == Samples.reportHebrew.id ? Samples.reportHebrew : Samples.report,
+                               actions: CallReportActions(copyMarkdown: {}, exportMarkdown: {}, retry: {}, fix: { _ in }))
+                    .id(selection)
+            }
+        }
+    }
+}
+
+struct MenuIconsDemo: View {
+    private let states: [(String, MenuBarIcon)] = [
+        ("Idle", MenuBarIcon(status: nil)), ("Call detected", MenuBarIcon(status: nil, callDetected: true)),
+        ("Listening", MenuBarIcon(status: .listening)), ("Paused", MenuBarIcon(status: .paused)),
+    ]
+
+    var body: some View {
+        HStack(spacing: 28) {
+            ForEach(states, id: \.0) { state in
+                VStack(spacing: 8) {
+                    state.1
+                    Text(state.0).font(.system(size: 11)).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .padding(16).background(Color(nsColor: .windowBackgroundColor))
+    }
+}
+
+/// The icon large, then at exactly 128, 64, 32 and 16 pixels (screens are rendered at 2x).
+struct AppIconDemo: View {
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 16) {
+            ForEach([512, 128, 64, 32, 16], id: \.self) { pixels in
+                if let image = try? Shots.iconImage(pixels: pixels) { Image(decorative: image, scale: 2).interpolation(.none) }
+            }
+        }
+        .padding(24).background(Color(nsColor: .windowBackgroundColor))
+    }
+}

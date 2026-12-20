@@ -1,0 +1,134 @@
+import Foundation
+
+/// Starts the server the first time it's needed.
+final class LazyWhisper: @unchecked Sendable {
+    private let language: String
+    private let model: URL
+    private let lock = NSLock()
+    private var starting: Task<WhisperServer, any Error>?
+    private var stopped = false
+
+    init(language: String, model: URL) { (self.language, self.model) = (language, model) }
+
+    func server() async throws -> WhisperServer {
+        let task = try lock.withLock {
+            guard !stopped else { throw TranscriberError("Whisper has stopped.") }
+            if let starting { return starting }
+            let task = Task { [language, model] in try await WhisperServer.start(language: language, model: model) }
+            starting = task
+            return task
+        }
+        return try await task.value
+    }
+
+    func stop() {
+        let task = lock.withLock { stopped = true; return starting }
+        Task { (try? await task?.value)?.stop() }
+    }
+}
+
+/// Runs whisper.cpp's server on this Mac so the model loads once per call. Listens on localhost only.
+final class WhisperServer: @unchecked Sendable {
+    private let process: Process
+    private let lifeline: Pipe
+    private let endpoint: URL
+
+    static func start(language: String, model: URL) async throws -> WhisperServer {
+        guard let binary = HebrewModel.serverBinary else { throw TranscriberError("Whisper is not installed.") }
+        let server = try WhisperServer(binary: binary, model: model, language: language, port: freePort())
+        do { try await server.waitUntilReady() } catch { server.stop(); throw error }
+        return server
+    }
+
+    private init(binary: String, model: URL, language: String, port: UInt16) throws {
+        endpoint = URL(string: "http://127.0.0.1:\(port)")!
+        process = Process()
+        lifeline = Pipe()
+        // The shell ends the server when our end of the pipe closes, even if the app crashes.
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = ["-c", "\"$@\" & server=$!; read _; kill $server", "sh",
+                             binary, "-m", model.path, "-l", language,
+                             "--host", "127.0.0.1", "--port", String(port), "-sns"]
+        process.standardInput = lifeline
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+    }
+
+    func stop() { try? lifeline.fileHandleForWriting.close() }
+
+    /// Transcribes 16 kHz mono samples. `speech` is how sure `SpeechCheck` was that anyone spoke. Gives an empty text
+    /// when Whisper seems to have made it up.
+    func transcribe(_ samples: [Float], speech: Double) async throws -> String {
+        let boundary = UUID().uuidString
+        var body = Data()
+        func field(_ name: String, _ value: String) {
+            body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(name)\"\r\n\r\n\(value)\r\n".utf8))
+        }
+        field("response_format", "verbose_json")
+        field("no_language_probabilities", "true")  // would listen to the clip a second time
+        field("token_timestamps", "false")
+        field("temperature", "0")
+        field("beam_size", "5")  // what whisper-cli uses
+        body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"clip.wav\"\r\nContent-Type: audio/wav\r\n\r\n".utf8))
+        body.append(Self.wav(samples))
+        body.append(Data("\r\n--\(boundary)--\r\n".utf8))
+
+        var request = URLRequest(url: endpoint.appending(path: "inference"), timeoutInterval: 60)
+        request.httpMethod = "POST"
+        request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        let (data, response) = try await URLSession.shared.upload(for: request, from: body)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+            throw TranscriberError("Whisper could not transcribe a clip.")
+        }
+        struct Reply: Decodable {
+            struct Segment: Decodable { let text: String; let avg_logprob: Double }
+            let segments: [Segment]
+        }
+        let segments = try JSONDecoder().decode(Reply.self, from: data).segments
+        // Real speech, even noisy, stays above -0.2. Invented phrases are mostly below -0.4.
+        let length = segments.reduce(0) { $0 + $1.text.count }
+        let sureness = segments.reduce(0) { $0 + $1.avg_logprob * Double($1.text.count) } / Double(max(length, 1))
+        if sureness < -0.4, speech < 0.9 { return "" }
+        // A segment starts with its own space, unless the server wrapped the line inside a word.
+        return segments.map(\.text).joined().filter { !$0.isNewline }.trimmingCharacters(in: .whitespaces)
+    }
+
+    private func waitUntilReady() async throws {
+        let deadline = ContinuousClock.now + .seconds(60)
+        while ContinuousClock.now < deadline {
+            if let (_, response) = try? await URLSession.shared.data(from: endpoint),
+               (response as? HTTPURLResponse)?.statusCode == 200 { return }
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        throw TranscriberError("Whisper did not start.")
+    }
+
+    private static func freePort() throws -> UInt16 {
+        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        guard fd >= 0 else { throw TranscriberError("No free port for Whisper.") }
+        defer { close(fd) }
+        var address = sockaddr_in()
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let ok = withUnsafeMutablePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                bind(fd, $0, length) == 0 && getsockname(fd, $0, &length) == 0
+            }
+        }
+        guard ok else { throw TranscriberError("No free port for Whisper.") }
+        return UInt16(bigEndian: address.sin_port)
+    }
+
+    private static func wav(_ samples: [Float]) -> Data {
+        var data = Data()
+        func put<T: FixedWidthInteger>(_ v: T) { withUnsafeBytes(of: v.littleEndian) { data.append(contentsOf: $0) } }
+        let bytes = UInt32(samples.count * 2)
+        data.append(Data("RIFF".utf8)); put(36 + bytes); data.append(Data("WAVEfmt ".utf8))
+        put(UInt32(16)); put(UInt16(1)); put(UInt16(1)); put(UInt32(16_000)); put(UInt32(32_000)); put(UInt16(2)); put(UInt16(16))
+        data.append(Data("data".utf8)); put(bytes)
+        for s in samples { put(Int16(max(-1, min(1, s)) * 32_767)) }
+        return data
+    }
+}
