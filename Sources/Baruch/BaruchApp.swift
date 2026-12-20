@@ -1,130 +1,104 @@
-import BaruchCore
-import BaruchNotes
+import BaruchUI
 import SwiftUI
 
 @main
 struct BaruchApp: App {
-    @State private var session: CallSession
+    @NSApplicationDelegateAdaptor private var delegate: AppDelegate
+    @State private var model: AppModel
 
     init() {
-        let session = CallSession()
-        _session = State(initialValue: session)
+        // Test calls never end up among the user's own.
+        let library = CallLibrary(folder: AutomatedRun.isRequested ? nil : CallLibrary.defaultFolder)
+        let session = CallSession(library: library)
+        _model = State(initialValue: AppModel(session: session, library: library))
+        AppDelegate.willQuit = { session.save() }
         // Not tied to the window: macOS may not open one when the app starts in the background.
         Task { await AutomatedRun.runIfRequested(session) }
     }
 
     var body: some Scene {
         Window("Baruch", id: "main") {
-            ContentView(session: session)
-                .frame(minWidth: 380, minHeight: 420)
+            MainView(model: model).frame(minWidth: 720, minHeight: 560)
         }
-        .defaultSize(width: 440, height: 640)
+        .defaultSize(width: 1120, height: 760)
+        MenuBarExtra {
+            MenuBarContent(model: model)
+        } label: {
+            MenuBarIcon(status: model.ongoing?.status)
+        }
+        .menuBarExtraStyle(.window)
     }
 }
 
-struct ContentView: View {
-    @Bindable var session: CallSession
-    @AppStorage("setupDone") private var setupDone = false
-    @State private var showSetup = false
-    @State private var showTranscript = false
+@MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
+    static var willQuit: () -> Void = {}
+
+    /// Closing the window must not end a call. Baruch stays in the menu bar.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+    func applicationWillTerminate(_ notification: Notification) { Self.willQuit() }
+}
+
+struct MainView: View {
+    @Bindable var model: AppModel
 
     var body: some View {
-        VStack(spacing: 0) {
-            controls.padding()
-            if let error = session.error {
-                Text(error).font(.callout).foregroundStyle(.red)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding([.horizontal, .bottom])
+        LibraryView(calls: model.pastCalls, ongoing: model.ongoing, search: $model.search, selection: $model.selection,
+                    delete: { model.deleting = model.library.call($0) }) { detail }
+            .sheet(isPresented: $model.showsHebrewSetup) { HebrewSetupView(model.hebrew, actions: model.hebrewActions) }
+            .alert("Delete “\(model.deleting?.title ?? "")”?", isPresented: Binding { model.deleting != nil } set: { if !$0 { model.deleting = nil } },
+                   presenting: model.deleting) { call in
+                Button("Delete", role: .destructive) { model.delete(call) }
+                Button("Cancel", role: .cancel) {}
+            } message: { _ in Text("Its transcript and notes will be gone for good.") }
+            .task {
+                guard !AutomatedRun.isRequested else { return }
+                await model.open()
             }
-            if let warning = session.silenceWarning {
-                Label(warning, systemImage: "speaker.slash").font(.callout).foregroundStyle(.orange)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding([.horizontal, .bottom])
-            }
-            Divider()
-            Picker("View", selection: $showTranscript) {
-                Text("Summary").tag(false)
-                Text("Transcript").tag(true)
-            }
-            .pickerStyle(.segmented).labelsHidden().padding([.horizontal, .top])
-            if showTranscript { transcript } else { SummaryView(session: session) }
-        }
-        .sheet(isPresented: $showSetup) { SetupView() }
-        .task {
-            guard !AutomatedRun.isRequested else { return }
-            showSetup = !setupDone
-            await session.refreshApps()
-        }
     }
 
-    private var controls: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Picker("Meeting app", selection: $session.appID) {
-                    Text("Choose…").tag(String?.none)
-                    ForEach(session.apps, id: \.bundleIdentifier) {
-                        Text($0.applicationName).tag(Optional($0.bundleIdentifier))
-                    }
+    @ViewBuilder private var detail: some View {
+        if let id = model.selection, id == model.ongoing?.id {
+            LiveContent(model: model, inPanel: false)
+        } else if let id = model.selection, let report = model.report(id) {
+            CallReportView(report, actions: model.reportActions(id)).id(id)
+        } else {
+            PreCallView(model.preCall, setup: $model.setup, actions: PreCallActions(
+                start: { Task { await model.start() } }, refreshApps: { Task { await model.refresh() } },
+                improveHebrew: { model.showsHebrewSetup = true }, fix: { model.fix($0) }))
+                .task { if !AutomatedRun.isRequested { await model.refresh() } }
+                // Coming back from System Settings or Terminal, where things get fixed.
+                .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                    if !AutomatedRun.isRequested { Task { await model.refresh() } }
                 }
-                Button("Refresh", systemImage: "arrow.clockwise") { Task { await session.refreshApps() } }
-                    .labelStyle(.iconOnly)
-            }
-            Picker("Language", selection: $session.language) {
-                ForEach(CallLanguage.allCases) { Text($0.label).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            if session.language == .hebrew && !HebrewModel.isReady {
-                Button("Improve Hebrew accuracy…") { showSetup = true }.buttonStyle(.link)
-            }
-        }
-        .disabled(session.state != .idle)
-        .safeAreaInset(edge: .bottom, spacing: 12) {
-            HStack {
-                switch session.state {
-                case .idle:
-                    Button("Start listening") { Task { await session.start() } }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(session.appID == nil)
-                case .preparing: ProgressView().controlSize(.small); Text("Preparing…")
-                case .listening:
-                    Button("Stop") { Task { await session.stop() } }
-                    Label("Listening", systemImage: "record.circle").foregroundStyle(.red)
-                case .stopping: ProgressView().controlSize(.small); Text("Finishing…")
-                }
-                Spacer()
-                if session.state == .listening { meter(.me); meter(.them) }
-                Button("Copy") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(session.plainText, forType: .string)
-                }
-                .disabled(session.lines.isEmpty)
-            }
         }
     }
+}
 
-    private func meter(_ speaker: Speaker) -> some View {
-        let active = (session.level[speaker] ?? 0) > 0.005
-        return Label(speaker.rawValue, systemImage: active ? "waveform" : "minus")
-            .font(.caption).foregroundStyle(active ? .primary : .secondary)
+/// Its own view, so the words arriving during a call don't redraw the rest of the window.
+struct LiveContent: View {
+    let model: AppModel
+    let inPanel: Bool
+
+    var body: some View {
+        if let call = model.liveCall {
+            LivePanelView(call, levels: { model.levels }, actions: model.liveActions(inPanel: inPanel))
+        }
+    }
+}
+
+private struct MenuBarContent: View {
+    let model: AppModel
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        MenuBarView(call: model.liveCall, detectedApp: nil, recent: model.pastCalls, panelVisible: model.panelVisible, actions: .init(
+            start: { show(nil) }, stop: { Task { await model.session.stop() } }, togglePanel: { model.togglePanel() },
+            openMain: { show(model.ongoing?.id ?? model.selection) }, quit: { NSApp.terminate(nil) }, open: { show($0) }))
     }
 
-    private var transcript: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 10) {
-                ForEach(session.lines) { line in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("\(line.speaker.rawValue) · \(line.time.formatted(date: .omitted, time: .standard))")
-                            .font(.caption).foregroundStyle(line.speaker == .me ? .blue : .secondary)
-                        Text(line.text)
-                            .foregroundStyle(line.isFinal ? .primary : .secondary)
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: session.language == .hebrew ? .trailing : .leading)
-                            .multilineTextAlignment(session.language == .hebrew ? .trailing : .leading)
-                    }
-                }
-            }
-            .padding()
-        }
-        .defaultScrollAnchor(.bottom)
+    private func show(_ selection: UUID?) {
+        model.selection = selection
+        openWindow(id: "main")
+        NSApp.activate()
     }
 }

@@ -24,21 +24,43 @@ final class CallSession {
     private(set) var lines: [Line] = []
     private(set) var level: [Speaker: Float] = [:]
     var error: String?
+    /// Why the list of apps couldn't be read.
+    private(set) var appListError: String?
     /// Set while the meeting app has been silent since the call began, which usually means it's muted there.
     private(set) var silenceWarning: String?
     private var heardThem = false
     var language = CallLanguage.english
     var appID: String?
 
+    /// Told to Claude along with the call. Set before `start()`.
+    var userName = ""
+    var participants: [String] = []
+    var background = ""
+
+    private let library: CallLibrary
+    /// The current or last call. Nil before the first one and after a start that failed.
+    private(set) var callID: SavedCall.ID?
+    private(set) var began: Date?
+    private(set) var appName = ""
+    /// Called when listening ends, whether the user stopped it or it ended by itself.
+    @ObservationIgnored var onEnd: () -> Void = {}
+    private var saving: Task<Void, Never>?
+
     /// Live notes from Claude. Nil until Claude is ready.
     private(set) var notes: CallNotes?
     /// Written from the whole transcript once the call is over.
     private(set) var finalNotes: CallSummary?
-    private(set) var isWritingFinalNotes = false
+    var isWritingFinalNotes: Bool { callID.map(library.writing.contains) ?? false }
+    private(set) var notesUpdatedAt: Date?
+    /// Claude couldn't be started for this call.
+    private(set) var setupError: ClaudeError?
     /// Why there are no notes. The transcript carries on without them.
-    private(set) var notesProblem: String?
+    var notesError: ClaudeError? { callID.flatMap { library.failures[$0] } ?? setupError ?? notes?.notesError }
+    var notesProblem: String? { notesError?.localizedDescription }
     /// Off in most tests, because every summary uses the Claude plan.
     var takesNotes = true
+    /// Whether questions from the other side get a suggested answer. Can be changed during the call.
+    var answersAutomatically = true { didSet { notes?.answersAutomatically = answersAutomatically } }
     private var notesSetup: Task<Void, Never>?
 
     /// Off in tests, which play a file as "me" instead.
@@ -49,6 +71,8 @@ final class CallSession {
     private var capture: CallCapture?
     private var transcribers: [Speaker: any Transcriber] = [:]
     private var engine: TranscriptionEngine?
+
+    init(library: CallLibrary) { self.library = library }
 
     private static let needsRecordingPermission = "Baruch needs Screen & System Audio Recording permission. Turn it on in System Settings > Privacy & Security, then reopen the app."
 
@@ -64,10 +88,9 @@ final class CallSession {
                 .filter { windowed.contains($0.bundleIdentifier) && regular.contains($0.bundleIdentifier) && $0.bundleIdentifier != mine }
                 .filter { seen.insert($0.bundleIdentifier).inserted }
                 .sorted { $0.applicationName.localizedCompare($1.applicationName) == .orderedAscending }
-            if !apps.contains(where: { $0.bundleIdentifier == appID }) { appID = nil }
-            error = nil
+            appListError = nil
         } catch {
-            self.error = "\(Self.needsRecordingPermission) (\(error.localizedDescription))"
+            appListError = "\(Self.needsRecordingPermission) (\(error.localizedDescription))"
         }
     }
 
@@ -78,8 +101,12 @@ final class CallSession {
         lines = []
         notes = nil
         finalNotes = nil
-        notesProblem = nil
+        setupError = nil
+        notesUpdatedAt = nil
+        callID = nil
+        began = nil
         heardThem = false
+        appName = NSRunningApplication.runningApplications(withBundleIdentifier: appID).first?.localizedName ?? "Meeting"
         do {
             guard CGPreflightScreenCaptureAccess() else { throw SessionError(Self.needsRecordingPermission) }
             let hasMicrophone = usesMicrophone ? await AVCaptureDevice.requestAccess(for: .audio) : true
@@ -115,14 +142,22 @@ final class CallSession {
                 })
             self.capture = capture
             try await capture.start(appID: appID, useMicrophone: usesMicrophone)
-            state = .listening
+            beginCall()
             watchForQuit(of: appID)
-            if takesNotes { startNotes() }
         } catch {
             await tearDown()
             self.error = error.localizedDescription
             state = .idle
         }
+    }
+
+    /// Everything that follows once sound is coming in. Tests call it directly, to run a call without recording.
+    func beginCall() {
+        callID = UUID()
+        began = Date()
+        state = .listening
+        keepSaving()
+        if takesNotes { startNotes() }
     }
 
     func stop() async {
@@ -133,20 +168,52 @@ final class CallSession {
         try? await Task.sleep(for: .milliseconds(300))
         notesSetup?.cancel()
         notesSetup = nil
+        saving?.cancel()
+        saving = nil
+        save()
         state = .idle
+        onEnd()
         await writeFinalNotes()
     }
 
-    /// Can be called again after a failure.
+    /// Can be called again after a failure. The result is saved with the call even if another one starts meanwhile.
     func writeFinalNotes() async {
-        guard let notes, finalNotes == nil, !isWritingFinalNotes, !lines.isEmpty else { return }
-        isWritingFinalNotes = true
-        notesProblem = nil
-        defer { isWritingFinalNotes = false }
-        do {
-            let summary = try await notes.finish()
-            if self.notes === notes { finalNotes = summary }
-        } catch { if self.notes === notes { notesProblem = error.localizedDescription } }
+        guard takesNotes, finalNotes == nil, let id = callID else { return }
+        let summary = await library.writeNotes(for: id, using: notes)
+        if callID == id, let summary { finalNotes = summary }
+    }
+
+    /// For when Claude wasn't installed or logged in at the start of the call and now is.
+    func retryNotes() {
+        guard state == .listening, notes == nil, setupError != nil else { return }
+        setupError = nil
+        startNotes()
+    }
+
+    // MARK: Saving
+
+    /// Every two seconds, so a crash loses almost nothing.
+    private func keepSaving() {
+        saving = Task { [weak self] in
+            while true {
+                do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                self?.save()
+            }
+        }
+    }
+
+    /// Writes the call to disk if there is anything new. Nothing is kept of a call in which nobody spoke.
+    func save() {
+        guard state != .idle, let callID, let began, !lines.isEmpty else { return }
+        let old = library.call(callID)
+        var call = old ?? SavedCall(
+            id: callID, title: participants.isEmpty ? "\(appName) call" : "Call with \(participants.formatted())", appName: appName, began: began,
+            duration: 0, isHebrew: language == .hebrew, userName: userName, participants: participants, background: background)
+        call.transcript = lines.map { .init(id: $0.id, isMe: $0.speaker == .me, time: $0.time, text: $0.text) }
+        if let notes { call.notes = .init(notes.notes) }
+        guard call != old || state == .stopping else { return }
+        call.duration = Date().timeIntervalSince(began)
+        library.save(call)
     }
 
     /// Finds Claude in the background, so a slow or missing Claude never delays the transcript.
@@ -154,11 +221,13 @@ final class CallSession {
         let language: NotesLanguage = language == .hebrew ? .hebrew : .english
         notesSetup = Task { [weak self] in
             do {
-                let cli = try await ClaudeCLI.find()
+                guard let cli = try await self?.library.findClaude() else { return }
                 guard try await cli.account().isLoggedIn else { throw ClaudeError.notLoggedIn }
                 guard let self, !Task.isCancelled else { return }
-                // Suggested answers come with the side panel.
-                let call = CallNotes(cli: cli, configuration: .init(language: language, answersAutomatically: false))
+                let call = CallNotes(cli: cli, configuration: .init(
+                    language: language, background: background, userName: userName, participants: participants,
+                    answersAutomatically: answersAutomatically))
+                watchNotes(of: call)
                 for line in lines where line.isFinal { call.add(line.forNotes) }
                 notes = call
                 call.start()
@@ -166,7 +235,18 @@ final class CallSession {
                 try await Task.sleep(for: .seconds(45))
                 await call.updateNotes()
             } catch {
-                if !Task.isCancelled { self?.notesProblem = error.localizedDescription }
+                if !Task.isCancelled { self?.setupError = error as? ClaudeError ?? .failed(error.localizedDescription) }
+            }
+        }
+    }
+
+    /// Notes when the summary last changed.
+    private func watchNotes(of call: CallNotes) {
+        withObservationTracking { _ = call.notes } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self, self.notes === call else { return }
+                self.notesUpdatedAt = Date()
+                self.watchNotes(of: call)
             }
         }
     }
@@ -192,14 +272,14 @@ final class CallSession {
     }
 
     private func heardSound() {
+        guard !heardThem else { return }  // This runs for every bit of sound.
         heardThem = true
         silenceWarning = nil
     }
 
     private func warnIfSilent() {
         guard !heardThem, silenceWarning == nil, state == .listening else { return }
-        let name = apps.first { $0.bundleIdentifier == appID }?.applicationName ?? "the meeting app"
-        silenceWarning = "No sound from \(name) yet. If someone is talking, check that the call or its browser tab isn't muted."
+        silenceWarning = "No sound from \(appName) yet. If someone is talking, check that the call or its browser tab isn't muted."
     }
 
     private func tearDown() async {
@@ -221,7 +301,7 @@ final class CallSession {
         level = [:]
     }
 
-    private func apply(_ update: TranscriptUpdate, from speaker: Speaker) {
+    func apply(_ update: TranscriptUpdate, from speaker: Speaker) {
         var text = update.text.trimmingCharacters(in: .whitespacesAndNewlines)
         // Silence can come back as a lone "." from Apple's engine.
         if !text.contains(where: { $0.isLetter || $0.isNumber }) { text = "" }

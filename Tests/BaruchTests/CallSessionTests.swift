@@ -1,0 +1,130 @@
+@testable import BaruchCore
+import BaruchNotes
+import BaruchUI
+import Foundation
+import Testing
+@testable import Baruch
+
+/// Runs calls without recording any sound: lines are put in by hand, and a script stands in for `claude`.
+@MainActor
+final class CallSessionTests {
+    private let folder = FileManager.default.temporaryDirectory.appending(path: "baruch-tests-\(UUID().uuidString)")
+    private var callsFolder: URL { folder.appending(path: "Calls") }
+
+    deinit { try? FileManager.default.removeItem(at: folder) }
+
+    /// Live notes, the streamed answer and the final notes all come from the one script.
+    private static let script = """
+        #!/bin/sh
+        if [ "$1" = auth ]; then echo '{"loggedIn":true,"email":"dana@example.com"}'; exit; fi
+        cat > /dev/null
+        cat <<'END'
+        {"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"About 340 people."}}}
+        {"type":"result","is_error":false,"result":"About 340 people.","structured_output":{"summary":"Beta went well.","decisions":["Ship it"],"followUps":["Who signs off?"],"actionItems":[{"task":"Send the plan"}]}}
+        END
+        """
+
+    private func make() throws -> (session: CallSession, library: CallLibrary) {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appending(path: "claude")
+        try Self.script.write(to: file, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
+        let library = CallLibrary(folder: callsFolder, findClaude: { ClaudeCLI(executable: file, environment: ["HOME": "/nowhere"]) })
+        return (CallSession(library: library), library)
+    }
+
+    private func onDisk() async -> [SavedCall] {
+        let library = CallLibrary(folder: callsFolder)
+        await library.load()
+        return library.calls
+    }
+
+    private func say(_ text: String, _ speaker: Speaker, final: Bool = true, in session: CallSession) {
+        session.apply(TranscriptUpdate(text: text, isFinal: final, began: Date(), language: .english), from: speaker)
+    }
+
+    private func eventually(_ condition: () async -> Bool) async -> Bool {
+        for _ in 0..<100 {
+            if await condition() { return true }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        return false
+    }
+
+    @Test func aCallIsOnDiskWhileItIsStillRunning() async throws {
+        let (session, _) = try make()
+        session.takesNotes = false
+        session.beginCall()
+        say("We start on Monday.", .them, in: session)
+        #expect(await eventually { await self.onDisk().first?.transcript.map(\.text) == ["We start on Monday."] })
+        #expect(session.state == .listening)
+        await session.stop()
+    }
+
+    @Test func quittingKeepsEvenTheUnfinishedSentence() async throws {
+        let (session, _) = try make()
+        session.takesNotes = false
+        session.beginCall()
+        say("Monday works.", .me, in: session)
+        say("And then we", .them, final: false, in: session)
+        session.save()  // What the app does as it quits.
+        #expect(await onDisk().first?.transcript.map(\.text) == ["Monday works.", "And then we"])
+        await session.stop()
+    }
+
+    @Test func aSilentCallLeavesNothing() async throws {
+        let (session, library) = try make()
+        session.beginCall()
+        await session.stop()
+        #expect(library.calls.isEmpty)
+        #expect(await onDisk().isEmpty)
+    }
+
+    @Test func notesAndAnswersReachTheScreenAndTheFile() async throws {
+        let (session, library) = try make()
+        let model = AppModel(session: session, library: library)
+        session.participants = ["Maya"]
+        session.beginCall()
+        let id = try #require(session.callID)
+        model.selection = id
+        #expect(await eventually { session.notes != nil })
+        say("So how many people were in the beta?", .them, in: session)
+        #expect(await eventually { model.liveCall?.answers.last?.state == .done })
+        #expect(model.liveCall?.answers.last?.text == "About 340 people.")
+        #expect(model.liveCall?.answers.last?.question == "So how many people were in the beta?")
+
+        await session.notes?.updateNotes()
+        #expect(model.liveCall?.notes.summary == "Beta went well.")
+        #expect(model.liveCall?.notes.followUps == ["Who signs off?"])
+        #expect(await eventually { model.liveCall?.notesUpdatedAt != nil })
+        #expect(await eventually { await self.onDisk().first?.notes.summary == "Beta went well." })
+
+        // Old calls stay open to browse, and the running one isn't listed among them.
+        #expect(model.ongoing?.id == id && model.pastCalls.isEmpty)
+        model.selection = nil
+        #expect(session.state == .listening)
+
+        await session.stop()
+        #expect(session.finalNotes?.actionItems.map(\.task) == ["Send the plan"])
+        #expect(model.ongoing == nil && model.liveCall == nil)
+        #expect(model.pastCalls.map(\.title) == ["Call with Maya"])
+        #expect(model.report(id)?.state == .ready)
+        #expect(await onDisk().first?.final?.decisions == ["Ship it"])
+    }
+
+    @Test func aNewCallDoesNotLoseTheNotesOfTheLast() async throws {
+        let (session, library) = try make()
+        session.beginCall()
+        let first = try #require(session.callID)
+        #expect(await eventually { session.notes != nil })
+        say("Short call.", .me, in: session)
+        async let ending: Void = session.stop()
+        #expect(await eventually { session.state == .idle })
+        session.takesNotes = false
+        session.beginCall()
+        await ending
+        #expect(library.call(first)?.final?.summary == "Beta went well.")
+        #expect(session.callID != first)
+        await session.stop()
+    }
+}
