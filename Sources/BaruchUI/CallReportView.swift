@@ -1,15 +1,19 @@
 import SwiftUI
 
 public struct CallReportActions {
-    var copyMarkdown, exportMarkdown, retry, delete: @MainActor () -> Void
+    var copy, email, exportMarkdown, retry, delete: @MainActor () -> Void
+    /// The notes as plain text, for the share menu.
+    var shared: @MainActor () -> String
     var rename: @MainActor (String) -> Void
     var fix: @MainActor (Problem) -> Void
 
     /// `retry` writes the notes after a failure, or when the call ended without them. `delete` should ask first.
-    public init(copyMarkdown: @escaping @MainActor () -> Void, exportMarkdown: @escaping @MainActor () -> Void,
+    public init(copy: @escaping @MainActor () -> Void, email: @escaping @MainActor () -> Void,
+                shared: @escaping @MainActor () -> String, exportMarkdown: @escaping @MainActor () -> Void,
                 retry: @escaping @MainActor () -> Void, delete: @escaping @MainActor () -> Void,
                 rename: @escaping @MainActor (String) -> Void, fix: @escaping @MainActor (Problem) -> Void) {
-        (self.copyMarkdown, self.exportMarkdown, self.retry) = (copyMarkdown, exportMarkdown, retry)
+        (self.copy, self.email, self.shared) = (copy, email, shared)
+        (self.exportMarkdown, self.retry) = (exportMarkdown, retry)
         (self.delete, self.rename, self.fix) = (delete, rename, fix)
     }
 }
@@ -44,6 +48,8 @@ public struct CallReportView: View {
         }
         .background(Theme.window)
         .tint(Theme.accent)
+        // The notes bring a title of their own.
+        .onChange(of: report.title) { if !isRenaming { title = report.title } }
     }
 
     private var header: some View {
@@ -97,11 +103,20 @@ public struct CallReportView: View {
 
     private var buttons: some View {
         HStack(spacing: 8) {
-            CopyButton(title: "Copy", action: actions.copyMarkdown)
-                .help("Copy as Markdown (⇧⌘C)").keyboardShortcut("c", modifiers: [.command, .shift])
-            Button("Export…", systemImage: "square.and.arrow.up", action: actions.exportMarkdown)
-                .help("Save as a Markdown file (⌘E)").keyboardShortcut("e")
-            Button("Delete…", systemImage: "trash", action: actions.delete).buttonStyle(IconButtonStyle()).help("Delete this call")
+            Button("Email", systemImage: "envelope", action: actions.email)
+                .help("Start an email with the notes. Nothing is sent until you send it.")
+            CopyButton(title: "Copy", action: actions.copy)
+                .help("Copy the notes, to paste in an email or document (⇧⌘C)").keyboardShortcut("c", modifiers: [.command, .shift])
+            ShareLink(item: actions.shared(), subject: Text(report.title), preview: SharePreview(report.title)) {
+                Label("Share…", systemImage: "square.and.arrow.up")
+            }
+            .buttonStyle(IconButtonStyle()).help("Send the notes to Messages, Notes, AirDrop and more")
+            Menu {
+                Button("Save with Transcript as Markdown…", action: actions.exportMarkdown).keyboardShortcut("e")
+                Divider()
+                Button("Delete…", role: .destructive, action: actions.delete)
+            } label: { Label("More", systemImage: "ellipsis") }
+                .menuStyle(.button).menuIndicator(.hidden).buttonStyle(IconButtonStyle()).fixedSize().help("More")
         }
         .buttonStyle(PillButtonStyle())
         .fixedSize()
@@ -169,11 +184,7 @@ public struct CallReportView: View {
     }
 
     private func summary(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: 13)).foregroundStyle(Theme.text).lineSpacing(4)
-            .fixedSize(horizontal: false, vertical: true)
-            .textSelection(.enabled)
-            .directed(by: text)
+        SummaryText(text: text)
     }
 
     private func section(_ title: String, count: Int = 0, @ViewBuilder content: () -> some View) -> some View {

@@ -189,6 +189,49 @@ final class CallLibraryTests {
         #expect(!text.contains("during the call"))
     }
 
+    @Test func sharedNotesAreReadableAndSafe() throws {
+        var call = call("Review & plans", ["A secret aside"])
+        call.userName = "Dana"
+        call.final = .init(summary: "They met.\n- Beta <b>went</b> well", decisions: ["Ship it"],
+                           actionItems: [.init(task: "Send the plan", owner: "Me", due: "Friday"), .init(task: "Test", owner: "Maya", due: nil)])
+        #expect(call.plainText.contains("They met.\n• Beta"))
+        #expect(call.plainText.contains("Action items\n• Send the plan (Dana, Friday)\n• Test (Maya)"))
+        #expect(call.html.contains("<li>Beta &lt;b&gt;went&lt;/b&gt; well</li></ul>") && call.html.contains("Review &amp; plans"))
+        #expect(!call.plainText.contains("secret") && !call.html.contains("secret"))  // The transcript stays here.
+
+        call.title = "x&bcc=someone@example.com ?שלום"
+        let email = try #require(call.email?.absoluteString)
+        #expect(email.hasPrefix("mailto:?subject=") && email.filter { $0 == "&" }.count == 1 && !email.contains("@"))
+        #expect(email.removingPercentEncoding?.contains("שלום") == true)
+    }
+
+    @Test func misheardWordsAreRightOnScreenAndKeptInTheFile() {
+        var call = call("Review", ["the walls are load batting", "Combatting it. Hermit fees"])
+        call.final = .init(summary: "", decisions: [], actionItems: [], corrections: [.init(heard: "batting", meant: "bearing"), .init(heard: "hermit", meant: "permit")])
+        let shown = call.readable.map(\.text).joined(separator: " ")
+        #expect(shown == "the walls are load bearing Combatting it. Permit fees")
+        #expect(call.transcript[0].text == "the walls are load batting")
+        #expect(call.markdown.contains("load bearing"))
+    }
+
+    @Test func notesNameACallOnlyIfTheUserDidNot() async throws {
+        let script = """
+            #!/bin/sh
+            cat > /dev/null
+            echo '{"type":"result","is_error":false,"result":"","structured_output":{"title":"Kickoff with Maya","summary":"S","decisions":[],"actionItems":[],"corrections":[]}}'
+            """
+        let library = try library(claude: script)
+        var plain = call("x", ["Hello"]), named = call("My own name", ["Hello"])
+        plain.title = SavedCall.title(app: plain.appName, participants: plain.participants)
+        named.id = UUID()
+        for call in [plain, named] {
+            library.save(call)
+            await library.writeNotes(for: call.id)
+        }
+        #expect(library.call(plain.id)?.title == "Kickoff with Maya")
+        #expect(library.call(named.id)?.title == "My own name")
+    }
+
     @Test func hebrewMarkdownUsesHebrewHeadings() {
         let text = call(hebrew: true, ["שלום"]).markdown
         #expect(text.contains("## תמלול") && text.contains("**הם**") && !text.contains("Transcript"))

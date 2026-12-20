@@ -29,6 +29,11 @@ final class CallSession {
     /// Set while the meeting app has been silent since the call began, which usually means it's muted there.
     private(set) var silenceWarning: String?
     private var heardThem = false
+    private var lastSound: Date?
+    private var callEnd = CallEnd()
+    /// When listening will stop, because the call seems to be over.
+    var endsAt: Date? { callEnd.endsAt }
+    func keepListening() { callEnd.keepListening() }
     var language = CallLanguage.english
     var appID: String?
 
@@ -106,6 +111,8 @@ final class CallSession {
         callID = nil
         began = nil
         heardThem = false
+        lastSound = nil
+        callEnd = CallEnd()
         appName = NSRunningApplication.runningApplications(withBundleIdentifier: appID).first?.localizedName ?? "Meeting"
         do {
             guard CGPreflightScreenCaptureAccess() else { throw SessionError(Self.needsRecordingPermission) }
@@ -130,7 +137,10 @@ final class CallSession {
                     }
                     Task { @MainActor in
                         self?.level[speaker] = level
-                        if speaker == .them, level > 0.0005 { self?.heardSound() }
+                        if speaker == .them, level > 0.0005 {
+                            self?.lastSound = Date()
+                            self?.heardSound()
+                        }
                     }
                 },
                 onStop: { [weak self] error in
@@ -144,7 +154,7 @@ final class CallSession {
             let recorded = try await capture.start(appID: appID, useMicrophone: usesMicrophone)
             if !recorded.appName.isEmpty { appName = recorded.appName }
             beginCall()
-            watchForQuit(of: recorded.processes)
+            watchForEnd(of: recorded.processes)
         } catch {
             await tearDown()
             self.error = error.localizedDescription
@@ -208,7 +218,7 @@ final class CallSession {
         guard state != .idle, let callID, let began, !lines.isEmpty else { return }
         let old = library.call(callID)
         var call = old ?? SavedCall(
-            id: callID, title: participants.isEmpty ? "\(appName) call" : "Call with \(participants.formatted())", appName: appName, began: began,
+            id: callID, title: SavedCall.title(app: appName, participants: participants), appName: appName, began: began,
             duration: 0, isHebrew: language == .hebrew, userName: userName, participants: participants, background: background)
         call.transcript = lines.map { .init(id: $0.id, isMe: $0.speaker == .me, time: $0.time, text: $0.text) }
         if let notes { call.notes = .init(notes.notes) }
@@ -227,7 +237,7 @@ final class CallSession {
                 guard let self, !Task.isCancelled else { return }
                 let call = CallNotes(cli: cli, configuration: .init(
                     language: language, background: background, userName: userName, participants: participants,
-                    answersAutomatically: answersAutomatically))
+                    interval: .seconds(60), answersAutomatically: answersAutomatically, keepsClaudeReady: true))
                 watchNotes(of: call)
                 for line in lines where line.isFinal { call.add(line.forNotes) }
                 notes = call
@@ -259,18 +269,35 @@ final class CallSession {
 
     /// ScreenCaptureKit keeps sending silence after the app quits, so end the call here.
     /// Asks about the processes themselves: just after launch, `NSRunningApplication` can leave out apps that are running.
-    private func watchForQuit(of processes: [pid_t]) {
+    private func watchForEnd(of processes: [pid_t]) {
         let began = ContinuousClock.now
+        var seconds = 0
         quitWatch = Task { [weak self] in
             while processes.contains(where: { kill($0, 0) == 0 || errno == EPERM }) {
                 do { try await Task.sleep(for: .seconds(1)) } catch { return }
                 if ContinuousClock.now - began > .seconds(8) { self?.warnIfSilent() }
+                // Every other second is enough, and looking takes some 30 ms in the background.
+                seconds += 1
+                if let self, seconds.isMultiple(of: 2), await self.isOver() { return await self.endCall() }
             }
             guard let self, state == .listening else { return }
             quitWatch = nil
             error = "The meeting app quit, so Baruch stopped listening."
             await stop()
         }
+    }
+
+    /// Whether the user left the call and had time to say that it goes on.
+    private func isOver() async -> Bool {
+        guard let appID else { return false }
+        let use = await MeetingAppFinder.current()[appID]
+        callEnd.update(usesMicrophone: use?.microphone == true, lastSound: lastSound)
+        return callEnd.endsAt.map { Date() >= $0 } ?? false
+    }
+
+    private func endCall() async {
+        quitWatch = nil  // This runs inside it, and stopping would cancel it.
+        await stop()
     }
 
     private func heardSound() {
@@ -345,11 +372,20 @@ final class CallSession {
     }
 
     nonisolated private static func rms(_ buffer: AVAudioPCMBuffer) -> Float {
-        guard let data = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return 0 }
-        let n = Int(buffer.frameLength)
-        var sum: Float = 0
-        for i in 0..<n { let v = data[i * buffer.stride]; sum += v * v }
-        return (sum / Float(n)).squareRoot()
+        let samples = buffer.firstChannel
+        guard !samples.isEmpty else { return 0 }
+        return (samples.reduce(0) { $0 + $1 * $1 } / Float(samples.count)).squareRoot()
+    }
+}
+
+extension AVAudioPCMBuffer {
+    /// The first channel as numbers from -1 to 1. Microphones often deliver whole numbers instead.
+    var firstChannel: [Float] {
+        let count = Int(frameLength)
+        if let data = floatChannelData?[0] { return (0..<count).map { data[$0 * stride] } }
+        if let data = int16ChannelData?[0] { return (0..<count).map { Float(data[$0 * stride]) / 32768 } }
+        if let data = int32ChannelData?[0] { return (0..<count).map { Float(data[$0 * stride]) / 2_147_483_648 } }
+        return []
     }
 }
 

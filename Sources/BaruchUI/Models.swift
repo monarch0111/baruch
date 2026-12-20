@@ -224,11 +224,14 @@ public struct LiveCall: Equatable, Sendable {
     public var shareSources: [ShareSource]
     public var sharingID: ShareSource.ID?
     public var problems: [Problem]
+    /// The call seems to be over, and listening stops then.
+    public var endsAt: Date?
 
     public init(title: String, language: LanguageSetting = .automatic, detectedLanguage: SpokenLanguage? = nil, status: CallStatus = .listening, clock: CallClock = CallClock(),
                 answers: [SuggestedAnswer] = [], currentAnswerID: SuggestedAnswer.ID? = nil, answersAutomatically: Bool = true, notes: LiveNotes = LiveNotes(), notesUpdatedAt: Date? = nil,
                 isUpdatingNotes: Bool = false, hasClaude: Bool = true, transcript: [TranscriptLine] = [],
-                shareSources: [ShareSource] = [], sharingID: String? = nil, problems: [Problem] = []) {
+                shareSources: [ShareSource] = [], sharingID: String? = nil, problems: [Problem] = [], endsAt: Date? = nil) {
+        self.endsAt = endsAt
         self.title = title
         self.language = language
         self.detectedLanguage = detectedLanguage

@@ -234,6 +234,32 @@ struct BulletList: View {
     }
 }
 
+/// A summary: lines starting with "- " are points, anything else is a paragraph. Older calls have only a paragraph.
+struct SummaryText: View {
+    let text: String
+    var spacing: CGFloat = 7
+
+    var body: some View {
+        let lines = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        VStack(alignment: .leading, spacing: spacing) {
+            ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
+                let isPoint = line.hasPrefix("- ")
+                let words = isPoint ? String(line.dropFirst(2)) : line
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    if isPoint { Text("•").foregroundStyle(Theme.brandText).accessibilityHidden(true) }
+                    Text(words).foregroundStyle(Theme.text).lineSpacing(2.5)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                }
+                .padding(.bottom, !isPoint && index < lines.count - 1 ? 3 : 0)
+                .directed(by: words)
+            }
+        }
+        .font(.system(size: 13))
+        .environment(\.blockLanguage, CallTextDirection.language(of: lines))
+    }
+}
+
 struct TranscriptList: View {
     let lines: [TranscriptLine]
     var size: CGFloat = 13

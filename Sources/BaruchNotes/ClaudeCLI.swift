@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 public enum ClaudeError: LocalizedError, Equatable, Sendable {
     case notInstalled
@@ -72,6 +73,7 @@ public struct ClaudeCLI: Sendable {
     public var model: String
     private let executable: URL
     private let environment: [String: String]
+    private let standby = Standby()
 
     /// Finds the command, including when the app was opened from Finder and has almost no PATH.
     public static func find(model: String = "claude-opus-5-5") async throws -> ClaudeCLI {
@@ -129,7 +131,17 @@ public struct ClaudeCLI: Sendable {
         }
     }
 
-    private func send(_ request: Request, onPart: (Part) -> Void) async throws {
+    /// Starts a `claude` that waits for a request with these instructions. It answers about half a second sooner,
+    /// because it has already started. Nothing is sent until then. Does nothing if one is waiting.
+    func prepare(_ request: Request) {
+        let arguments = arguments(for: request)
+        standby.fill(arguments) { try? start(arguments) }
+    }
+
+    /// Stops the ones that still wait.
+    func stopWaiting() { standby.empty() }
+
+    private func arguments(for request: Request) -> [String] {
         var arguments = [
             "-p", "--model", model, "--effort", request.effort.rawValue,
             "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands",
@@ -138,7 +150,11 @@ public struct ClaudeCLI: Sendable {
             "--verbose", "--include-partial-messages",
         ]
         if let schema = request.jsonSchema { arguments += ["--json-schema", schema] }
+        return arguments
+    }
 
+    private func send(_ request: Request, onPart: (Part) -> Void) async throws {
+        let arguments = arguments(for: request)
         var result: StreamLine?
         var resultLine = Data()
         var limitResets: Date?
@@ -176,13 +192,42 @@ public struct ClaudeCLI: Sendable {
 
     // MARK: Starting the command
 
-    private func launch(_ arguments: [String], input: Data = Data(), timeout: Duration) throws
-        -> AsyncThrowingStream<ChildProcess.Output, any Error> {
+    private func start(_ arguments: [String]) throws -> ChildProcess.Waiting {
         guard FileManager.default.isExecutableFile(atPath: executable.path) else { throw ClaudeError.notInstalled }
         let directory = FileManager.default.temporaryDirectory.appending(path: "BaruchClaude", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let output = ChildProcess.run(executable, arguments, environment: environment,
-                                      directory: directory, input: input, timeout: timeout)
+        do { return try ChildProcess.start(executable, arguments, environment: environment, directory: directory) }
+        catch { throw ClaudeError.failed(error.localizedDescription) }
+    }
+
+    /// The commands that have started and wait for a request, by their arguments.
+    private final class Standby: Sendable {
+        private let waiting = Mutex<[[String]: ChildProcess.Waiting]>([:])
+
+        func fill(_ arguments: [String], start: () -> ChildProcess.Waiting?) {
+            waiting.withLock { if $0[arguments]?.isRunning != true { $0[arguments] = start() } }
+        }
+
+        /// Nil if there is none, or it has stopped by itself.
+        func take(_ arguments: [String]) -> ChildProcess.Waiting? {
+            waiting.withLock { $0.removeValue(forKey: arguments) }.flatMap { $0.isRunning ? $0 : nil }
+        }
+
+        func empty() {
+            waiting.withLock {
+                $0.values.forEach { $0.cancel() }
+                $0 = [:]
+            }
+        }
+
+        deinit { empty() }
+    }
+
+    private func launch(_ arguments: [String], input: Data = Data(), timeout: Duration) throws
+        -> AsyncThrowingStream<ChildProcess.Output, any Error> {
+        let program = try standby.take(arguments) ?? start(arguments)
+        program.send(input, timeout: timeout)
+        let output = program.output
         return AsyncThrowingStream { continuation in
             let task = Task {
                 do {

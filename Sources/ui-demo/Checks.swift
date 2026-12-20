@@ -39,11 +39,12 @@ import SwiftUI
 
         let notes = try await Panel(tab: .notes) {
             $0.answers = []
-            $0.notes.summary = Array(repeating: $0.notes.summary, count: 12).joined(separator: " ")
+            $0.notes.followUps = []
+            $0.notes.summary = Array(repeating: $0.notes.summary, count: 16).joined(separator: "\n")
         }
         try await notes.scroll(to: 60)
         let read = try notes.pixels(top: 200, height: 180)
-        notes.box.call.notes = LiveNotes(followUps: ["Changed?"], summary: "Completely different.", decisions: [])
+        notes.box.call.notes = LiveNotes(summary: "Completely different.", decisions: [])
         try await settle()
         expect("notes hold still when scrolled (offset \(notes.offset))", try notes.pixels(top: 200, height: 180) == read)
 

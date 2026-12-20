@@ -143,7 +143,7 @@ final class CallCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked 
         guard type != .screen, let buffer = Self.pcmBuffer(from: sample) else { return }
         let speaker = type == .microphone ? Speaker.me : .them
         received[speaker, default: (0, 0)].buffers += 1
-        if let data = buffer.floatChannelData?[0], (0..<Int(buffer.frameLength)).contains(where: { abs(data[$0 * buffer.stride]) > 0.0005 }) {
+        if buffer.firstChannel.contains(where: { abs($0) > 0.0005 }) {
             received[speaker, default: (0, 0)].loud += 1
         }
         onAudio(speaker, buffer)

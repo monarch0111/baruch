@@ -110,6 +110,8 @@ final class CallLibrary {
             // It may have been renamed or deleted in the meantime.
             guard var latest = self.call(id) else { return nil }
             latest.final = .init(summary)
+            // Only over the name Baruch gave it, not one the user typed.
+            if let title = summary.title, latest.title == SavedCall.title(app: latest.appName, participants: latest.participants) { latest.title = title }
             save(latest)
             return summary
         } catch {

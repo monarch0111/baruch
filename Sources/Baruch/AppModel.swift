@@ -201,7 +201,7 @@ final class AppModel {
             notes: notes.map { .init(followUps: $0.notes.followUps, summary: $0.notes.summary, decisions: $0.notes.decisions) } ?? .init(),
             notesUpdatedAt: session.notesUpdatedAt, isUpdatingNotes: notes?.isUpdatingNotes ?? false, hasClaude: notes != nil,
             transcript: session.lines.map { .init(id: $0.id, side: $0.speaker == .me ? .me : .them, time: $0.time, text: $0.text, isFinal: $0.isFinal) },
-            problems: problems)
+            problems: problems, endsAt: session.endsAt)
     }
 
     var levels: AudioLevels { AudioLevels(me: session.level[.me] ?? 0, them: session.level[.them] ?? 0) }
@@ -213,7 +213,8 @@ final class AppModel {
             updateNotes: { [self] in Task { await session.notes?.updateNotes() } },
             answerAutomatically: { [self] in session.answersAutomatically = $0 },
             copy: { Self.copy($0) },
-            fix: { [self] in fix($0) })
+            fix: { [self] in fix($0) },
+            keepListening: { [self] in session.keepListening() })
     }
 
     private func callEnded() {
@@ -253,12 +254,14 @@ final class AppModel {
                 BaruchUI.ActionItem(id: UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, UInt8(index >> 8 & 255), UInt8(index & 255))),
                                     task: item.task, owner: item.owner, due: item.due)
             },
-            transcript: call.transcript.map { .init(id: $0.id, side: $0.isMe ? .me : .them, time: $0.time, text: $0.text) })
+            transcript: call.readable.map { .init(id: $0.id, side: $0.isMe ? .me : .them, time: $0.time, text: $0.text) })
     }
 
     func reportActions(_ id: UUID) -> CallReportActions {
         CallReportActions(
-            copyMarkdown: { [self] in library.call(id).map { Self.copy($0.markdown) } },
+            copy: { [self] in library.call(id).map(Self.copy) },
+            email: { [self] in if let url = library.call(id)?.email { NSWorkspace.shared.open(url) } },
+            shared: { [self] in library.call(id)?.plainText ?? "" },
             exportMarkdown: { [self] in export(id) },
             retry: { [self] in Task { await library.writeNotes(for: id) } },
             delete: { [self] in deleting = library.call(id) },
@@ -280,6 +283,13 @@ final class AppModel {
             guard response == .OK, let url = panel.url else { return }
             do { try call.markdown.write(to: url, atomically: true, encoding: .utf8) } catch { NSAlert(error: error).runModal() }
         }
+    }
+
+    /// With formatting for apps that take it, such as Gmail and Docs, and plain for the rest.
+    private static func copy(_ call: SavedCall) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(call.html, forType: .html)
+        NSPasteboard.general.setString(call.plainText, forType: .string)
     }
 
     private static func copy(_ text: String) {

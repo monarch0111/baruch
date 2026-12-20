@@ -31,7 +31,11 @@ struct SavedCall: Codable, Equatable, Identifiable, Sendable {
         var summary: String
         var decisions: [String]
         var actionItems: [Item]
+        /// Words that were misheard. The transcript keeps what was heard; these are applied when it's shown.
+        var corrections: [Fix]?
     }
+
+    struct Fix: Codable, Equatable, Sendable { var heard, meant: String }
 
     var id: UUID
     var title: String
@@ -57,11 +61,30 @@ extension SavedCall.Notes {
 extension SavedCall.Final {
     init(_ summary: CallSummary) {
         self.init(summary: summary.summary, decisions: summary.decisions,
-                  actionItems: summary.actionItems.map { .init(task: $0.task, owner: $0.owner, due: $0.due) })
+                  actionItems: summary.actionItems.map { .init(task: $0.task, owner: $0.owner, due: $0.due) },
+                  corrections: summary.corrections?.map { .init(heard: $0.heard, meant: $0.meant) })
     }
 }
 
 extension SavedCall {
+    static func title(app: String, participants: [String]) -> String {
+        participants.isEmpty ? "\(app) call" : "Call with \(participants.formatted())"
+    }
+
+    /// The transcript as it is shown: misheard words put right, and one side's lines joined until it pauses.
+    var readable: [Line] {
+        let fixes = (final?.corrections ?? []).map { Correction(heard: $0.heard, meant: $0.meant) }
+        var result: [Line] = [], lastTime = Date.distantPast
+        for var line in transcript {
+            line.text = fixes.reduce(line.text) { $1.applied(to: $0) }
+            if let last = result.last, last.isMe == line.isMe, line.time.timeIntervalSince(lastTime) < 12, last.text.count < 350 {
+                result[result.count - 1].text += " " + line.text
+            } else { result.append(line) }
+            lastTime = line.time
+        }
+        return result
+    }
+
     var notesConfiguration: CallNotes.Configuration {
         .init(language: isHebrew ? .hebrew : .english, background: background, userName: userName, participants: participants)
     }
@@ -79,7 +102,7 @@ extension SavedCall {
         let summary = final?.summary ?? notes.summary
         let decisions = final?.decisions ?? notes.decisions
         let tasks = final?.actionItems.map { [$0.task, $0.owner, $0.due].compactMap { $0 }.joined(separator: " · ") } ?? []
-        return ([appName, participants.joined(separator: ", ")] + [summary] + decisions + tasks + transcript.map(\.text) + [background])
+        return ([appName, participants.joined(separator: ", ")] + [summary] + decisions + tasks + readable.map(\.text) + [background])
             .first(where: has).map { Self.excerpt($0, around: query) }
     }
 
@@ -118,7 +141,7 @@ extension SavedCall {
             if !notes.decisions.isEmpty { parts += [said("## Decisions", "## החלטות"), list(notes.decisions, none: "")] }
         }
         parts.append(said("## Transcript", "## תמלול"))
-        parts += transcript.map { line in
+        parts += readable.map { line in
             let speaker = line.isMe ? said("Me", "אני") : said("Them", "הם")
             return "**\(speaker)** (\(line.time.formatted(.dateTime.hour().minute().second().locale(locale)))): \(line.text)"
         }
@@ -126,6 +149,59 @@ extension SavedCall {
         return parts.joined(separator: "\n\n")
             .replacingOccurrences(of: "](", with: "] (")
             .replacingOccurrences(of: "<", with: "&lt;") + "\n"
+    }
+
+    // MARK: Sharing
+
+    /// The notes without the transcript: what someone else would want to get.
+    private var sections: [(title: String?, lines: [String])] {
+        func said(_ english: String, _ hebrew: String) -> String { isHebrew ? hebrew : english }
+        let locale = Locale(identifier: isHebrew ? "he_IL" : "en_US")
+        let summary = (final?.summary ?? notes.summary).split(whereSeparator: \.isNewline).map(String.init)
+        let tasks = (final?.actionItems ?? []).map { item in
+            // "Me" means nothing to whoever gets it.
+            let isMine = ["Me", "אני"].contains(item.owner ?? "") && !userName.isEmpty
+            let details = [isMine ? userName : item.owner, item.due].compactMap { $0 }.joined(separator: ", ")
+            return "- \(item.task)" + (details.isEmpty ? "" : " (\(details))")
+        }
+        return [
+            (nil, [began.formatted(.dateTime.day().month(.wide).year().locale(locale))]),
+            (nil, summary),
+            (said("Action items", "משימות"), tasks),
+            (said("Decisions", "החלטות"), (final?.decisions ?? notes.decisions).map { "- \($0)" }),
+        ].filter { !$0.1.isEmpty }
+    }
+
+    var plainText: String {
+        ([title] + sections.map { ($0.title.map { [$0] } ?? []).joined() + ($0.title == nil ? "" : "\n") + $0.lines.joined(separator: "\n") })
+            .joined(separator: "\n\n").replacingOccurrences(of: "\n- ", with: "\n• ") + "\n"
+    }
+
+    /// The same with headings and lists, for pasting into an email or document.
+    var html: String {
+        func safe(_ text: some StringProtocol) -> String {
+            text.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;")
+        }
+        let body = sections.map { section in
+            var html = section.title.map { "<h3>\(safe($0))</h3>" } ?? "", isList = false
+            for line in section.lines {
+                let isPoint = line.hasPrefix("- ")
+                if isPoint != isList { html += isPoint ? "<ul>" : "</ul>" }
+                isList = isPoint
+                html += isPoint ? "<li>\(safe(line.dropFirst(2)))</li>" : "<p>\(safe(line))</p>"
+            }
+            return html + (isList ? "</ul>" : "")
+        }.joined()
+        return "<meta charset=\"utf-8\"><div dir=\"\(isHebrew ? "rtl" : "ltr")\"><h2>\(safe(title))</h2>\(body)</div>"
+    }
+
+    /// Opens a new message in whatever app the Mac uses for email. Nil if it can't be written as a link.
+    var email: URL? {
+        // Everything but letters and digits is escaped, so nothing said on a call can add a recipient.
+        let allowed = CharacterSet(charactersIn: "a"..."z").union(.init(charactersIn: "A"..."Z")).union(.init(charactersIn: "0"..."9"))
+        func escaped(_ text: String) -> String? { text.addingPercentEncoding(withAllowedCharacters: allowed) }
+        guard let subject = escaped(title), let body = escaped(plainText.replacingOccurrences(of: "\n", with: "\r\n")) else { return nil }
+        return URL(string: "mailto:?subject=\(subject)&body=\(body)")
     }
 
     /// A name for the exported file.

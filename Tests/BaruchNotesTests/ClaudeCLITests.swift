@@ -87,6 +87,25 @@ struct ClaudeCLITests {
         #expect(ClaudeCLI.search(["/nowhere"]) == nil)
     }
 
+    @Test func usesTheCommandThatIsReady() async throws {
+        let fake = try FakeClaude(FakeClaude.result("Hi"))
+        let request = ClaudeCLI.Request(instructions: "Be brief", prompt: "Hello there")
+        fake.cli.prepare(request)
+        fake.cli.prepare(request)  // One is enough.
+        #expect(await eventually { !fake.saved("arguments").isEmpty })
+        #expect(fake.saved("input").isEmpty)
+        #expect(try await fake.cli.run(request).text == "Hi")
+        #expect(fake.runs == 1 && fake.saved("input").contains("Hello there"))
+        #expect(try await fake.cli.run(request).text == "Hi")  // None is ready, so it starts one.
+        #expect(fake.runs == 2)
+
+        fake.cli.prepare(request)
+        #expect(await eventually { !fake.saved("pid", run: 3).isEmpty })
+        let pid = try #require(pid_t(fake.saved("pid", run: 3).trimmingCharacters(in: .whitespacesAndNewlines)))
+        fake.cli.stopWaiting()
+        #expect(await eventually { kill(pid, 0) != 0 })
+    }
+
     @Test func timesOutAndStopsTheCommand() async throws {
         let fake = try FakeClaude("exec sleep 60")
         var request = request

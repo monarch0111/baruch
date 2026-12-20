@@ -104,7 +104,43 @@ public struct ActionItem: Equatable, Sendable, Codable {
     public var due: String?
 }
 
+/// A word or two that speech recognition got wrong.
+public struct Correction: Equatable, Sendable, Codable {
+    public var heard: String
+    public var meant: String
+    public init(heard: String, meant: String) { (self.heard, self.meant) = (heard, meant) }
+
+    public func applied(to text: String) -> String {
+        var text = text, from = text.startIndex
+        while let range = Self.range(of: heard, in: text, from: from) {
+            // A capital at the start of a sentence stays one.
+            let isCapital = text[range.lowerBound].isUppercase && heard.first?.isLowercase == true
+            let new = isCapital ? meant.prefix(1).uppercased() + meant.dropFirst() : meant
+            let start = text.distance(from: text.startIndex, to: range.lowerBound)
+            text.replaceSubrange(range, with: new)
+            from = text.index(text.startIndex, offsetBy: start + new.count)
+        }
+        return text
+    }
+
+    /// Whole words only, so "bat" isn't found in "battery".
+    static func range(of words: String, in text: String, from: String.Index? = nil) -> Range<String.Index>? {
+        guard !words.isEmpty else { return nil }
+        var start = from ?? text.startIndex
+        while let range = text.range(of: words, options: .caseInsensitive, range: start..<text.endIndex) {
+            let before = range.lowerBound > text.startIndex ? text[text.index(before: range.lowerBound)] : " "
+            let after = range.upperBound < text.endIndex ? text[range.upperBound] : " "
+            if !before.isLetter, !before.isNumber, !after.isLetter, !after.isNumber { return range }
+            start = range.upperBound
+        }
+        return nil
+    }
+}
+
 public struct CallSummary: Equatable, Sendable, Codable {
+    /// What to call this call in a list. Nil when nothing in it says.
+    public var title: String?
+    public var corrections: [Correction]?
     public var summary = ""
     public var decisions: [String] = []
     public var actionItems: [ActionItem] = []

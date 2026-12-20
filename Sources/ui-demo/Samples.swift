@@ -53,7 +53,7 @@ import SwiftUI
             "Who decides at the end of the two weeks if we switch everyone over?",
             "Does the postcode lookup fail in specific countries?",
         ],
-        summary: "Reviewing beta results for the new checkout. Numbers are better than expected, but people drop off at the address step on mobile. The likely cause is the postcode lookup timing out on slow connections.",
+        summary: "- Beta: numbers are better than expected\n- Mobile: people drop off at the address step\n- Likely cause: postcode lookup times out on slow connections",
         decisions: ["Run the old and new checkout side by side for two weeks.", "Let people type their address by hand."])
 
     // MARK: Live, Hebrew
@@ -78,7 +78,7 @@ import SwiftUI
             "מי מחליט בסוף השבועיים אם מעבירים את כולם?",
             "Tom, האם ה-API של המיקוד נכשל רק במדינות מסוימות?",
         ],
-        summary: "עוברים על תוצאות הבטא של ה-checkout החדש. הנתונים טובים מהצפוי, אבל במובייל אנשים נוטשים בשלב הכתובת. הסיבה הסבירה: ה-API של המיקוד מחזיר timeout בחיבורים איטיים.",
+        summary: "- בטא: הנתונים טובים מהצפוי\n- מובייל: אנשים נוטשים בשלב הכתובת\n- Timeout: ה-API של המיקוד נכשל בחיבורים איטיים",
         decisions: ["להריץ את ה-checkout הישן והחדש במקביל שבועיים.", "Checkout ידני: לאפשר הקלדת כתובת בלי חיפוש מיקוד."])
 
     /// The same lines, timed from when the report says the call began.
@@ -141,7 +141,7 @@ import SwiftUI
 
     static let report = CallReport(
         title: "Checkout redesign review", appName: "Google Chrome", date: day(0, 10, 0), duration: 1930,
-        summary: "The beta of the new checkout did better than expected: conversion went from 2.1% to 2.8% across 340 users. The weak point is the address step on mobile, where the postcode lookup times out on slow connections. The new checkout will run next to the old one for two weeks before anyone decides on a full switch.",
+        summary: "Dana, Maya and Tom reviewed the beta of the new checkout, which did better than expected.\n- Conversion went from 2.1% to 2.8% across 340 users\n- On mobile, people drop off at the address step, where the postcode lookup times out on slow connections\n- Still open: who decides on the full switch after two weeks",
         decisions: ["Run the old and new checkout side by side for two weeks.", "Let people type their address by hand.", "Leave the database upgrade until after launch."],
         actionItems: [
             ActionItem(task: "Add manual address entry to the mobile checkout", owner: "Tom", due: "Thursday"),
@@ -152,7 +152,7 @@ import SwiftUI
 
     static let reportHebrew = CallReport(
         title: "סקירת ה-checkout החדש", appName: "Zoom", date: day(0, 9, 0), duration: 1500,
-        summary: "הבטא של ה-checkout החדש הצליחה מהצפוי: ההמרה עלתה מ-2.1% ל-2.8% אצל 340 משתמשים. נקודת החולשה היא שלב הכתובת במובייל, שבו ה-API של המיקוד מחזיר timeout בחיבורים איטיים. שתי הגרסאות ירוצו במקביל שבועיים לפני שמחליטים על מעבר מלא.",
+        summary: "דנה, מאיה ו-Tom עברו על הבטא של ה-checkout החדש, שהצליחה מהצפוי.\n- ההמרה עלתה מ-2.1% ל-2.8% אצל 340 משתמשים\n- במובייל אנשים נוטשים בשלב הכתובת, שבו ה-API של המיקוד מחזיר timeout\n- עדיין פתוח: מי מחליט על המעבר המלא",
         decisions: ["להריץ את ה-checkout הישן והחדש במקביל שבועיים.", "לאפשר הקלדת כתובת ידנית.", "PostgreSQL 17: דוחים את השדרוג לאחרי ההשקה."],
         actionItems: [
             ActionItem(task: "להוסיף הקלדת כתובת ידנית ל-checkout במובייל", owner: "Tom", due: "יום חמישי"),

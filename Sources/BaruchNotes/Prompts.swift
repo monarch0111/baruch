@@ -39,8 +39,9 @@ enum Prompts {
         \(common(language))
 
         Update the running notes with the new part of the transcript.
-        - summary: the whole call so far in at most 5 sentences of up to 15 words, newest topic last, to be read at a \
-        glance. As the call goes on, shorten older topics and drop small details. Leave out anything already listed \
+        - summary: the whole call so far as 2 to 5 points, each on its own line starting with "- ", newest topic last, to be \
+        read at a glance. Each is one fact or topic of at most 14 words, starting with what it is about; short phrases are \
+        fine. As the call goes on, merge older points and drop small details. Leave out anything already listed \
         under decisions. Only include what was said.
         - decisions: every decision so far, one short sentence each. Keep the earlier ones word for word unless the \
         call changed them. \(decisionRule) Leave it empty if there are none.
@@ -100,9 +101,12 @@ enum Prompts {
         around the gaps must not claim anything either, for example that the user is flexible or agrees.
         - Some questions only the user can decide, such as whether a date suits them, or whether they accept a \
         proposal, an invitation or a task. If neither the background nor the transcript settles it, don't choose for \
-        them and don't hedge. Give one short reply for each choice on its own line, starting with \
-        \(language == .hebrew ? "\"כן:\" and \"לא:\"" : "\"Yes:\" and \"No:\""), without reasons or facts you don't have. \
-        After the label, go straight to the point instead of repeating yes or no.
+        them and don't hedge. If it can be answered with yes or no, give one short reply for each on its own line, starting with \
+        \(language == .hebrew ? "\"כן:\" and \"לא:\"" : "\"Yes:\" and \"No:\""), without reasons or facts you don't have; \
+        after the label, go straight to the point instead of repeating yes or no. If it offers options, give one line for \
+        each, starting with the option and a colon. If it asks which, when or how much, yes and no don't fit, even when it is \
+        worded like "is there a day that suits you": give one sentence with "..." for their own choice, then, on its own line, \
+        one way to leave it open.
         - General knowledge is fine when you are confident of it.
         """
     }
@@ -196,8 +200,12 @@ enum Prompts {
         \(common(language))
 
         The call is over. Write its final notes from the whole transcript.
-        - summary: what the call was about, what was said and where things stand, in 3 to 8 sentences. \
-        Write about the user in the third person, by name if it is known.
+        - title: what the call was about, in 2 to 6 words, as it would be listed in a calendar, with the other side's \
+        name or role if it was said. null if too little was said.
+        - summary: first one sentence of at most 25 words saying who talked about what and where it stands. Then the main points \
+        to know later, each on its own line starting with "- ": 2 to 7 of them, fewer for a short call, at most 20 words each, \
+        one fact or topic per point, with the numbers and dates that were said, and what is still open. Don't repeat decisions \
+        and action items there. Write about the user in the third person, by first name if it is known.
         - decisions: \(decisionRule) If a decision was later changed, give only the final one.
         - actionItems: things a particular person or side agreed or was asked to do after the call and didn't turn \
         down. An idea nobody took on is not an action item.
@@ -206,13 +214,18 @@ enum Prompts {
         or "\(language == .hebrew ? "הם" : "Them")" for the other side. null if it isn't clear who does it.
           - due: the date or time in the words used on the call, such as "\(language == .hebrew ? "עד יום חמישי" : "by Thursday")". \
         null if none was said. Never work one out.
+        - corrections: words that speech recognition clearly got wrong in the transcript. heard: the 1 to 4 wrong words exactly \
+        as written there; meant: what was really said. Only when the rest of the call or the background leaves no doubt, \
+        as when the right term is used elsewhere. Each is replaced everywhere in the transcript, so leave out words that are right in \
+        other places. Never correct grammar, style, filler words, or a fact someone got wrong.
         Empty lists are normal. Many calls have no decisions or action items, so don't stretch a remark into one.
         """
     }
 
     static let summarySchema = """
-        {"type":"object","additionalProperties":false,"required":["summary","decisions","actionItems"],"properties":{\
-        "summary":{"type":"string"},"decisions":{"type":"array","items":{"type":"string"}},\
+        {"type":"object","additionalProperties":false,"required":["title","summary","decisions","actionItems","corrections"],"properties":{\
+        "title":{"type":["string","null"]},"corrections":{"type":"array","items":{"type":"object","additionalProperties":false,\
+        "required":["heard","meant"],"properties":{"heard":{"type":"string"},"meant":{"type":"string"}}}},"summary":{"type":"string"},"decisions":{"type":"array","items":{"type":"string"}},\
         "actionItems":{"type":"array","items":{"type":"object","additionalProperties":false,\
         "required":["task","owner","due"],"properties":{"task":{"type":"string"},\
         "owner":{"type":["string","null"]},"due":{"type":["string","null"]}}}}}}

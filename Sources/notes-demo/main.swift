@@ -46,10 +46,12 @@ do {
     let cli = try await ClaudeCLI.find()
     guard try await cli.account().isLoggedIn else { throw ClaudeError.notLoggedIn }
 
-    let call = CallNotes(cli: cli, configuration: .init(
+    var configuration = CallNotes.Configuration(
         language: language, background: background, userName: options["name"] ?? "",
         participants: (options["participants"] ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) },
-        interval: .seconds(interval / speed)))
+        interval: .seconds(interval / speed))
+    configuration.keepsClaudeReady = true
+    let call = CallNotes(cli: cli, configuration: configuration)
     if let slide = options["slide"] { call.show(Slide(jpeg: try Data(contentsOf: URL(filePath: slide)))) }
     call.start()
 
@@ -114,7 +116,8 @@ do {
     let started = ContinuousClock.now
     let summary = try await call.finish()
     print("(took \(String(format: "%.1f", (ContinuousClock.now - started).seconds)) s)\n")
-    let markdown = summary.markdown(title: "Call", date: first.time, language: language)
+    for fix in summary.corrections ?? [] { print("misheard: \(fix.heard) -> \(fix.meant)") }
+    let markdown = summary.markdown(title: summary.title ?? "Call", date: first.time, language: language)
     print(markdown)
     if let file = options["markdown"] { try markdown.write(toFile: file, atomically: true, encoding: .utf8) }
     print("\(call.usage.calls) Claude calls, \(call.usage.inputTokens) tokens in, \(call.usage.outputTokens) out, "

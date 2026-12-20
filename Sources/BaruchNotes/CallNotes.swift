@@ -14,17 +14,20 @@ public final class CallNotes {
         public var participants: [String]
         public var interval: Duration
         /// The least time between updates of the hints for a big question.
-        public var hintInterval = Duration.seconds(10)
+        public var hintInterval = Duration.seconds(7)
         public var answersAutomatically: Bool
+        /// Keeps a `claude` started for the next answer, for a live call where half a second matters.
+        public var keepsClaudeReady: Bool
 
         public init(language: NotesLanguage, background: String = "", userName: String = "",
-                    participants: [String] = [], interval: Duration = .seconds(120), answersAutomatically: Bool = true) {
+                    participants: [String] = [], interval: Duration = .seconds(120), answersAutomatically: Bool = true, keepsClaudeReady: Bool = false) {
             self.language = language
             self.background = background
             self.userName = userName
             self.participants = participants
             self.interval = interval
             self.answersAutomatically = answersAutomatically
+            self.keepsClaudeReady = keepsClaudeReady
         }
     }
 
@@ -68,6 +71,13 @@ public final class CallNotes {
     public func start() {
         guard !isOver else { return }
         startTimer()
+        getReady()
+    }
+
+    private func getReady() {
+        guard configuration.keepsClaudeReady, !isOver else { return }
+        if answersAutomatically { cli.prepare(.init(instructions: Prompts.answerInstructions(configuration.language), prompt: "")) }
+        if followed != nil { cli.prepare(.init(instructions: Prompts.hintsInstructions(configuration.language), prompt: "")) }
     }
 
     /// Adds a finished line. Lines may arrive slightly out of order.
@@ -147,7 +157,13 @@ public final class CallNotes {
             prompt: Prompts.summaryPrompt(background: configuration.background, userName: configuration.userName,
                                           participants: configuration.participants, transcript: lines, slides: slideTexts),
             jsonSchema: Prompts.summarySchema, effort: .high, timeout: .seconds(240)))
+        summary.title = summary.title?.cleaned()
         summary.decisions = summary.decisions.cleaned()
+        // Only what is really in the transcript, and never a whole sentence: this repairs words, it doesn't rewrite.
+        summary.corrections = summary.corrections?.filter { fix in
+            !fix.meant.isEmpty && fix.heard != fix.meant && fix.heard.split(separator: " ").count <= 4
+                && lines.contains { Correction.range(of: fix.heard, in: $0.text) != nil }
+        }
         summary.actionItems = summary.actionItems.compactMap { item in
             guard let task = item.task.cleaned() else { return nil }
             return ActionItem(task: task, owner: item.owner?.cleaned(), due: item.due?.cleaned())
@@ -163,6 +179,7 @@ public final class CallNotes {
         notesRun?.cancel()
         for id in answerRuns.keys { discard(id) }
         stopFollowing()
+        cli.stopWaiting()
     }
 
     // MARK: Private
@@ -275,6 +292,7 @@ public final class CallNotes {
                 for try await part in cli.stream(request) {
                     // A newer try has the same id, so a cancelled one must not touch anything.
                     try Task.checkCancellation()
+                    getReady()
                     switch part {
                     case .text(let text):
                         entry.text += text
@@ -337,6 +355,7 @@ public final class CallNotes {
         stopFollowing()
         guard !isOver else { return }
         followed = Followed(id: id)
+        getReady()
     }
 
     private func stopFollowing() {
@@ -377,6 +396,7 @@ public final class CallNotes {
             jpeg: slide?.jpeg, timeout: .seconds(40)))
         try Task.checkCancellation()
         usage += reply.usage
+        getReady()
         followed?.updated = .now
         followed?.failures = 0
         let text = reply.text.trimmingCharacters(in: .whitespacesAndNewlines)

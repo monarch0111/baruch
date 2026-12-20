@@ -9,21 +9,24 @@ public struct LiveCallActions {
     var pause, resume: (@MainActor () -> Void)?
     var share: (@MainActor (ShareSource.ID?) -> Void)?
     var setLanguage: (@MainActor (LanguageSetting) -> Void)?
+    var keepListening: @MainActor () -> Void
 
     /// `share(nil)` means the user stopped presenting.
     public init(stop: @escaping @MainActor () -> Void, answerNow: @escaping @MainActor () -> Void, updateNotes: @escaping @MainActor () -> Void,
                 answerAutomatically: @escaping @MainActor (Bool) -> Void, copy: @escaping @MainActor (String) -> Void,
                 fix: @escaping @MainActor (Problem) -> Void,
                 pause: (@MainActor () -> Void)? = nil, resume: (@MainActor () -> Void)? = nil,
-                share: (@MainActor (ShareSource.ID?) -> Void)? = nil, setLanguage: (@MainActor (LanguageSetting) -> Void)? = nil) {
+                share: (@MainActor (ShareSource.ID?) -> Void)? = nil, setLanguage: (@MainActor (LanguageSetting) -> Void)? = nil,
+                keepListening: @escaping @MainActor () -> Void = {}) {
+        self.keepListening = keepListening
         (self.stop, self.answerNow, self.updateNotes, self.answerAutomatically) = (stop, answerNow, updateNotes, answerAutomatically)
         (self.copy, self.fix) = (copy, fix)
         (self.pause, self.resume, self.share, self.setLanguage) = (pause, resume, share, setLanguage)
     }
 }
 
-/// The call while it runs: an answer when there is one, then the summary and questions to ask. Everything else is in the
-/// menu or behind the last line heard. The answer is at the top and grows downwards, so its lines stay put while it is
+/// The call while it runs, with what to say now at the top: the answer while a question is open, then questions to ask.
+/// Once answered, the answer folds to one line. The summary comes last. Everything else is in the menu or behind the last line heard. The answer is at the top and grows downwards, so its lines stay put while it is
 /// written. Notes hold still while scrolled.
 public struct LivePanelView: View {
     let call: LiveCall
@@ -33,12 +36,19 @@ public struct LivePanelView: View {
     /// The earlier answer being looked at; nil follows the latest.
     @State private var heldAnswer: SuggestedAnswer.ID?
     @State private var height: CGFloat = 740
+    /// The answer shown as one line, because the user has replied.
+    @State private var foldedAnswer: SuggestedAnswer.ID?
+    /// Opened again by the user, so it stays open.
+    @State private var openedAnswer: SuggestedAnswer.ID?
+    private let foldDelay: Double
+    private struct FoldKey: Equatable { let id: UUID, isSpent: Bool }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public enum Tab: Sendable { case notes, transcript }
 
     /// `levels` is a closure because it changes many times a second: only the meters read it, so only they redraw.
-    public init(_ call: LiveCall, levels: @escaping @MainActor () -> AudioLevels, tab: Tab = .notes, actions: LiveCallActions) {
+    public init(_ call: LiveCall, levels: @escaping @MainActor () -> AudioLevels, tab: Tab = .notes, foldDelay: Double = 5, actions: LiveCallActions) {
+        self.foldDelay = foldDelay
         (self.call, self.levels, self.actions) = (call, levels, actions)
         self._tab = State(initialValue: tab)
     }
@@ -50,19 +60,34 @@ public struct LivePanelView: View {
                 ForEach(call.problems, id: \.self) {
                     ProblemBanner($0, compact: true, onFix: actions.fix).padding(.horizontal, 12).padding(.bottom, 10)
                 }
+                if let endsAt = call.endsAt { ending(at: endsAt).padding(.horizontal, 12).padding(.bottom, 10) }
                 if let index = answerIndex {
-                    AnswerCard(answer: call.answers[index], isCurrent: index == currentIndex, maxHeight: height * 0.5, copy: actions.copy) { heldAnswer = nil }
-                        .padding(.horizontal, 12).padding(.bottom, 14)
+                    let answer = call.answers[index]
+                    Group {
+                        if foldedAnswer == answer.id, heldAnswer == nil {
+                            FoldedAnswer(answer: answer) { foldedAnswer = nil; openedAnswer = answer.id }
+                        } else {
+                            AnswerCard(answer: answer, isCurrent: index == currentIndex, maxHeight: height * 0.5, copy: actions.copy) { heldAnswer = nil }
+                        }
+                    }
+                    .padding(.horizontal, 12).padding(.bottom, 12)
+                    // The user may still be reading it out, so it waits a little after they start talking.
+                    .task(id: FoldKey(id: answer.id, isSpent: answer.isSpent)) {
+                        guard answer.isSpent, openedAnswer != answer.id else { return }
+                        try? await Task.sleep(for: .seconds(foldDelay))
+                        if !Task.isCancelled { foldedAnswer = answer.id }
+                    }
                 }
                 if tab == .notes {
-                    NotesTab(call: call).frame(maxHeight: .infinity)
                     if !call.notes.followUps.isEmpty { FollowUps(items: Array(call.notes.followUps.prefix(2))) }
+                    NotesTab(call: call).frame(maxHeight: .infinity)
                 } else {
                     TranscriptTab(lines: call.transcript).frame(maxHeight: .infinity)
                 }
             }
             .frame(maxWidth: 640).frame(maxWidth: .infinity)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: answerIndex)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: foldedAnswer)
             footer
         }
         .frame(minWidth: 320, idealWidth: 360, minHeight: 420, idealHeight: 740)
@@ -79,6 +104,21 @@ public struct LivePanelView: View {
     private func stepAnswer(by step: Int) {
         guard let index = answerIndex, call.answers.indices.contains(index + step) else { return }
         heldAnswer = index + step == currentIndex ? nil : call.answers[index + step].id
+    }
+
+    private func ending(at date: Date) -> some View {
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text("The call seems to be over").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.text)
+                Text("Writing the notes in \(Text(timerInterval: Date.now...max(date, .now), countsDown: true, showsHours: false).monospacedDigit())")
+                    .font(.system(size: 11)).foregroundStyle(Theme.muted)
+            }
+            Spacer(minLength: 4)
+            Button("Keep listening", action: actions.keepListening).buttonStyle(PillButtonStyle())
+        }
+        .padding(.leading, 14).padding(.trailing, 8).padding(.vertical, 8)
+        .card()
+        .accessibilityElement(children: .contain)
     }
 
     // MARK: Header
@@ -192,6 +232,30 @@ private struct LevelMeters: View {
 }
 
 // MARK: Suggested answer
+
+/// An answer the user has used, out of the way but one click from coming back.
+private struct FoldedAnswer: View {
+    let answer: SuggestedAnswer
+    let open: @MainActor () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: 8) {
+                Image(systemName: "checkmark").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.brandText)
+                Text(answer.question ?? answer.text).font(.system(size: 11)).foregroundStyle(Theme.muted).lineLimit(1)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(Theme.muted)
+            }
+            .directed(by: answer.question ?? answer.text)
+            .padding(.horizontal, 12).frame(height: 30)
+            .background(Theme.fill, in: .rect(cornerRadius: 10, style: .continuous))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .help("Show this answer again")
+        .accessibilityLabel("Answered: \(answer.question ?? answer.text)")
+    }
+}
 
 /// As tall as what it says, up to `maxHeight`: one line for a quick question, a list of hints for a big one.
 private struct AnswerCard: View {
@@ -312,16 +376,12 @@ private struct NotesTab: View {
                     Text(call.hasClaude ? "The first summary comes after about a minute." : "The summary starts once Claude is ready. The transcript is being saved.")
                         .font(.system(size: 13)).foregroundStyle(Theme.muted)
                 } else {
-                    Text(shown.summary)
-                        .font(.system(size: 13)).foregroundStyle(Theme.text).lineSpacing(3)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
-                        .directed(by: shown.summary)
+                    section("So far") { SummaryText(text: shown.summary, spacing: 6) }
                 }
                 if !shown.decisions.isEmpty { section("Decided") { BulletList(items: shown.decisions, size: 12) } }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 16).padding(.top, 2).padding(.bottom, 16)
+            .padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 16)
         }
         .scrollPosition($scroll)
         .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 8 } action: { _, scrolled in
@@ -348,7 +408,7 @@ private struct NotesTab: View {
     }
 }
 
-/// Questions the user could ask. Outside the notes' scroll view, so a long summary never pushes them out of sight.
+/// Questions the user could ask, right under the answer, since both are things to say.
 private struct FollowUps: View {
     let items: [String]
 
@@ -357,14 +417,14 @@ private struct FollowUps: View {
             SectionLabel("You could ask")
             ForEach(Array(items.enumerated()), id: \.offset) { _, text in
                 Text(text)
-                    .font(.system(size: 12)).foregroundStyle(Theme.body).lineSpacing(2)
+                    .font(.system(size: 13)).foregroundStyle(Theme.text).lineSpacing(2)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
                     .directed(by: text)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 16).padding(.vertical, 8)
+        .padding(.horizontal, 16).padding(.top, 2).padding(.bottom, 14)
         .environment(\.blockLanguage, CallTextDirection.language(of: items))
     }
 }
