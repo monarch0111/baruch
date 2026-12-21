@@ -65,6 +65,14 @@ public final class CallNotes {
         set { configuration.language = newValue }
     }
     private var lines: [TranscriptLine] = []
+
+    /// Says who on the other side said which lines, as Baruch works it out during the call.
+    public func name(_ names: [UUID: String]) {
+        for i in lines.indices where lines[i].speaker == .them {
+            let name = names[lines[i].id]
+            if lines[i].name != name { lines[i].name = name }
+        }
+    }
     private var linesInNotes: Set<UUID> = []
     private var slide: Slide?
     private var slideIsInNotes = true

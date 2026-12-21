@@ -2,20 +2,20 @@ import AVFoundation
 import Foundation
 
 /// Audio between two pauses, at an even loudness.
-struct SpeechClip: Sendable {
+public struct SpeechClip: Sendable {
     /// 16 kHz mono.
-    let samples: [Float]
+    public let samples: [Float]
     /// Seconds from the start of the audio.
-    let start: Double
-    let began: Date
+    public let start: Double
+    public let began: Date
     /// No audio: eight seconds have passed since the last clip without another.
-    var isLull: Bool { samples.isEmpty }
-    var end: Double { start + Double(samples.count) / Double(ClipCutter.rate) }
+    public var isLull: Bool { samples.isEmpty }
+    public var end: Double { start + Double(samples.count) / Double(ClipCutter.rate) }
 }
 
 /// Turns recorded buffers into a stream of clips. Clips stay in memory only.
-final class ClipFeed: @unchecked Sendable {
-    let clips: AsyncStream<SpeechClip>
+public final class ClipFeed: @unchecked Sendable {
+    public let clips: AsyncStream<SpeechClip>
 
     private let output: AsyncStream<SpeechClip>.Continuation
     private let target = AVAudioFormat(standardFormatWithSampleRate: Double(ClipCutter.rate), channels: 1)!
@@ -30,9 +30,9 @@ final class ClipFeed: @unchecked Sendable {
     private var waitingSound = 0.0
     private var secondsPerClip = 1.0
 
-    init() { (clips, output) = AsyncStream.makeStream(of: SpeechClip.self) }
+    public init() { (clips, output) = AsyncStream.makeStream(of: SpeechClip.self) }
 
-    func add(_ buffer: AVAudioPCMBuffer) throws {
+    public func add(_ buffer: AVAudioPCMBuffer) throws {
         lock.lock(); defer { lock.unlock() }
         guard !ended else { return }
         let samples = try resample(buffer)
@@ -49,7 +49,7 @@ final class ClipFeed: @unchecked Sendable {
     }
 
     /// The reader calls this after each clip, with when it began working on it.
-    func done(_ clip: SpeechClip, since start: ContinuousClock.Instant) {
+    public func done(_ clip: SpeechClip, since start: ContinuousClock.Instant) {
         guard !clip.isLull else { return }
         let took = (ContinuousClock.now - start) / .seconds(1)
         lock.withLock {
@@ -59,7 +59,7 @@ final class ClipFeed: @unchecked Sendable {
         }
     }
 
-    func finish() {
+    public func finish() {
         lock.lock(); defer { lock.unlock() }
         guard !ended else { return }
         ended = true

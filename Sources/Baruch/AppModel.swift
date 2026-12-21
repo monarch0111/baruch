@@ -214,7 +214,9 @@ final class AppModel {
             answers: notes?.answers.map(SuggestedAnswer.init) ?? [], currentAnswerID: notes?.currentAnswerID, answersAutomatically: session.answersAutomatically,
             notes: notes.map { .init(followUps: $0.notes.followUps, summary: $0.notes.summary, decisions: $0.notes.decisions) } ?? .init(),
             notesUpdatedAt: session.notesUpdatedAt, isUpdatingNotes: notes?.isUpdatingNotes ?? false, hasClaude: notes != nil,
-            transcript: session.lines.map { .init(id: $0.id, side: $0.speaker == .me ? .me : .them, time: $0.time, text: $0.text, isFinal: $0.isFinal) },
+            transcript: { let names = session.speakerNames
+                return session.lines.map { .init(id: $0.id, side: $0.speaker == .me ? .me : .them, time: $0.time, text: $0.text,
+                                                 isFinal: $0.isFinal, speaker: names[$0.id]) } }(),
             problems: problems, endsAt: session.endsAt,
             catchingUp: CatchingUp(sound: session.backlog.sound, timeLeft: session.backlog.timeLeft, isOver: session.state == .stopping))
     }
@@ -269,7 +271,7 @@ final class AppModel {
                 BaruchUI.ActionItem(id: UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, UInt8(index >> 8 & 255), UInt8(index & 255))),
                                     task: item.task, owner: item.owner, due: item.due)
             },
-            transcript: call.readable.map { .init(id: $0.id, side: $0.isMe ? .me : .them, time: $0.time, text: $0.text) })
+            transcript: call.readable.map { .init(id: $0.id, side: $0.isMe ? .me : .them, time: $0.time, text: $0.text, speaker: $0.name) })
     }
 
     func reportActions(_ id: UUID) -> CallReportActions {

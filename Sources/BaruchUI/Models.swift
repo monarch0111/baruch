@@ -32,10 +32,17 @@ public struct TranscriptLine: Identifiable, Equatable, Sendable {
     public var isFinal: Bool
     /// What the line was transcribed as, if known. Only helps place short lines such as "OK"; the text decides the rest.
     public var language: SpokenLanguage?
+    /// Who on the other side said it, when Baruch could tell: a name, or "Speaker 2".
+    public var speaker: String?
 
-    public init(id: UUID = UUID(), side: Side, time: Date, text: String, isFinal: Bool = true, language: SpokenLanguage? = nil) {
+    public init(id: UUID = UUID(), side: Side, time: Date, text: String, isFinal: Bool = true, language: SpokenLanguage? = nil,
+                speaker: String? = nil) {
         (self.id, self.side, self.time, self.text, self.isFinal, self.language) = (id, side, time, text, isFinal, language)
+        self.speaker = speaker
     }
+
+    /// What the line is shown under.
+    public var label: String { speaker ?? side.label }
 }
 
 // MARK: Problems

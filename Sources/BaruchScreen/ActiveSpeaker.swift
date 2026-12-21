@@ -56,7 +56,7 @@ public enum ActiveSpeaker {
             }
             let (w, h) = (maxX - minX + 1, maxY - minY + 1)
             // Big enough to be a tile, thin like a frame, and going most of the way round.
-            guard Double(w) >= 0.08 * Double(width), Double(h) >= 0.08 * Double(height) else { continue }
+            guard Double(w) >= 0.04 * Double(width), Double(h) >= 0.04 * Double(height) else { continue }
             let perimeter = 2 * (w + h)
             guard Double(count) < 0.35 * Double(w * h), Double(count) >= 0.6 * Double(perimeter) else { continue }
             guard pixels.sidesCovered(mask, minX, minY, maxX, maxY) >= 3 else { continue }
@@ -72,6 +72,8 @@ public enum ActiveSpeaker {
         let candidates = reading.lines.compactMap { line -> (String, Double)? in
             guard box.insetBy(dx: -0.005, dy: -0.005).contains(CGPoint(x: line.box.midX, y: line.box.midY)) else { return nil }
             var text = line.text.replacing(#/\s*\((host|co-host|me|you|presenting)\)\s*$/#.ignoresCase(), with: "")
+            // Hearings number their speakers: "#13 & 36 - Harriet".
+            text = text.replacing(#/^#?\d+(\s*&\s*\d+)*\s*[-–:]\s*/#, with: "")
             text = text.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
             guard text.count >= 2, text.count <= 40, text.contains(where: \.isLetter),
                   !ignored.contains(text.lowercased()) else { return nil }

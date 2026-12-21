@@ -11,6 +11,8 @@ struct SavedCall: Codable, Equatable, Identifiable, Sendable {
         var isMe: Bool
         var time: Date
         var text: String
+        /// Who on the other side said it, when Baruch could tell. Missing in calls saved before it could.
+        var name: String?
     }
 
     struct Item: Codable, Equatable, Sendable {
@@ -77,7 +79,7 @@ extension SavedCall {
         var result: [Line] = [], lastTime = Date.distantPast
         for var line in transcript {
             line.text = fixes.reduce(line.text) { $1.applied(to: $0) }
-            if let last = result.last, last.isMe == line.isMe, line.time.timeIntervalSince(lastTime) < 12, last.text.count < 350 {
+            if let last = result.last, last.isMe == line.isMe, last.name == line.name, line.time.timeIntervalSince(lastTime) < 12, last.text.count < 350 {
                 result[result.count - 1].text += " " + line.text
             } else { result.append(line) }
             lastTime = line.time
@@ -90,7 +92,7 @@ extension SavedCall {
     }
 
     var linesForNotes: [TranscriptLine] {
-        transcript.map { TranscriptLine(id: $0.id, speaker: $0.isMe ? .me : .them, time: $0.time, text: $0.text) }
+        transcript.map { TranscriptLine(id: $0.id, speaker: $0.isMe ? .me : .them, time: $0.time, text: $0.text, name: $0.name) }
     }
 
     // MARK: Search
@@ -142,7 +144,7 @@ extension SavedCall {
         }
         parts.append(said("## Transcript", "## תמלול"))
         parts += readable.map { line in
-            let speaker = line.isMe ? said("Me", "אני") : said("Them", "הם")
+            let speaker = line.isMe ? said("Me", "אני") : line.name ?? said("Them", "הם")
             return "**\(speaker)** (\(line.time.formatted(.dateTime.hour().minute().second().locale(locale)))): \(line.text)"
         }
         // Nothing said on a call may become a link, an image or HTML in the file.

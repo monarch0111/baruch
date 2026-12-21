@@ -12,13 +12,19 @@ public struct TranscriptLine: Identifiable, Equatable, Sendable, Codable {
     public let speaker: Speaker
     public let time: Date
     public let text: String
+    /// Who on the other side said it, when Baruch could tell: a name, or "Speaker 2" for a voice with no name yet.
+    public var name: String?
 
-    public init(id: UUID = UUID(), speaker: Speaker, time: Date, text: String) {
+    public init(id: UUID = UUID(), speaker: Speaker, time: Date, text: String, name: String? = nil) {
         self.id = id
         self.speaker = speaker
         self.time = time
         self.text = text
+        self.name = name
     }
+
+    /// "Me", "Them", or "Them (Dana)".
+    public var label: String { name.map { "\(speaker.rawValue) (\($0))" } ?? speaker.rawValue }
 
     /// Reads a transcript saved as "[19:50:12] Them: text" lines, skipping anything else.
     public static func parse(_ transcript: String, on day: Date = Date()) -> [TranscriptLine] {
@@ -170,7 +176,7 @@ public struct CallSummary: Equatable, Sendable, Codable {
         if !transcript.isEmpty {
             parts.append(hebrew ? "## תמלול" : "## Transcript")
             parts.append(transcript.map { line in
-                let speaker = hebrew ? (line.speaker == .me ? "אני" : "הם") : line.speaker.rawValue
+                let speaker = line.name ?? (hebrew ? (line.speaker == .me ? "אני" : "הם") : line.speaker.rawValue)
                 return "**\(speaker)** (\(line.time.formatted(.dateTime.hour().minute().second().locale(locale)))): \(line.text)"
             }.joined(separator: "\n\n"))
         }

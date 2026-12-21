@@ -61,11 +61,18 @@ Then quit and reopen Baruch.
 
 ## Who is speaking
 
-The meeting app's sound arrives as one mix, so everyone else on the call is "Them" for now. Work in progress names them from what people say ("thanks, Dana"), checked against the participants you list. On 20 meetings from the [AMI corpus](https://groups.inf.ed.ac.uk/ami/corpus/), with the voices already told apart (which the app can't do yet), it named 29% of lines correctly and none wrongly, leaving the rest as "Speaker 2", "Speaker 3". Reading the highlighted tile in Meet and Zoom is a separate prototype. It isn't in the app yet. See [docs/speakers.md](docs/speakers.md).
+The meeting app's sound arrives as one mix, so Baruch tells the other side apart in two ways, both on your Mac:
+
+- **Voice.** A small voice model ([FluidAudio](https://github.com/FluidInference/FluidAudio)'s CAM++, downloaded the first time, about 30 MB) sorts the other side's speech into voices, shown as "Speaker 2", "Speaker 3".
+- **Tiles.** In Meet and Zoom, while someone on the other side is talking, Baruch takes a picture of the meeting window about once a second, in memory only, and reads the name on the outlined tile. A voice takes that name once two readings agree. A line whose own readings disagree with its voice's name shows what the screen showed, or no name. In a browser this only happens on a tab that looks like a meeting.
+
+On a podcast from YouTube (clean audio), voices were split correctly: Jason's 6 lines as one voice, and Sacks's 21 lines as another, starting right after Jason handed over to him. On a council meeting recorded in Zoom gallery view, the presenter was named on all 22 of his lines, and the chair on hers. One line was labelled wrong, where speech recognition joined one person's question to the other's answer. When the tile readings disagreed, a speaker stayed "Them". Voices are much harder to tell apart when people talk over each other on headset mics: on 6 [AMI](https://groups.inf.ed.ac.uk/ami/corpus/) meetings, about 60% of lines went to the right voice. Turn it off with `defaults write local.baruch.app tellsVoicesApart -bool false`.
+
+Names said aloud ("thanks, Dana") are checked by `SpeakerNamer`, which isn't wired into the app yet. On 20 AMI meetings, with the voices already told apart, it named 29% of lines correctly and none wrongly. See [docs/speakers.md](docs/speakers.md).
 
 ## Privacy
 
-Audio is transcribed on your Mac. The audio isn't uploaded or saved to disk. Transcripts and notes are saved in `~/Library/Application Support/Baruch/Calls` until you delete them. For notes and answers, Baruch sends transcript text, call context and any included slide images to your selected provider. Codex runs in ephemeral mode. Baruch removes temporary slide files after each request. With Claude Code, the optional briefing can also read connected services and local files as described above. Tell people when you're taking notes of a call; in some places the law requires it.
+Audio is transcribed on your Mac, and voices are told apart there too. The audio isn't uploaded or saved to disk, and neither are the pictures of the meeting window used to read names. Transcripts and notes are saved in `~/Library/Application Support/Baruch/Calls` until you delete them. For notes and answers, Baruch sends transcript text, call context and any included slide images to your selected provider. Codex runs in ephemeral mode. Baruch removes temporary slide files after each request. With Claude Code, the optional briefing can also read connected services and local files as described above. Tell people when you're taking notes of a call; in some places the law requires it.
 
 ## Testing without a call
 

@@ -268,11 +268,11 @@ struct TranscriptList: View {
         LazyVStack(alignment: .leading, spacing: 0) {
             ForEach(Array(lines.enumerated()), id: \.element.id) { index, line in
                 // Consecutive lines from one side read as a paragraph group under a single name.
-                let first = index == 0 || lines[index - 1].side != line.side
+                let first = index == 0 || lines[index - 1].label != line.label
                 VStack(alignment: .leading, spacing: 3) {
                     if first {
                         HStack(spacing: 6) {
-                            Text(line.side.label)
+                            Text(line.label)
                                 .font(.system(size: 11, weight: .semibold))
                                 .foregroundStyle(line.side == .me ? Theme.brandText : Theme.text)
                             Text(line.time, format: .dateTime.hour().minute())
@@ -291,7 +291,7 @@ struct TranscriptList: View {
                 .environment(\.blockLanguage, line.language)
                 .padding(.top, index == 0 ? 0 : first ? 14 : 4)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(line.side.label): \(line.text)")
+                .accessibilityLabel("\(line.label): \(line.text)")
             }
         }
     }

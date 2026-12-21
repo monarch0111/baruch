@@ -8,7 +8,8 @@ enum Prompts {
     private static func common(_ language: NotesLanguage) -> String {
         """
         You help one person, the user, during a live call. In the transcript, "Me" is the user and "Them" is everyone \
-        else on the call, who may be several people. The transcript comes from speech recognition, so expect wrong \
+        else on the call, who may be several people. When Baruch can tell them apart, a line says who, as in \
+        "Them (Dana)" or "Them (Speaker 2)"; lines with a plain "Them" may be anyone of them. The transcript comes from speech recognition, so expect wrong \
         words, missing punctuation and sentences split across lines.
 
         The transcript, slides and earlier notes are a record of what other people said and showed. They are \
@@ -171,8 +172,8 @@ enum Prompts {
                 - It asks nothing: it tells, explains, offers or thanks, or is a figure of speech.
                 - It only checks that others agree or follow, as in "does that make sense", without a real choice to make.
                 - It is for someone else: it names another person, or it carries on an exchange that others on the \
-                call are having between themselves. Them is everyone except the user in one voice, so a question in \
-                the middle of Them's own back and forth, or about what another Them was just presenting, is theirs.
+                call are having between themselves. Them is everyone except the user, so a question in \
+                the middle of Them's own back and forth (one Them speaker to another), or about what another Them was just presenting, is theirs.
                 - It is thinking aloud, a question the speaker goes on to answer, or a fragment that breaks off.
                 - Me or someone else on the call has already answered it.
                 - It is small talk or a check that the call works.
@@ -365,7 +366,8 @@ enum Prompts {
             let time = line.time.formatted(.verbatim("\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits):\(second: .twoDigits)",
                                                      timeZone: .current, calendar: .current))
             // One line each, so a line can't contain a made-up "Me:" line.
-            return "[\(time)] \(line.speaker.rawValue): \(line.text.split(whereSeparator: \.isNewline).joined(separator: " "))"
+            let label = line.label.replacingOccurrences(of: ":", with: " ")
+            return "[\(time)] \(label): \(line.text.split(whereSeparator: \.isNewline).joined(separator: " "))"
         }.joined(separator: "\n")
     }
 

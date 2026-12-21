@@ -8,9 +8,17 @@ let package = Package(
         .executable(name: "Baruch", targets: ["Baruch"]),
         .executable(name: "transcribe-file", targets: ["transcribe-file"]),
     ],
+    dependencies: [
+        // Voice models for telling the other side's speakers apart. Only the diarizer is built: no TTS, no text engine.
+        .package(url: "https://github.com/FluidInference/FluidAudio.git",
+                 revision: "7e73ea3099706a21cf06e478c4440d1e9cdd0830", traits: ["Diarizer"]),
+    ],
     targets: [
         .target(name: "BaruchCore"),
-        .executableTarget(name: "Baruch", dependencies: ["BaruchCore", "BaruchNotes", "BaruchScreen", "BaruchUI"]),
+        .target(name: "BaruchVoices", dependencies: [.product(name: "FluidAudio", package: "FluidAudio")]),
+        .executableTarget(name: "voice-groups", dependencies: ["BaruchVoices"]),
+        .testTarget(name: "BaruchVoicesTests", dependencies: ["BaruchVoices"]),
+        .executableTarget(name: "Baruch", dependencies: ["BaruchCore", "BaruchNotes", "BaruchScreen", "BaruchUI", "BaruchVoices"]),
         .target(name: "BaruchUI"),
         .executableTarget(name: "ui-demo", dependencies: ["BaruchUI"]),
         .target(name: "BaruchNotes"),
@@ -18,6 +26,7 @@ let package = Package(
         .executableTarget(name: "notes-demo", dependencies: ["BaruchNotes"]),
         .executableTarget(name: "name-speakers", dependencies: ["BaruchNotes"]),
         .executableTarget(name: "screen-demo", dependencies: ["BaruchScreen"]),
+        .executableTarget(name: "tile-check", dependencies: ["BaruchScreen"]),
         .testTarget(name: "BaruchTests", dependencies: ["Baruch"]),
         .testTarget(name: "BaruchCoreTests", dependencies: ["BaruchCore"]),
         .testTarget(name: "BaruchNotesTests", dependencies: ["BaruchNotes"], exclude: ["Transcripts"]),
