@@ -144,7 +144,8 @@ extension SavedCall {
         }
         parts.append(said("## Transcript", "## תמלול"))
         parts += readable.map { line in
-            let speaker = line.isMe ? said("Me", "אני") : line.name ?? said("Them", "הם")
+            let speaker = line.isMe ? line.name.map { "\($0) (\(said("in the room", "בחדר")))" } ?? said("Me", "אני")
+                : line.name ?? said("Them", "הם")
             return "**\(speaker)** (\(line.time.formatted(.dateTime.hour().minute().second().locale(locale)))): \(line.text)"
         }
         // Nothing said on a call may become a link, an image or HTML in the file.

@@ -8,7 +8,7 @@ import Foundation
 //       SPANS is JSON [{"line": 3, "start": 1.5, "end": 4.2}, ...] in seconds. Writes OUT, JSON
 //       [{"line": 3, "seconds": 2.7, "embedding": [...]}, ...], for each span, from that part of AUDIO, made even in
 //       loudness as the app does.
-//   voice-groups group [--join 0.55] [--merge 0.7] [--shortest 1.0] EMBEDDINGS
+//   voice-groups group [--join 0.5] [--join-long 0.65] [--merge 0.8] [--shortest 1.0] [--starts 4.0] EMBEDDINGS
 //       Prints JSON {"3": 1, "4": null, ...}: the voice VoiceGroups gives each line, in order, as the app would live.
 
 struct Span: Decodable { var line: Int; var start: Double; var end: Double }
@@ -81,8 +81,10 @@ case "embed":
 case "group":
     var settings = VoiceGroups.Settings()
     if let v = option("--join", in: &args).flatMap(Float.init) { settings.joinAt = v }
+    if let v = option("--join-long", in: &args).flatMap(Float.init) { settings.joinLongAt = v }
     if let v = option("--merge", in: &args).flatMap(Float.init) { settings.mergeAt = v }
     if let v = option("--shortest", in: &args).flatMap(Double.init) { settings.shortest = v }
+    if let v = option("--starts", in: &args).flatMap(Double.init) { settings.starts = v }
     guard args.count == 1 else { fail("usage: voice-groups group [--join X] [--merge X] [--shortest S] EMBEDDINGS") }
     let clips = try JSONDecoder().decode([Embedded].self, from: Data(contentsOf: URL(fileURLWithPath: args[0])))
     var groups = VoiceGroups(settings: settings)

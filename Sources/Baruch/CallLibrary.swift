@@ -95,11 +95,13 @@ final class CallLibrary {
     /// Writes the final notes for a call that has none: right after it ends, after a failure, or days later.
     /// `live` is the call's own `CallNotes` when it just ended.
     @discardableResult
-    func writeNotes(for id: SavedCall.ID, using live: CallNotes? = nil) async -> CallSummary? {
-        guard let call = call(id), call.final == nil, !writing.contains(id) else { return nil }
+    func writeNotes(for id: SavedCall.ID, using live: CallNotes? = nil, after prepare: () async -> Void = {}) async -> CallSummary? {
+        guard call(id)?.final == nil, !writing.contains(id) else { return nil }
         writing.insert(id)
         failures[id] = nil
         defer { writing.remove(id) }
+        await prepare()
+        guard let call = call(id) else { return nil }
         do {
             let notes: CallNotes
             if let live { notes = live } else {

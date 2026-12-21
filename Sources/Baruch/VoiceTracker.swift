@@ -4,9 +4,10 @@ import BaruchVoices
 import Foundation
 import os
 
-/// Tells the other side's speakers apart by voice, on this Mac, while the call goes on.
+/// Tells speakers apart by voice, on this Mac, while the call goes on: one tracker for the other side, and one for the
+/// microphone, which can hear people in the room with the user.
 ///
-/// It gets the meeting app's audio beside the transcriber, cuts it into clips at pauses, describes each clip's voice
+/// It gets one side's audio beside the transcriber, cuts it into clips at pauses, describes each clip's voice
 /// with a small model and sorts the clips into voices (`VoiceGroups`). Lines then ask which voice spoke during their
 /// time. Audio stays in memory only. Without the model (not downloaded yet, no network) lines just have no voice.
 final class VoiceTracker: @unchecked Sendable {
@@ -23,7 +24,9 @@ final class VoiceTracker: @unchecked Sendable {
     private var model: (any VoiceModel)?
     private var isDone = false
 
-    init() {
+    /// Clips to leave out, such as the microphone hearing the other side from the speakers. Given when the clip began
+    /// and ended.
+    init(skipping skip: (@Sendable (Date, Date) -> Bool)? = nil) {
         let feed = feed
         // The first call downloads the model. Clips heard meanwhile are skipped, not kept waiting in memory.
         let loading = Task.detached(priority: .utility) { [weak self] in
@@ -39,6 +42,7 @@ final class VoiceTracker: @unchecked Sendable {
                 let started = ContinuousClock.now
                 defer { feed.done(clip, since: started) }
                 guard !clip.isLull, let model = self?.lock.withLock({ self?.model }) else { continue }
+                if let skip, skip(clip.began, clip.began.addingTimeInterval(clip.end - clip.start)) { continue }
                 guard let embedding = try? await model.embedding(of: clip.samples), !embedding.isEmpty else { continue }
                 self?.add(clip, embedding)
             }
@@ -85,4 +89,35 @@ final class VoiceTracker: @unchecked Sendable {
 
     /// Voices merged since a line got its voice: old -> current.
     func current(_ voice: Int) -> Int { lock.withLock { groups.current(voice) } }
+
+    /// The voices heard so far, after merges.
+    var heard: [VoiceGroups.Voice] { lock.withLock { groups.voices } }
+}
+
+/// When one side was making sound, in tenths of a second, for the last few minutes.
+final class SoundTimeline: @unchecked Sendable {
+    private let lock = NSLock()
+    private var loud: Set<Int> = []
+    private var newest = 0
+
+    func mark(_ seconds: Double, endingAt end: Date = Date()) {
+        let last = Self.tenth(end), first = Self.tenth(end.addingTimeInterval(-seconds))
+        lock.withLock {
+            for tenth in first...max(first, last) { loud.insert(tenth) }
+            if last > newest + 600 {
+                newest = last
+                loud = loud.filter { $0 > last - 3000 }  // Five minutes is plenty to compare clips with.
+            }
+        }
+    }
+
+    /// How much of the time between two moments was loud, from 0 to 1.
+    func share(from: Date, to: Date) -> Double {
+        let first = Self.tenth(from), last = Self.tenth(to)
+        guard last > first else { return 0 }
+        let count = lock.withLock { (first..<last).filter(loud.contains).count }
+        return Double(count) / Double(last - first)
+    }
+
+    private static func tenth(_ date: Date) -> Int { Int((date.timeIntervalSinceReferenceDate * 10).rounded(.down)) }
 }

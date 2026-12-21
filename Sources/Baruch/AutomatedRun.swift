@@ -7,6 +7,7 @@ import BaruchUI
 /// -test-restart YES makes a short first call. -test-exit quit|term|kill ends Baruch while its recording is starting,
 /// -test-exit-delay <ms> after that began.
 /// -test-name, -test-participants "A, B" and -test-background are what the user would fill in before the call.
+/// -test-my-voice <file> is the user's stored voice, to test telling people in the room apart (see MyVoice).
 /// -test-side left|right sends the window to that side of the screen.
 /// -test-stay-open YES leaves Baruch open at the end, to look at the result.
 /// Once Baruch is listening it writes a time to the start file. Both sides of the fake call start talking then.
@@ -22,6 +23,7 @@ enum AutomatedRun {
         session.appID = app
         session.language = CallLanguage(rawValue: options.string(forKey: "test-language") ?? "") ?? .english
         session.usesMicrophone = false
+        session.myVoiceFile = options.string(forKey: "test-my-voice").map { URL(fileURLWithPath: $0) }
         session.takesNotes = options.bool(forKey: "test-notes")
         session.userName = options.string(forKey: "test-name") ?? ""
         session.participants = (options.string(forKey: "test-participants") ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }

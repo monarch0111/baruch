@@ -148,11 +148,12 @@ public struct SpeakerNamer: Sendable {
 
     // MARK: Text
 
-    static func fold(_ text: String) -> String {
+    /// Words in lower case without accents, for comparing names.
+    public static func fold(_ text: String) -> String {
         words(text).joined(separator: " ")
     }
 
-    static func words(_ text: String) -> [String] {
+    public static func words(_ text: String) -> [String] {
         text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
             .split { !$0.isLetter && !$0.isNumber && $0 != "'" }
             .map { String($0).trimmingCharacters(in: CharacterSet(charactersIn: "'")) }

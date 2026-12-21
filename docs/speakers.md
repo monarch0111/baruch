@@ -1,9 +1,10 @@
 # Who is speaking in "Them"
 
-**Status (December 2026):** voices (clue 3, FluidAudio CAM++ with `VoiceGroups`) and tiles (clue 1, `TileWatcher`)
-are in the app; names from talk (clue 2) aren't wired in yet. Benchmark: `Tests/bench/voices.py`. On AMI headset
-mixes, short clips (under 2 s) and overlapping speech keep voice grouping near 60% purity; clips of 3 s or more of one
-person separate well (cosine about 0.7 same person, 0.4 different). On clean call audio it does much better.
+**Status (December 2026):** all three clues are in the app: voices (clue 3, FluidAudio CAM++ with `VoiceGroups`), tiles
+(clue 1, `TileWatcher`) and names from talk (clue 2, `SpokenNames`). `SpeakerLabels` puts them together. Benchmarks:
+`Tests/bench/voices.py` and `room.py`. On AMI, 88% of lines given a voice get the right one. Summed over a call, one
+person's voice is alike at 0.97 or more, and two people in one room at 0.32 to 0.79. (Earlier numbers near 60% came from
+clips cut at the wrong times: the line times count from the first word, the recordings start before it.)
 
 Baruch hears two streams: the microphone ("Me") and the meeting app's audio ("Them", a mix of everyone else).
 Goal: show each Them line under the right person's name when there is evidence, otherwise "Speaker 2", "Speaker 3"…,
@@ -79,9 +80,16 @@ first meeting. 20 meetings, 5,622 Them lines, participant list = the other peopl
 Kick-off meetings, where everyone introduces themselves, are named 100%; later meetings of the same people only 3.9%,
 because names are rarely said. So clue 2 is a safe complement; for most calls clue 1 has to do the naming.
 
-## Later: several people in one room
+## Several people in one room
 
-Not handled yet. When several people share one meeting-room device, one tile carries many voices: a tile name then
-belongs to the room, not to each voice heard while it is outlined. When people sit in the room with the user, the
-microphone hears them as "Me"; grouping voices on the Me side too, with the user's own voice learned as the one heard
-most, would keep their words from looking like the user's answers.
+**With the user.** The microphone has its own voice tracker. The user is the voice like the stored one (`MyVoice`, learned
+from calls they took alone); without it nobody is named, because the voice heard most was often someone else. Another
+voice is a person in the room after 20 s of speech, if it is clearly unlike the user (under 0.6). Clips heard while the
+other side was loud are skipped, since they may come from the speakers. Notes see "In the room (Dana)".
+
+**On the other side.** A tile name shared by a room goes with the person: "Dana · Board Room". It counts as a room when it
+is named like one, or its voices are clearly two people or were given different names.
+
+Limits: people with similar voices stay "Me" or share a voice; a person in the room is "Me" for their first 20 s of
+speech, then their earlier lines are relabelled; a stored voice was only tested within one recording, not across
+microphones. Neither kind of room was tried on a real call yet.

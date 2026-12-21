@@ -13,10 +13,12 @@ struct Line: Identifiable {
     var isFinal: Bool
     /// When the words stopped changing.
     var finishedAt: Date?
-    /// For the other side: which of their voices said it, when there was enough sound to tell.
+    /// Which of the voices on its side said it, when there was enough sound to tell.
     var voice: Int?
 
-    var forNotes: TranscriptLine { TranscriptLine(id: id, speaker: speaker == .me ? .me : .them, time: time, text: text) }
+    func forNotes(name: String?) -> TranscriptLine {
+        TranscriptLine(id: id, speaker: speaker == .me ? .me : .them, time: time, text: text, name: name)
+    }
 }
 
 @MainActor @Observable
@@ -103,6 +105,18 @@ final class CallSession {
     /// Names read off the meeting window during each of the other side's lines, with how often each was seen.
     private var seenNames: [Line.ID: [String: Int]] = [:]
     private var sharedNames: [Line.ID: String] = [:]
+    /// Tells people in the room with the user from the user, on the microphone.
+    private var myVoices: VoiceTracker?
+    /// The voices of both sides as last looked at. They outlive the trackers, for the names in the finished call.
+    private var heardVoices: [SpeakerLabels.Side: [SpeakerLabels.VoiceFacts]] = [:]
+    private var myVoice: MyVoice?
+    /// Where the user's voice is kept. Tests use their own, or none.
+    var myVoiceFile: URL? = MyVoice.file
+    /// Names said aloud.
+    private var spoken = SpokenNames()
+    private var spokenNames: [SpeakerLabels.Key: String] = [:]
+    /// Set once Claude is ready.
+    private var cli: ClaudeCLI?
     /// Speech that isn't text yet. It exists only in memory, so quitting now would lose it.
     private(set) var backlog = Backlog()
 
@@ -137,6 +151,14 @@ final class CallSession {
         notes = nil
         briefing = nil
         finalNotes = nil
+        seenNames = [:]
+        sharedNames = [:]
+        heardVoices = [:]
+        spoken.cancel()
+        spoken = SpokenNames()
+        spokenNames = [:]
+        speakerNames = [:]
+        cli = nil
         setupError = nil
         notesUpdatedAt = nil
         callID = nil
@@ -164,10 +186,20 @@ final class CallSession {
             let sinks = transcribers
             let voices = tellsVoicesApart ? VoiceTracker() : nil
             self.voices = voices
+            // From the speakers, the microphone hears the other side too. Clips it heard while they were loud are left out.
+            let theirSound = SoundTimeline()
+            let myVoices = tellsVoicesApart ? VoiceTracker { theirSound.share(from: $0, to: $1) > 0.5 } : nil
+            self.myVoices = myVoices
+            myVoice = tellsVoicesApart ? myVoiceFile.flatMap { MyVoice.load(from: $0) } : nil
             let capture = CallCapture(
                 onAudio: { [weak self] speaker, buffer in
                     let level = Self.rms(buffer)
-                    if speaker == .them { voices?.feed(buffer) }
+                    if speaker == .them {
+                        voices?.feed(buffer)
+                        if level > 0.002 { theirSound.mark(Double(buffer.frameLength) / buffer.format.sampleRate) }
+                    } else {
+                        myVoices?.feed(buffer)
+                    }
                     do { try sinks[speaker]?.feed(buffer) } catch {
                         let message = error.localizedDescription
                         Task { @MainActor in self?.error = "Transcription problem: \(message)" }
@@ -227,13 +259,14 @@ final class CallSession {
         save()
         state = .idle
         onEnd()
-        await writeFinalNotes()
+        // The final notes should know who said what, or someone else's promise becomes the user's.
+        await writeFinalNotes { [weak self] in await self?.finishNames() }
     }
 
     /// Can be called again after a failure. The result is saved with the call even if another one starts meanwhile.
-    func writeFinalNotes() async {
+    func writeFinalNotes(after prepare: () async -> Void = {}) async {
         guard takesNotes, finalNotes == nil, let id = callID else { return }
-        let summary = await library.writeNotes(for: id, using: notes)
+        let summary = await library.writeNotes(for: id, using: notes, after: prepare)
         if callID == id, let summary { finalNotes = summary }
     }
 
@@ -253,6 +286,8 @@ final class CallSession {
                 do { try await Task.sleep(for: .seconds(2)) } catch { return }
                 self?.nameVoices()
                 await self?.readTileNames()
+                self?.listenForNames()
+                self?.updateNames()
                 self?.shareNames()
                 self?.save()
                 self?.checkBacklog()
@@ -295,8 +330,9 @@ final class CallSession {
                     language: language, background: background, userName: userName, participants: participants,
                     interval: .seconds(60), answersAutomatically: answersAutomatically, keepsClaudeReady: true,
                     answersWithin: 60))
+                self.cli = cli
                 watchNotes(of: call)
-                for line in lines where line.isFinal { call.add(line.forNotes) }
+                for line in lines where line.isFinal { call.add(line.forNotes(name: speakerNames[line.id])) }
                 notes = call
                 call.start()
                 if writesBriefing, cli.provider == .claude { startBriefing(using: cli, for: call, language: language) }
@@ -336,25 +372,35 @@ final class CallSession {
 
     var plainText: String {
         let shown = speakerNames
-        return lines.map { "[\($0.time.formatted(date: .omitted, time: .standard))] \(shown[$0.id] ?? $0.speaker.rawValue): \($0.text)" }
+        return lines.map { line in
+            let who = shown[line.id].map { line.speaker == .me ? "\($0) (in the room)" : $0 } ?? line.speaker.rawValue
+            return "[\(line.time.formatted(date: .omitted, time: .standard))] \(who): \(line.text)"
+        }
             .joined(separator: "\n")
     }
 
     // MARK: Voices
 
-    /// Gives the other side's recent lines the voice heard while they were said, and follows merged voices.
+    /// Gives recent lines the voice heard while they were said, and follows merged voices.
     func nameVoices() {
-        guard let voices else { return }
         let now = Date()
-        for i in lines.indices where lines[i].speaker == .them && lines[i].isFinal {
+        for i in lines.indices where lines[i].isFinal {
+            guard let tracker = lines[i].speaker == .me ? myVoices : voices else { continue }
             if let voice = lines[i].voice {
-                let current = voices.current(voice)
+                let current = tracker.current(voice)
                 if current != voice { lines[i].voice = current }
             } else if let finished = lines[i].finishedAt, now.timeIntervalSince(finished) < 60 {
                 // Apple's engine gives no start time: the line was first seen about a second after speech began.
-                lines[i].voice = voices.voice(from: lines[i].time.addingTimeInterval(-1.5), to: finished)
+                lines[i].voice = tracker.voice(from: lines[i].time.addingTimeInterval(-1.5), to: finished)
             }
         }
+        if let voices { heardVoices[.them] = voices.heard.map(SpeakerLabels.VoiceFacts.init) }
+        if let myVoices { heardVoices[.me] = myVoices.heard.map(SpeakerLabels.VoiceFacts.init) }
+        let (them, me) = (voices, myVoices)
+        spoken.follow { key in
+            .init(side: key.side, voice: (key.side == .me ? me : them)?.current(key.voice) ?? key.voice)
+        }
+        spokenNames = spoken.names
     }
 
     private func watchTiles(of appID: String?) {
@@ -381,40 +427,63 @@ final class CallSession {
         }
     }
 
-    /// What each of the other side's lines is shown as. A voice takes the name the meeting window showed during its
-    /// lines when that is clear (two sightings or more, and four in five of them); a line with no voice takes the name
-    /// seen twice during it. Other voices are "Speaker 2", "Speaker 3"… in the order they first spoke ("Me" is 1).
-    /// Lines stay "Them" while only one voice was heard and no name was seen.
-    var speakerNames: [Line.ID: String] {
-        var seenByVoice: [Int: [String: Int]] = [:]
-        for line in lines {
-            guard let voice = line.voice, let seen = seenNames[line.id] else { continue }
-            seenByVoice[voice, default: [:]].merge(seen, uniquingKeysWith: +)
+    /// Everything known about who is speaking. See `SpeakerLabels` for the rules.
+    private var labels: SpeakerLabels {
+        SpeakerLabels(
+            lines: lines.map { .init(id: $0.id, side: $0.speaker == .me ? .me : .them, voice: $0.voice, seen: seenNames[$0.id] ?? [:]) },
+            them: heardVoices[.them] ?? [], mine: heardVoices[.me] ?? [], myVoice: myVoice?.voice, spoken: spokenNames)
+    }
+
+    /// Who said each line, for lines that aren't plain "Me" or "Them". Worked out every two seconds, not on every redraw.
+    private(set) var speakerNames: [Line.ID: String] = [:]
+
+    private func updateNames() {
+        let new = labels.names
+        if new != speakerNames { speakerNames = new }
+    }
+
+    /// The finished lines with a label per voice, for finding names in what was said.
+    private func labeledLines(room: Set<Int>) -> [SpokenNames.Labeled] {
+        lines.filter(\.isFinal).map { line in
+            let side: SpeakerLabels.Side = line.speaker == .me ? .me : .them
+            return .init(key: line.voice.map { .init(side: side, voice: $0) },
+                         isInRoom: side == .me && line.voice.map(room.contains) == true,
+                         time: line.time, text: line.text, side: side)
         }
-        let voiceNames = seenByVoice.compactMapValues(Self.clearName)
-        var order: [Int: Int] = [:]
-        for line in lines {
-            if let voice = line.voice, voiceNames[voice] == nil, order[voice] == nil { order[voice] = order.count + 2 }
+    }
+
+    private func listenForNames() {
+        guard tellsVoicesApart, let cli, state == .listening else { return }
+        let labels = labels
+        spoken.update(labeledLines(room: labels.roomVoices), unnamed: labels.unnamed, participants: participants, userName: userName,
+                      language: language == .hebrew ? .hebrew : .english, using: cli)
+        spokenNames = spoken.names
+    }
+
+    /// A last look for names once the call is over, before the final notes. Gives up soon, so they aren't held up.
+    private func finishNames() async {
+        guard tellsVoicesApart, let cli, let id = callID else { return spoken.cancel() }
+        let spoken = spoken, labels = labels
+        let lines = labeledLines(room: labels.roomVoices)
+        let work = Task {
+            await spoken.finish(lines, unnamed: labels.unnamed, participants: participants,
+                                userName: userName, language: language == .hebrew ? .hebrew : .english, using: cli)
         }
-        let manyVoices = Set(lines.compactMap(\.voice)).count > 1
-        var shown: [Line.ID: String] = [:]
-        for line in lines where line.speaker == .them {
-            let seen = seenNames[line.id] ?? [:]
-            // What the screen showed during the line itself beats what its voice is called; a voice name the line's
-            // own sightings don't back up is left out, since two people can sound alike.
-            if let name = Self.clearName(seen) {
-                shown[line.id] = name
-            } else if let voice = line.voice, let name = voiceNames[voice], seen.isEmpty || seen[name] != nil {
-                shown[line.id] = name
-            } else if !seen.isEmpty {
-                continue
-            } else if let name = seenNames[line.id].flatMap(Self.clearName) {
-                shown[line.id] = name
-            } else if manyVoices, let voice = line.voice, let n = order[voice] {
-                shown[line.id] = "Speaker \(n)"
-            }
+        let limit = Task {
+            try await Task.sleep(for: .seconds(20))
+            work.cancel()
+            spoken.cancel()
         }
-        return shown
+        await work.value
+        limit.cancel()
+        // Another call may have started meanwhile; it has its own names.
+        guard callID == id else { return }
+        spokenNames = spoken.names
+        updateNames()
+        shareNames()
+        guard var call = library.call(id) else { return }
+        for i in call.transcript.indices { call.transcript[i].name = speakerNames[call.transcript[i].id] }
+        library.save(call)
     }
 
     /// Tells Claude who said what, so notes and answers can say who asked or will do something.
@@ -424,12 +493,6 @@ final class CallSession {
             notes?.name(names)
             sharedNames = names
         }
-    }
-
-    private static func clearName(_ seen: [String: Int]) -> String? {
-        let total = seen.values.reduce(0, +)
-        guard let top = seen.max(by: { $0.value < $1.value }), top.value >= 2, Double(top.value) >= 0.8 * Double(total) else { return nil }
-        return top.key
     }
 
     /// ScreenCaptureKit keeps sending silence after the app quits, so end the call here.
@@ -492,14 +555,21 @@ final class CallSession {
             do { try await transcriber.finish() } catch { self.error = error.localizedDescription }
         }
         transcribers = [:]
-        if let voices {
-            voices.finish()
-            await voices.finished()
-            nameVoices()
-        }
+        voices?.finish()
+        myVoices?.finish()
+        await voices?.finished()
+        await myVoices?.finished()
+        nameVoices()
         voices = nil
+        myVoices = nil
         await readTileNames()
         tiles = nil
+        updateNames()
+        // Tests play a file as the user, which must not be learned as their voice.
+        if usesMicrophone, tellsVoicesApart, let myVoiceFile, let mine = heardVoices[.me],
+           let learned = MyVoice.learned(from: mine, known: myVoice), learned != myVoice {
+            try? learned.save(to: myVoiceFile)
+        }
         backlog = Backlog()
         engine?.stop()
         engine = nil
@@ -530,7 +600,7 @@ final class CallSession {
     /// Gives a finished line to Claude. The microphone can hear the other side from the speakers, a moment before or after
     /// their own recording does, so the user's lines wait a little: an echo must not look like the user answering.
     private func share(_ line: Line) {
-        guard line.speaker == .me else { return notes?.add(line.forNotes) ?? () }
+        guard line.speaker == .me else { return notes?.add(line.forNotes(name: speakerNames[line.id])) ?? () }
         guard !isEcho(line) else { return lines.removeAll { $0.id == line.id } }
         heldBack.insert(line.id)
         Task { [weak self] in
@@ -541,7 +611,7 @@ final class CallSession {
 
     private func release(_ id: Line.ID) {
         guard heldBack.remove(id) != nil, let line = lines.first(where: { $0.id == id }) else { return }
-        if isEcho(line) { lines.removeAll { $0.id == id } } else { notes?.add(line.forNotes) }
+        if isEcho(line) { lines.removeAll { $0.id == id } } else { notes?.add(line.forNotes(name: speakerNames[line.id])) }
     }
 
     private func isEcho(_ line: Line) -> Bool {
@@ -567,6 +637,7 @@ final class CallSession {
     /// Test mode: feeds a file in real time.
     func play(_ url: URL, as speaker: Speaker, at begin: Date) {
         guard let transcriber = transcribers[speaker] else { return }
+        let tracker = speaker == .me ? myVoices : voices
         microphonePlayback = Task.detached {
             let file = try AVAudioFile(forReading: url)
             let rate = file.processingFormat.sampleRate
@@ -575,6 +646,7 @@ final class CallSession {
                 if due > 0 { try await Task.sleep(for: .seconds(due)) }
                 guard let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(rate / 10)) else { return }
                 try file.read(into: buffer)
+                tracker?.feed(buffer)
                 try transcriber.feed(buffer)
             }
         }

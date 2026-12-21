@@ -12,7 +12,8 @@ public struct TranscriptLine: Identifiable, Equatable, Sendable, Codable {
     public let speaker: Speaker
     public let time: Date
     public let text: String
-    /// Who on the other side said it, when Baruch could tell: a name, or "Speaker 2" for a voice with no name yet.
+    /// Who said it, when Baruch could tell: on the other side, a name, or "Speaker 2" for a voice with no name yet. On
+    /// the user's side only for someone else in the room with the user.
     public var name: String?
 
     public init(id: UUID = UUID(), speaker: Speaker, time: Date, text: String, name: String? = nil) {
@@ -23,8 +24,11 @@ public struct TranscriptLine: Identifiable, Equatable, Sendable, Codable {
         self.name = name
     }
 
-    /// "Me", "Them", or "Them (Dana)".
-    public var label: String { name.map { "\(speaker.rawValue) (\($0))" } ?? speaker.rawValue }
+    /// "Me", "Them", "Them (Dana)", or "In the room (Dana)" for someone with the user.
+    public var label: String {
+        guard let name else { return speaker.rawValue }
+        return speaker == .me ? "In the room (\(name))" : "\(speaker.rawValue) (\(name))"
+    }
 
     /// Reads a transcript saved as "[19:50:12] Them: text" lines, skipping anything else.
     public static func parse(_ transcript: String, on day: Date = Date()) -> [TranscriptLine] {
@@ -176,7 +180,8 @@ public struct CallSummary: Equatable, Sendable, Codable {
         if !transcript.isEmpty {
             parts.append(hebrew ? "## תמלול" : "## Transcript")
             parts.append(transcript.map { line in
-                let speaker = line.name ?? (hebrew ? (line.speaker == .me ? "אני" : "הם") : line.speaker.rawValue)
+                let speaker = line.name.map { line.speaker == .me ? "\($0) (\(hebrew ? "בחדר" : "in the room"))" : $0 }
+                    ?? (hebrew ? (line.speaker == .me ? "אני" : "הם") : line.speaker.rawValue)
                 return "**\(speaker)** (\(line.time.formatted(.dateTime.hour().minute().second().locale(locale)))): \(line.text)"
             }.joined(separator: "\n\n"))
         }

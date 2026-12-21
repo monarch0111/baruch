@@ -31,7 +31,9 @@ def embed(meeting, sidecar, audio, folder, model):
     out = os.path.join(folder, f"{meeting}.{model}.embeddings.json")
     if os.path.exists(out):
         return out
-    spans = [{"line": l["line"], "start": l["start"], "end": l["end"]} for l in sidecar["lines"] if not l["me"]]
+    # Line times count from the first word; the recording starts earlier.
+    offset = sidecar["offset"]
+    spans = [{"line": l["line"], "start": l["start"] + offset, "end": l["end"] + offset} for l in sidecar["lines"] if not l["me"]]
     path = os.path.join(folder, f"{meeting}.spans.json")
     json.dump(spans, open(path, "w"))
     subprocess.run([BINARY, "embed", "--model", model, os.path.join(audio, f"{meeting}.wav"), path, out], check=True)
@@ -98,7 +100,7 @@ def main():
     sidecars = {m: json.load(open(os.path.join(folder, f"{m}.speakers.json"))) for m in meetings}
     files = {m: embed(m, sidecars[m], args.audio, folder, args.model) for m in meetings}
 
-    defaults = {"campplus": (0.55, 0.7), "wespeaker": (0.55, 0.7)}[args.model]
+    defaults = {"campplus": (0.5, 0.8), "wespeaker": (0.55, 0.7)}[args.model]
     join = args.join if args.join is not None else defaults[0]
     merge = args.merge if args.merge is not None else defaults[1]
     settings = [(j, mg) for j in (0.35, 0.4, 0.45, 0.5, 0.55, 0.6, 0.65) for mg in (0.55, 0.6, 0.65, 0.7, 0.8) if mg >= j] \

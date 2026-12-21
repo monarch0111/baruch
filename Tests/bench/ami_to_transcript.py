@@ -151,7 +151,7 @@ def convert(root, meeting, out, me=None):
             f.write(f"[{t // 3600:02d}:{t % 3600 // 60:02d}:{t % 60:02d}] {who}: {l['text']}\n")
     with open(os.path.join(out, f"{meeting}.speakers.json"), "w") as f:
         json.dump({"meeting": meeting, "source": "AMI Meeting Corpus manual annotations 1.6.2, CC BY 4.0",
-                   "me": me, "roles": role, "asked_alone": dict(asked),
+                   "offset": round(first, 2), "me": me, "roles": role, "asked_alone": dict(asked),
                    "lines": [{"line": i, "speaker": l["speaker"], "role": l["role"], "me": l["speaker"] == me,
                               "start": l["call_start"], "end": l["call_end"], "text": l["text"], "acts": l["acts"]}
                              for i, l in enumerate(lines)]}, f, indent=1)

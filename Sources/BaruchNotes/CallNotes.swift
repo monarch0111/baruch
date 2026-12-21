@@ -66,9 +66,9 @@ public final class CallNotes {
     }
     private var lines: [TranscriptLine] = []
 
-    /// Says who on the other side said which lines, as Baruch works it out during the call.
+    /// Says who said which lines, as Baruch works it out during the call.
     public func name(_ names: [UUID: String]) {
-        for i in lines.indices where lines[i].speaker == .them {
+        for i in lines.indices {
             let name = names[lines[i].id]
             if lines[i].name != name { lines[i].name = name }
         }
