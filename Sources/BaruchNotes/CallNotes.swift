@@ -48,6 +48,15 @@ public final class CallNotes {
     public var interval: Duration { didSet { if timer != nil { startTimer() } } }
     public var answersAutomatically: Bool
 
+    /// What happens behind the answers, for benchmarks and debugging. It changes nothing.
+    public enum Trace: Sendable {
+        /// Claude was asked for an answer. A detected question asked again (because it went on) keeps its id.
+        case asked(Answer.ID, question: String?, detected: Bool)
+        /// Claude decided a detected question needs no answer, so nothing shows.
+        case skipped(Answer.ID, question: String?)
+    }
+    public var trace: (@MainActor (Trace) -> Void)?
+
     private let cli: ClaudeCLI
     private var configuration: Configuration
     /// Follows the language spoken, which can change during the call.
@@ -66,6 +75,8 @@ public final class CallNotes {
     /// The last question the detector found, until the user speaks and its answer is out.
     private var latest: Detected?
     private var followed: Followed?
+    /// Answers the user has started replying to, and when.
+    private var beingAnswered: [Answer.ID: Date] = [:]
     private var followRun: Task<Void, Never>?
     private var isOver = false
 
@@ -95,7 +106,10 @@ public final class CallNotes {
         let index = lines.lastIndex { $0.time <= line.time }.map { $0 + 1 } ?? 0
         lines.insert(line, at: index)
 
-        if line.speaker == .me { heardMe(line) } else if answersAutomatically { heardThem(line) }
+        if line.speaker == .me { heardMe(line) } else {
+            stepBack(after: line)
+            if answersAutomatically { heardThem(line) }
+        }
         if followed != nil {
             followed?.newWords += line.text.split(separator: " ").count
             followTalk()
@@ -253,13 +267,25 @@ public final class CallNotes {
     private func heardMe(_ line: TranscriptLine) {
         // Shorter lines are mostly "hmm" and "good question".
         if line.text.split(separator: " ").count > 3 {
-            for index in answers.indices where answers[index].repliedAt == nil { answers[index].repliedAt = Date() }
+            for answer in answers where answer.repliedAt == nil && beingAnswered[answer.id] == nil {
+                beingAnswered[answer.id] = Date()
+            }
         }
         guard var latest else { return }
         latest.meSpoke = true
         self.latest = latest
         // The user may have answered already, so let Claude look again.
         if latest.isHidden { run(latest) }
+    }
+
+    /// Once the user has replied and the other side talks again, the answer has served its purpose. While the user is
+    /// still replying they are reading it, so it must not fold then. Hints still being followed stay too.
+    private func stepBack(after line: TranscriptLine) {
+        guard line.text.split(separator: " ").count > 3, !beingAnswered.isEmpty else { return }
+        for index in answers.indices where answers[index].repliedAt == nil && beingAnswered[answers[index].id] != nil
+            && answers[index].id != followed?.id {
+            answers[index].repliedAt = Date()
+        }
     }
 
     /// Asks Claude about a detected question, replacing any earlier try.
@@ -283,6 +309,7 @@ public final class CallNotes {
                                          participants: configuration.participants,
                                          detected: detected),
             jpeg: slide?.jpeg, timeout: .seconds(40))
+        trace?(.asked(id, question: entry.question, detected: detected))
         // Words the user may be reading aloud must not vanish and grow back.
         let replaces = detected && answers.contains { $0.id == id }
         answerRuns[id] = Task {
@@ -306,7 +333,10 @@ public final class CallNotes {
                     switch part {
                     case .text(let text):
                         entry.text += text
-                        if detected && (Prompts.skip.hasPrefix(entry.text) || entry.text.hasPrefix(Prompts.skip)) { continue }
+                        if detected && (Prompts.skip.hasPrefix(entry.text) || entry.text.contains(Prompts.skip)) { continue }
+                        // A lone first letter or bullet would sit there if a longer question restarts the answer.
+                        if detected && entry.text.split(whereSeparator: \.isWhitespace)
+                            .filter({ $0.contains { $0.isLetter || $0.isNumber } }).count < 2 { continue }
                         if entry.firstWordAfter == nil { entry.firstWordAfter = sinceAsked() }
                         if !replaces { show() }
                     case .reply(let whole): reply = whole
@@ -315,9 +345,11 @@ public final class CallNotes {
                 try Task.checkCancellation()
                 if let reply { usage += reply.usage }
                 let text = (reply?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-                if text.isEmpty || detected && text.hasPrefix(Prompts.skip) {
+                // Claude sometimes explains itself before the skip.
+                if text.isEmpty || detected && text.contains(Prompts.skip) {
                     // A finished answer to the first part of the question is still worth keeping.
                     remove { $0.id == id && $0.state != .done }
+                    trace?(.skipped(id, question: entry.question))
                     if latest?.answer.id == id { latest?.wasSkipped = true }
                 } else {
                     entry.text = text
@@ -414,7 +446,7 @@ public final class CallNotes {
         guard !Hint.parse(text).isEmpty, let index = answers.firstIndex(where: { $0.id == id }) else { return }
         answers[index].text = text
         // Back from a side question, once the user had replied to it and gone on talking.
-        if let current = answers.first(where: { $0.id == currentAnswerID }), let replied = current.repliedAt, replied < asked {
+        if let current = answers.first(where: { $0.id == currentAnswerID }), let replied = current.repliedAt ?? beingAnswered[current.id], replied < asked {
             currentAnswerID = id
         }
     }

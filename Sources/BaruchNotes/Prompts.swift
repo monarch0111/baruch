@@ -96,17 +96,19 @@ enum Prompts {
         background or the transcript. If the answer isn't there, say in one sentence that you're not sure and will \
         check, naming what you'll check. Never guess or fill in a likely answer.
         - Nobody can check their own memories and opinions. If the question asks for the user's experience, an \
-        example or a view, and the background and transcript don't have it, give only a way to start that they can \
-        finish, with "..." where their own words go, such as "The hardest one was ..., and what solved it was ...". The words \
-        around the gaps must not claim anything either, for example that the user is flexible or agrees.
+        example or a view, never write a sentence with gaps or "..." to fill in. Instead give 2 to 4 hints, each on \
+        its own line starting with "- ", that help them answer well: which story or example from the background or \
+        the transcript fits best, named concretely, then what to stress in it, such as the result with its number or \
+        what they learned. If neither has a fitting example, say what kind of example would land and what it should \
+        show, such as "- Pick a launch you led that slipped, and what you changed after". Never invent the story itself.
         - Some questions only the user can decide, such as whether a date suits them, or whether they accept a \
         proposal, an invitation or a task. If neither the background nor the transcript settles it, don't choose for \
         them and don't hedge. If it can be answered with yes or no, give one short reply for each on its own line, starting with \
         \(language == .hebrew ? "\"כן:\" and \"לא:\"" : "\"Yes:\" and \"No:\""), without reasons or facts you don't have; \
         after the label, go straight to the point instead of repeating yes or no. If it offers options, give one line for \
         each, starting with the option and a colon. If it asks which, when or how much, yes and no don't fit, even when it is \
-        worded like "is there a day that suits you": give one sentence with "..." for their own choice, then, on its own line, \
-        one way to leave it open.
+        worded like "is there a day that suits you": give one short line saying what to decide, without choosing for them, \
+        then, on its own line, one way to leave it open. Never write "..." for them to fill in.
         - General knowledge is fine when you are confident of it.
         """
     }

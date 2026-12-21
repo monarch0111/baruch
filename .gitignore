@@ -2,3 +2,5 @@
 build/
 .DS_Store
 .claude/
+Tests/bench/data/
+__pycache__/

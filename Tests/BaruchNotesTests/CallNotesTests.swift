@@ -182,7 +182,7 @@ struct CallNotesTests {
         #expect(call.answers.isEmpty)
     }
 
-    @Test func marksAnswersOnceTheUserHasReplied() async throws {
+    @Test func answersStepBackOnceTheUserRepliedAndTheOtherSideGoesOn() async throws {
         let fake = try FakeClaude(FakeClaude.result("In May."))
         let call = call(fake)
         call.add(line(.them, "When do you ship?", at: 1))
@@ -190,6 +190,9 @@ struct CallNotesTests {
         call.add(line(.me, "Good question.", at: 3))
         #expect(call.answers.first?.repliedAt == nil)
         call.add(line(.me, "We plan to ship in May.", at: 5))
+        // Still being read while the user replies.
+        #expect(call.answers.first?.repliedAt == nil)
+        call.add(line(.them, "Okay, and who will test it?", at: 9))
         #expect(call.answers.first?.repliedAt != nil)
     }
 

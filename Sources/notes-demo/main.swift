@@ -14,6 +14,10 @@ let usage = """
       --ask TEXT                  ask for help on demand at the end of the call
       --slide image.jpg           show this slide from the start
       --markdown file.md          save the final notes
+      --events file.jsonl         log every event, with call-time seconds, for Tests/bench/score_replay.py
+      --arrival start|end         when a line reaches the notes: at its start time (default), or when it was
+                                  probably finished, at two and a half words a second, as live speech recognition does
+      --summary yes|no            write the final notes at the end (default yes)
     Transcript lines look like: [19:50:12] Them: text
     Every run uses your Claude plan.
     """
@@ -28,7 +32,8 @@ var path: String?
 var arguments = CommandLine.arguments.dropFirst()
 while let argument = arguments.popFirst() {
     if argument.hasPrefix("--") {
-        let known = ["language", "speed", "interval", "background", "name", "participants", "ask", "slide", "markdown"]
+        let known = ["language", "speed", "interval", "background", "name", "participants", "ask", "slide", "markdown",
+                     "events", "arrival", "summary"]
         let name = String(argument.dropFirst(2))
         guard known.contains(name), let value = arguments.popFirst() else { fail(usage) }
         options[name] = value
@@ -36,12 +41,46 @@ while let argument = arguments.popFirst() {
 }
 guard let path, let language = NotesLanguage(rawValue: options["language"] ?? "english"),
       let speed = Double(options["speed"] ?? "1"), speed > 0,
-      let interval = Double(options["interval"] ?? "120"), interval > 0 else { fail(usage) }
+      let interval = Double(options["interval"] ?? "120"), interval > 0,
+      ["start", "end"].contains(options["arrival"] ?? "start"), ["yes", "no"].contains(options["summary"] ?? "yes")
+else { fail(usage) }
+
+/// Writes one JSON object per line. Times: `t` is seconds of call time since the first line, `real` is real seconds
+/// since the replay began. Latencies inside answers are always real seconds.
+@MainActor final class EventLog {
+    private let handle: FileHandle?
+    private let started = ContinuousClock.now
+    private let speed: Double
+    /// Call time and real time of the last line delivered, to place everything else on the call's clock.
+    private var anchor: (call: Double, real: Double) = (0, 0)
+
+    init(path: String?, speed: Double) throws {
+        self.speed = speed
+        guard let path else { handle = nil; return }
+        FileManager.default.createFile(atPath: path, contents: nil)
+        guard let handle = FileHandle(forWritingAtPath: path) else { throw CocoaError(.fileWriteNoPermission) }
+        self.handle = handle
+    }
+
+    var real: Double { (ContinuousClock.now - started).seconds }
+    var call: Double { anchor.call + (real - anchor.real) * speed }
+    func setCallTime(_ seconds: Double) { anchor = (seconds, real) }
+
+    func write(_ type: String, _ fields: [String: Any?]) {
+        guard let handle else { return }
+        var object: [String: Any] = ["type": type, "t": (call * 100).rounded() / 100, "real": (real * 100).rounded() / 100]
+        for (key, value) in fields { if let value { object[key] = value } }
+        guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes])
+        else { return }
+        handle.write(data + Data("\n".utf8))
+    }
+}
 
 do {
     let lines = TranscriptLine.parse(try String(contentsOfFile: path, encoding: .utf8))
     guard let first = lines.first else { fail("No transcript lines found in \(path).") }
     let background = try options["background"].map { try String(contentsOfFile: $0, encoding: .utf8) } ?? ""
+    let log = try EventLog(path: options["events"], speed: speed)
 
     let cli = try await ClaudeCLI.find()
     guard try await cli.account().isLoggedIn else { throw ClaudeError.notLoggedIn }
@@ -53,11 +92,26 @@ do {
     configuration.keepsClaudeReady = true
     let call = CallNotes(cli: cli, configuration: configuration)
     if let slide = options["slide"] { call.show(Slide(jpeg: try Data(contentsOf: URL(filePath: slide)))) }
+
+    /// The line being added right now, so an answer can be tied to the line that asked for it.
+    var addingLine: Int?
+    call.trace = { trace in
+        switch trace {
+        case .asked(let id, let question, let detected):
+            log.write("asked", ["id": id.uuidString, "question": question, "detected": detected, "line": addingLine])
+        case .skipped(let id, let question):
+            log.write("skipped", ["id": id.uuidString, "question": question])
+        }
+    }
+    log.write("start", ["transcript": path, "speed": speed, "interval": interval, "arrival": options["arrival"] ?? "start",
+                        "language": language.rawValue, "name": options["name"], "lines": lines.count])
     call.start()
 
     var shownNotes = LiveNotes()
     var shownError: ClaudeError?
     var shownAnswers: [UUID: Answer] = [:]
+    var loggedAnswers: [UUID: Answer] = [:]
+    var loggedCurrent: UUID?
     var now = first.time
     var nowSet = ContinuousClock.now
     /// The time on the call, in the transcript's own format.
@@ -65,7 +119,46 @@ do {
         now.addingTimeInterval((ContinuousClock.now - nowSet).seconds * speed)
             .formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).second(.twoDigits).locale(Locale(identifier: "en_GB")))
     }
+    func describe(_ answer: Answer) -> [String: Any?] {
+        let state: String
+        switch answer.state {
+        case .writing: state = "writing"
+        case .done: state = "done"
+        case .failed(let error): state = "failed: \(error.localizedDescription)"
+        }
+        return ["id": answer.id.uuidString, "question": answer.question, "text": answer.text, "state": state,
+                "first_word_s": answer.firstWordAfter, "finished_s": answer.finishedAfter,
+                "hints": answer.hints.isEmpty ? nil : answer.hints.map { ($0.isCovered ? "+ " : "- ") + $0.text }]
+    }
+    func logNews() {
+        let ids = Set(call.answers.map(\.id))
+        for answer in call.answers {
+            let earlier = loggedAnswers.updateValue(answer, forKey: answer.id)
+            guard let earlier else { log.write("answer_shown", describe(answer)); continue }
+            if earlier.state != answer.state {
+                log.write(answer.state == .done ? "answer_done" : "answer_state", describe(answer))
+            } else if earlier.text != answer.text, earlier.state != .writing {
+                log.write("answer_updated", describe(answer))
+            }
+            if earlier.repliedAt == nil, answer.repliedAt != nil { log.write("answer_spent", ["id": answer.id.uuidString, "line": addingLine]) }
+        }
+        for id in loggedAnswers.keys where !ids.contains(id) {
+            log.write("answer_removed", ["id": id.uuidString])
+            loggedAnswers[id] = nil
+        }
+        if call.currentAnswerID != loggedCurrent {
+            loggedCurrent = call.currentAnswerID
+            log.write("current", ["id": loggedCurrent?.uuidString])
+        }
+        if call.notes != shownNotes {
+            log.write("notes", ["summary": call.notes.summary, "decisions": call.notes.decisions, "follow_ups": call.notes.followUps])
+        }
+        if call.notesError != shownError, let error = call.notesError {
+            log.write("notes_failed", ["error": error.localizedDescription])
+        }
+    }
     func printNews() {
+        logNews()
         if call.notes != shownNotes {
             shownNotes = call.notes
             print("\n  NOTES  \(call.notes.summary)")
@@ -96,13 +189,25 @@ do {
         }
     }
 
-    var previous = first.time
-    for line in lines {
-        try await wait(line.time.timeIntervalSince(previous) / speed)
-        previous = line.time
-        (now, nowSet) = (line.time, .now)
+    // A line reaches the notes when it starts, or when it was probably said in full.
+    let arrivesAtEnd = options["arrival"] == "end"
+    let schedule = lines.enumerated().map { index, line in
+        let words = Double(line.text.split(separator: " ").count)
+        return (index: index, line: line, arrives: line.time.timeIntervalSince(first.time) + (arrivesAtEnd ? words / 2.5 : 0))
+    }.sorted { $0.arrives < $1.arrives }
+
+    var previous = 0.0
+    for (index, line, arrives) in schedule {
+        try await wait((arrives - previous) / speed)
+        previous = arrives
+        (now, nowSet) = (first.time.addingTimeInterval(arrives), .now)
+        log.setCallTime(arrives)
         print("[\(clock())] \(line.speaker.rawValue): \(line.text)")
+        log.write("line", ["line": index, "start": line.time.timeIntervalSince(first.time), "speaker": line.speaker.rawValue, "text": line.text])
+        addingLine = index
         call.add(line)
+        printNews()
+        addingLine = nil
     }
     try await wait(6)
     await call.updateNotes()
@@ -111,6 +216,13 @@ do {
         try await wait(8)
     }
     printNews()
+    log.write("end", ["claude_calls": call.usage.calls, "input_tokens": call.usage.inputTokens,
+                      "output_tokens": call.usage.outputTokens, "list_price_usd": call.usage.listPriceUSD])
+    guard options["summary"] != "no" else {
+        call.cancel()
+        print("\(call.usage.calls) Claude calls, \(String(format: "$%.3f", call.usage.listPriceUSD)) at API list prices")
+        exit(0)
+    }
 
     print("\nWriting the final notes...")
     let started = ContinuousClock.now
