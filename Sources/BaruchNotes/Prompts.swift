@@ -171,7 +171,9 @@ enum Prompts {
                 - It asks nothing: it tells, explains, offers or thanks, or is a figure of speech.
                 - It only checks that others agree or follow, as in "does that make sense", without a real choice to make.
                 - It is for someone else: it names another person, or it carries on an exchange that others on the \
-                call are having between themselves.
+                call are having between themselves. Them is everyone except the user in one voice, so a question in \
+                the middle of Them's own back and forth, or about what another Them was just presenting, is theirs.
+                - It is thinking aloud, a question the speaker goes on to answer, or a fragment that breaks off.
                 - Me or someone else on the call has already answered it.
                 - It is small talk or a check that the call works.
                 Otherwise answer it. A question to the whole group is also for the user. A question the user can't \

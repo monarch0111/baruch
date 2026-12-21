@@ -19,7 +19,7 @@ the time they were probably finished.
   too quick    questions Me started answering within 2.5 s of their end, shown apart: no help can beat that
   noise        answers shown for anything that wasn't a question for Me
   duplicates   extra answers for a question that already had one
-  useful       share of shown answers the judge graded useful (others: late, wrong, noise), judging the first
+  useful       share of shown answers the judge graded useful (others: weak, wrong, noise; judged on merit, not against what Me said), judging the first
                finished text (hints for a big question may be rewritten later as the talk goes on)
 """
 import argparse, hashlib, json, os, re, statistics, subprocess, sys
@@ -109,7 +109,7 @@ Use the replies after each question to decide who it was for. Be complete: a mee
 GRADES_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["grades"], "properties": {
     "grades": {"type": "array", "items": {"type": "object", "additionalProperties": False,
         "required": ["answer", "grade", "reason"],
-        "properties": {"answer": {"type": "integer"}, "grade": {"type": "string", "enum": ["useful", "late", "wrong", "noise"]},
+        "properties": {"answer": {"type": "integer"}, "grade": {"type": "string", "enum": ["useful", "weak", "wrong", "noise"]},
                        "reason": {"type": "string"}}}}}}
 
 
@@ -117,25 +117,33 @@ def judge_answers(lines, answers, model):
     blocks = []
     for n, a in enumerate(answers):
         line = a["line"] if a["line"] is not None else 0
-        context = range(max(0, line - 8), min(len(lines), line + 7))
+        before = range(max(0, line - 10), line + 1)
+        after = range(line + 1, min(len(lines), line + 7))
         reply = a.get("reply_start")
         blocks.append(f"""<answer number="{n}">
-<context>
-{numbered(lines, context)}
-</context>
+<before>
+{numbered(lines, before)}
+</before>
+<after>
+{numbered(lines, after)}
+</after>
 Asked after line {line}. Question as the assistant understood it: {a['question'] or '(help now)'}
-First word shown at {a['first_word_t']:.0f}s on the call{f", Me started replying at {reply:.0f}s" if reply is not None else ""}.
 Text shown:
 {a.get('done_text') or a['text']}
 </answer>""")
     prompt = f"""A live assistant shows "Me" short answers or talking points during a meeting, when it thinks someone \
-asked Me something. "Them" is everyone else. Grade each answer below:
-- useful: it was a question for Me (or open to Me) and the text would help Me reply well, and it showed in time to use.
-- late: a good answer for Me, but it showed after Me had already replied or the talk had moved on.
-- wrong: a question for Me, but the answer is wrong, misleading or unhelpful (for example it invents facts Me \
-couldn't know, or misreads the question).
+asked Me something. "Them" is everyone else. Judge each answer on its merits, as an expert in the topic would, \
+using only what was known up to the question (<before>). Many replies can be good: in a design interview there are \
+endless sensible clarifying questions and designs, and in a behavioral question many stories fit. That Me went on \
+to say something different (<after>) does not make the answer worse. Use <after> only to learn facts about Me or \
+to see whether the question was really for Me. Timing is measured separately, so ignore when it showed. Grade:
+- useful: a question for Me (or open to Me), and the text is a sound, relevant, concrete way to reply that would \
+help Me, even if Me chose another.
+- weak: for Me and not wrong, but vague, generic or thin, so it adds little.
+- wrong: for Me, but incorrect, misleading or off the question (for example it invents facts about Me that <before> \
+doesn't support, or misreads what was asked).
 - noise: nothing was asked of Me here (small talk, a question for someone else, rhetorical), so it only distracts.
-Give a short reason for each. Times in brackets are seconds since the call began.
+Give a short reason for each.
 
 {chr(10).join(blocks)}"""
     result, cost = claude(prompt, GRADES_SCHEMA, model)
@@ -280,7 +288,7 @@ def main():
     grades = {}
     if shown:
         digest = hashlib.sha1(open(args.events, "rb").read()).hexdigest()[:10]
-        grades_path = os.path.splitext(args.events)[0] + f".grades2-{digest}.json"
+        grades_path = os.path.splitext(args.events)[0] + f".grades3-{digest}.json"
         raw, c = cached(grades_path, lambda: (lambda g: ({str(k): v for k, v in g[0].items()}, g[1]))(judge_answers(lines, shown, args.model)))
         cost += c
         grades = {int(k): v for k, v in raw.items()}
@@ -299,7 +307,7 @@ def main():
             b["noise"] and b["question"] == a["question"] and abs(b["shown_t"] - a["shown_t"]) < 60 for b in shown[:i]))
     useful = sum(1 for a in shown if a["grade"] == "useful")
     withdrawn = sum(1 for a in shown if "removed_t" in a)
-    gradecount = {g: sum(1 for a in shown if a["grade"] == g) for g in ("useful", "late", "wrong", "noise")}
+    gradecount = {g: sum(1 for a in shown if a["grade"] == g) for g in ("useful", "weak", "wrong", "noise")}
     end = next((e for e in events if e["type"] == "end"), {})
     name = os.path.basename(base)
     summary = (f"{name}: on-time {on_time}/{len(scored)} (missed but too quick to help: {quick}), answered {sum(r['answered'] for r in scored)}/{len(scored)}, "
