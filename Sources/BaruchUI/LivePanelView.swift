@@ -388,7 +388,7 @@ private struct NotesTab: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 if shown.summary.isEmpty {
-                    Text(call.hasClaude ? "The first summary comes after about a minute." : "The summary starts once Claude is ready. The transcript is being saved.")
+                    Text(call.hasClaude ? "The first summary comes after about a minute." : "The summary starts once the assistant is ready. The transcript is being saved.")
                         .font(.system(size: 13)).foregroundStyle(Theme.muted)
                 } else {
                     section("So far") { SummaryText(text: shown.summary, spacing: 6) }

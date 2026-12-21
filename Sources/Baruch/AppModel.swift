@@ -13,7 +13,16 @@ final class AppModel {
     let session: CallSession
     let library: CallLibrary
 
-    var setup: CallSetup { didSet { remember() } }
+    var setup: CallSetup {
+        didSet {
+            remember()
+            if setup.useCodex != oldValue.useCodex {
+                defaults.set(setup.useCodex, forKey: "useCodex")
+                account = .checking
+                Task { await checkAccount() }
+            }
+        }
+    }
     /// The call on screen: a saved one, the one in progress, or nil for a new one.
     var selection: UUID?
     var search = ""
@@ -43,6 +52,7 @@ final class AppModel {
         let defaults = UserDefaults.standard
         setup = CallSetup(language: defaults.string(forKey: Key.language).flatMap(LanguageSetting.init) ?? .automatic,
                           userName: defaults.string(forKey: Key.userName) ?? NSFullUserName())
+        setup.useCodex = defaults.bool(forKey: "useCodex")
         session.onEnd = { [weak self] in self?.callEnded() }
     }
 
@@ -96,15 +106,18 @@ final class AppModel {
 
     /// The login is only ever shown on screen.
     private func checkAccount() async {
+        let useCodex = setup.useCodex
+        let result: BaruchUI.ClaudeAccount
         do {
-            let found = try await ClaudeCLI.find().account()
-            account = found.isLoggedIn
+            let found = try await library.findClaude().account()
+            result = found.isLoggedIn
                 ? .signedIn(name: found.email ?? found.organization ?? "Logged in", detail: found.plan?.capitalized) : .notLoggedIn
         } catch ClaudeError.notInstalled {
-            account = .notInstalled
+            result = .notInstalled
         } catch {
-            account = .signedIn(name: "Couldn't check the login", detail: nil)
+            result = .notLoggedIn
         }
+        if useCodex == setup.useCodex { account = result }
     }
 
     var preCall: PreCall {

@@ -19,9 +19,9 @@ public enum ClaudeError: LocalizedError, Equatable, Sendable {
         case .usageLimit(nil):
             "Your Claude usage limit is reached."
         case .timedOut:
-            "Claude took too long to reply. Check your internet connection."
+            "The assistant took too long to reply. Check your internet connection."
         case .failed(let message):
-            "Claude couldn't reply: \(message)"
+            "The assistant couldn't reply: \(message)"
         }
     }
 }
@@ -49,8 +49,7 @@ public struct ClaudeUsage: Equatable, Sendable, Codable {
     }
 }
 
-/// Runs the installed `claude` command with its tools, settings and session saving turned off, unless a request
-/// asks to look things up, read-only.
+/// Shared request and process handling for Claude Code and Codex CLI.
 public struct ClaudeCLI: Sendable {
     public enum Effort: String, Sendable { case low, medium, high }
 
@@ -154,29 +153,44 @@ public struct ClaudeCLI: Sendable {
             """
     }
 
+    public enum Provider: String, Sendable { case claude, codex }
+    public let provider: Provider
     public var model: String
     private let executable: URL
     private let environment: [String: String]
     private let standby = Standby()
 
     /// Finds the command, including when the app was opened from Finder and has almost no PATH.
-    public static func find(model: String = "claude-opus-5-5") async throws -> ClaudeCLI {
+    public static func find(provider: Provider = .claude, model: String = "claude-opus-5-5") async throws -> ClaudeCLI {
         let environment = ProcessInfo.processInfo.environment
         let home = FileManager.default.homeDirectoryForCurrentUser.path
-        var found = search(folders(environment: environment, home: home))
-        if found == nil { found = await askLoginShell(environment: environment) }
+        var found = search(folders(environment: environment, home: home), provider: provider)
+        if found == nil { found = await askLoginShell(environment: environment, provider: provider) }
+        if found == nil, provider == .codex {
+            found = search(["/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS",
+                            "/Applications/Codex.app/Contents/Resources"], provider: provider)
+        }
         guard let found else { throw ClaudeError.notInstalled }
-        return ClaudeCLI(executable: found, model: model, environment: environment)
+        return ClaudeCLI(executable: found, provider: provider, model: model, environment: environment)
     }
 
-    public init(executable: URL, model: String = "claude-opus-5-5",
+    public init(executable: URL, provider: Provider = .claude, model: String = "claude-opus-5-5",
                 environment: [String: String] = ProcessInfo.processInfo.environment) {
+        self.provider = provider
         self.executable = executable
         self.model = model
         self.environment = Self.cleanEnvironment(environment, executable: executable)
     }
 
     public func account() async throws -> ClaudeAccount {
+        if provider == .codex {
+            for try await item in try launch(["login", "status"], timeout: .seconds(15)) {
+                if case .exit(let code, _) = item {
+                    return ClaudeAccount(isLoggedIn: code == 0, email: nil, organization: "Codex", plan: nil)
+                }
+            }
+            throw CancellationError()
+        }
         struct Status: Decodable {
             var loggedIn: Bool
             var email, orgName, subscriptionType: String?
@@ -218,7 +232,7 @@ public struct ClaudeCLI: Sendable {
     /// Starts a `claude` that waits for a request with these instructions. It answers about half a second sooner,
     /// because it has already started. Nothing is sent until then. Does nothing if one is waiting.
     func prepare(_ request: Request) {
-        guard request.lookUp == nil else { return }
+        guard provider == .claude, request.lookUp == nil else { return }
         let arguments = arguments(for: request)
         standby.fill(arguments) { try? start(arguments) }
     }
@@ -302,6 +316,7 @@ public struct ClaudeCLI: Sendable {
     }
 
     private func send(_ request: Request, onPart: (Part) -> Void) async throws {
+        if provider == .codex { return try await sendCodex(request, onPart: onPart) }
         let arguments = arguments(for: request)
         var result: StreamLine?
         var resultLine = Data()
@@ -377,7 +392,7 @@ public struct ClaudeCLI: Sendable {
         deinit { empty() }
     }
 
-    private func launch(_ arguments: [String], input: Data = Data(), timeout: Duration, environment: [String: String]? = nil) throws
+    func launch(_ arguments: [String], input: Data = Data(), timeout: Duration, environment: [String: String]? = nil) throws
         -> AsyncThrowingStream<ChildProcess.Output, any Error> {
         // Waiting commands were started with the usual environment.
         let program = try (environment == nil || environment == self.environment ? standby.take(arguments) : nil)
@@ -403,7 +418,7 @@ public struct ClaudeCLI: Sendable {
     /// started from inside Claude Code, and API keys, which would bill someone instead of using the login.
     static func cleanEnvironment(_ environment: [String: String], executable: URL) -> [String: String] {
         let keep: Set = [
-            "HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE", "CLAUDE_CONFIG_DIR",
+            "HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE", "CLAUDE_CONFIG_DIR", "CODEX_HOME",
             "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",
             "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR",
         ]
@@ -422,18 +437,18 @@ public struct ClaudeCLI: Sendable {
                         "\(home)/.npm-global/bin", "\(home)/.bun/bin", "\(home)/.volta/bin"]).uniqued()
     }
 
-    static func search(_ folders: [String]) -> URL? {
-        folders.map { URL(filePath: $0).appending(path: "claude") }
+    static func search(_ folders: [String], provider: Provider = .claude) -> URL? {
+        folders.map { URL(filePath: $0).appending(path: provider.rawValue) }
             .first { FileManager.default.isExecutableFile(atPath: $0.path) }
     }
 
     /// Covers installs that only the user's shell setup knows about, such as nvm.
-    static func askLoginShell(environment: [String: String]) async -> URL? {
+    static func askLoginShell(environment: [String: String], provider: Provider = .claude) async -> URL? {
         let shell = environment["SHELL"] ?? "/bin/zsh"
         var answer: String?
         do {
             for try await item in ChildProcess.run(
-                URL(filePath: shell), ["-lic", "command -v claude"], environment: environment,
+                URL(filePath: shell), ["-lic", "command -v \(provider.rawValue)"], environment: environment,
                 directory: FileManager.default.temporaryDirectory, timeout: .seconds(5)) {
                 if case .line(let line) = item, line.hasPrefix("/") { answer = line }
             }

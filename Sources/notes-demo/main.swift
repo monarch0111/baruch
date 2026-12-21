@@ -5,6 +5,7 @@ import Foundation
 
 let usage = """
     usage: notes-demo [transcript.txt] [options]
+      --provider claude|codex     default claude
       --language english|hebrew   default english
       --speed N                   play N times faster than the call (default 1)
       --interval N                seconds of call time between notes updates (default 120)
@@ -22,7 +23,6 @@ let usage = """
                                   it to the background; without a transcript, only the briefing runs
       --app NAME                  the meeting app, for the briefing
     Transcript lines look like: [19:50:12] Them: text
-    Every run uses your Claude plan.
     """
 
 func fail(_ message: String) -> Never {
@@ -39,7 +39,7 @@ while let argument = arguments.popFirst() {
         wantsBriefing = true
     } else if argument.hasPrefix("--") {
         let known = ["language", "speed", "interval", "background", "name", "participants", "ask", "slide", "markdown",
-                     "events", "arrival", "summary", "app"]
+                     "events", "arrival", "summary", "app", "provider"]
         let name = String(argument.dropFirst(2))
         guard known.contains(name), let value = arguments.popFirst() else { fail(usage) }
         options[name] = value
@@ -85,7 +85,9 @@ else { fail(usage) }
 do {
     var background = try options["background"].map { try String(contentsOfFile: $0, encoding: .utf8) } ?? ""
     let participants = (options["participants"] ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
-    let cli = try await ClaudeCLI.find()
+    guard let provider = ClaudeCLI.Provider(rawValue: options["provider"] ?? "claude") else { fail(usage) }
+    if wantsBriefing && provider == .codex { fail("--briefing requires Claude Code.") }
+    let cli = try await ClaudeCLI.find(provider: provider)
     guard try await cli.account().isLoggedIn else { throw ClaudeError.notLoggedIn }
 
     if wantsBriefing {
@@ -253,8 +255,8 @@ do {
     let markdown = summary.markdown(title: summary.title ?? "Call", date: first.time, language: language)
     print(markdown)
     if let file = options["markdown"] { try markdown.write(toFile: file, atomically: true, encoding: .utf8) }
-    print("\(call.usage.calls) Claude calls, \(call.usage.inputTokens) tokens in, \(call.usage.outputTokens) out, "
-        + "\(String(format: "$%.3f", call.usage.listPriceUSD)) at API list prices")
+    print("\(call.usage.calls) \(provider.rawValue) calls, \(call.usage.inputTokens) tokens in, \(call.usage.outputTokens) out, "
+        + (provider == .codex ? "price unavailable" : "\(String(format: "$%.3f", call.usage.listPriceUSD)) at API list prices"))
 } catch {
     fail(error.localizedDescription)
 }

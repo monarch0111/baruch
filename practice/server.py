@@ -1,9 +1,9 @@
 """A practice call: you talk to an AI companion in the browser, and Baruch takes notes as on any call.
 
-Your words are turned into text on this Mac, Claude (your own `claude` login) answers, and the Mac's voice speaks.
+Your words are turned into text on this Mac, Claude or Codex answers, and the Mac's voice speaks.
 Started by practice/start.sh. Only answers to this Mac's own browser.
 """
-import base64, http.server, json, os, subprocess, sys, tempfile, threading
+import base64, http.server, json, os, shutil, subprocess, sys, tempfile, threading
 
 ROOT = sys.argv[1]
 HERE = os.path.join(ROOT, "practice")
@@ -64,6 +64,36 @@ class Call:
         self.process.wait()
 
 
+class CodexCall(Call):
+    """Keep the practice conversation in memory between ephemeral turns."""
+
+    def __init__(self, companion):
+        self.voice = companion["voice"]
+        self.history = [companion["role"] + RULES + " Never use tools."]
+
+    def reply(self, text):
+        self.history.append("User: " + text)
+        executable = shutil.which("codex") or "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"
+        with tempfile.TemporaryDirectory() as folder:
+            output = os.path.join(folder, "answer.txt")
+            result = subprocess.run(
+                [executable, "exec", "--ephemeral", "--ignore-user-config", "--skip-git-repo-check",
+                 "--sandbox", "read-only", "--no-subagents", "-c", "features.shell_tool=false",
+                 "-c", 'web_search="disabled"', "-c", 'model_reasoning_effort="low"', "-o", output, "-"],
+                input="\n".join(self.history), text=True, cwd=folder, capture_output=True, timeout=45)
+            if result.returncode or not os.path.isfile(output):
+                raise RuntimeError("Codex couldn't answer. Check `codex login status` in Terminal.")
+            with open(output) as file:
+                answer = file.read().strip()
+        if not answer:
+            raise RuntimeError("Codex returned an empty answer.")
+        self.history.append("Assistant: " + answer)
+        yield answer
+
+    def end(self):
+        self.history.clear()
+
+
 def transcribe(audio):
     with tempfile.NamedTemporaryFile(suffix=".wav") as file:
         file.write(audio)
@@ -115,7 +145,7 @@ class Page(http.server.BaseHTTPRequestHandler):
                 if self.path.startswith("/join/"):
                     self.hang_up()
                     companion = next(c for c in COMPANIONS if c["id"] == self.path.removeprefix("/join/"))
-                    Page.call = Call(companion)
+                    Page.call = CodexCall(companion) if "--codex" in sys.argv else Call(companion)
                     said = "(The call has just connected. Greet them, say who you are in a few words, and ask your first question.)"
                 elif self.path == "/say" and Page.call:
                     said = transcribe(body)

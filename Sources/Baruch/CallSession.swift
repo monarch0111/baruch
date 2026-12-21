@@ -276,7 +276,7 @@ final class CallSession {
                 for line in lines where line.isFinal { call.add(line.forNotes) }
                 notes = call
                 call.start()
-                if writesBriefing { startBriefing(using: cli, for: call, language: language) }
+                if writesBriefing, cli.provider == .claude { startBriefing(using: cli, for: call, language: language) }
                 // The first summary shouldn't take the whole interval.
                 try await Task.sleep(for: .seconds(45))
                 await call.updateNotes()

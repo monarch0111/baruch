@@ -3,4 +3,4 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 swift build -c release --product transcribe-file
-exec python3 practice/server.py "$PWD" --open
+exec python3 practice/server.py "$PWD" --open "$@"

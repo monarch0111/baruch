@@ -89,6 +89,7 @@ public struct AutomaticApp: Equatable, Sendable {
 
 /// What the user picks before a call.
 public struct CallSetup: Equatable, Sendable {
+    public var useCodex = false
     /// Nil leaves it to Baruch.
     public var appID: MeetingApp.ID?
     /// Nil follows the app's front window.

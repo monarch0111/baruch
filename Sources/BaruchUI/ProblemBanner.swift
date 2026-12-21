@@ -2,6 +2,7 @@ import SwiftUI
 
 /// Says what is wrong, what still works, and how to fix it.
 public struct ProblemBanner: View {
+    @AppStorage("useCodex") private var useCodex = false
     let problem: Problem
     var compact = false
     /// After the call there is nothing left to transcribe.
@@ -61,9 +62,9 @@ public struct ProblemBanner: View {
         switch problem {
         case .microphonePermission: "Baruch can't use the microphone"
         case .screenRecordingPermission: "Baruch can't hear the meeting"
-        case .claudeNotInstalled: "Claude Code isn't installed"
-        case .claudeNotLoggedIn: "Claude Code isn't logged in"
-        case .usageLimit: "Claude usage limit reached"
+        case .claudeNotInstalled: "\(useCodex ? "Codex CLI" : "Claude Code") isn't installed"
+        case .claudeNotLoggedIn: "\(useCodex ? "Codex CLI" : "Claude Code") isn't logged in"
+        case .usageLimit: "Assistant usage limit reached"
         case .noSound(let app): "No sound from \(app) yet"
         case .other: "Something went wrong"
         }
@@ -75,6 +76,10 @@ public struct ProblemBanner: View {
             return "Without it, your side of the call is missing. Turn on Baruch under Microphone in System Settings."
         case .screenRecordingPermission:
             return "Meeting sound comes through Screen & System Audio Recording. Turn on Baruch there, then reopen the app."
+        case .claudeNotInstalled where useCodex:
+            return "Install Codex CLI, then run “codex login” in Terminal to enable notes and answers."
+        case .claudeNotLoggedIn where useCodex:
+            return "Run “codex login” in Terminal to enable notes and answers."
         case .claudeNotInstalled where callEnded: return "To write the notes, install Claude Code by pasting this in Terminal:"
         case .claudeNotLoggedIn where callEnded: return "To write the notes, paste this in Terminal and log in:"
         case .claudeNotInstalled:
@@ -93,8 +98,8 @@ public struct ProblemBanner: View {
 
     private var command: String? {
         switch problem {
-        case .claudeNotInstalled: "curl -fsSL https://claude.ai/install.sh | bash"
-        case .claudeNotLoggedIn: "claude auth login"
+        case .claudeNotInstalled: useCodex ? "brew install --cask codex" : "curl -fsSL https://claude.ai/install.sh | bash"
+        case .claudeNotLoggedIn: useCodex ? "codex login" : "claude auth login"
         default: nil
         }
     }

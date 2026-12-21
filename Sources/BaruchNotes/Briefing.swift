@@ -38,6 +38,7 @@ public struct Briefing: Sendable {
 
     /// Never sends or changes anything. Throws if `claude` fails or takes longer than the time limit.
     public func write(using cli: ClaudeCLI, now: Date = Date()) async throws -> Result {
+        guard cli.provider == .claude else { throw ClaudeError.failed("Briefings require Claude Code.") }
         let started = ContinuousClock.now
         // Without the list, it can still read files and search the web, and nothing else.
         let lookUp = (try? await cli.lookUpTools(timeout: timeLimit / 3)) ?? ClaudeCLI.LookUp()

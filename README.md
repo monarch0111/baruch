@@ -2,7 +2,7 @@
 
 A live notetaker for calls on your Mac. Baruch listens to the meeting app you're using and your microphone, and writes down who said what. It works with Zoom, Google Meet, Teams, Slack or anything else, because it uses the Mac's sound instead of joining the call as a bot.
 
-> **Early days.** Baruch transcribes a call live, sums it up every couple of minutes, suggests answers and questions, and writes final notes with decisions and action items. A quick question gets a line to say; a big one, such as a system design question, gets hints that follow what you say. The window can sit in a strip at the left or right of the screen. The summaries and suggestions come from the `claude` CLI you're already logged in to.
+> **Early days.** Baruch transcribes a call live, sums it up every couple of minutes, suggests answers and questions, and writes final notes with decisions and action items. A quick question gets a line to say; a big one, such as a system design question, gets hints that follow what you say. The window can sit in a strip at the left or right of the screen. The summaries and suggestions come from your Claude Code or Codex CLI login.
 
 ## Why "Baruch"?
 
@@ -26,6 +26,12 @@ The first time, macOS asks for permission to use the microphone and to record th
 
 The build uses your Apple Development certificate if you have one, so macOS remembers those permissions between builds. Set `SIGN_IDENTITY` to choose another.
 
+## Notes and answers
+
+Choose **Claude Code** (default) or **Codex CLI** under **Notes and answers** before starting a call. Baruch remembers your choice. For Codex, use a recent CLI and run `codex login` in Terminal. Baruch also checks for the CLI bundled with ChatGPT or Codex on macOS.
+
+To test with a sample transcript, run `swift run notes-demo transcript.txt --provider codex`. This uses your Codex account. Codex answers appear when complete.
+
 ## Languages
 
 English and Hebrew, both transcribed on your Mac. Apple's built-in engine is the default. After installing, Baruch asks whether you want a better Hebrew model:
@@ -45,7 +51,7 @@ On ivrit.ai's [public 5-minute benchmark](https://huggingface.co/datasets/ivrit-
 
 ## Briefing before the call
 
-When a call starts, Claude may spend up to a minute looking things up with the connectors you already set up in Claude Code, such as your calendar, mail, Slack or Drive: the meeting, recent threads with the people on it, related documents. It may also read files on this Mac, except folders with keys and passwords. Its short briefing helps the answers during the call. Only tools whose names show they read are allowed; anything named for sending, creating, changing or deleting is refused, and so are web search, fetching web pages, file edits and shell commands. Live answers don't use tools, so they stay fast. To turn the briefing off:
+With Claude Code selected, Claude may spend up to a minute looking things up with the connectors you already set up in Claude Code, such as your calendar, mail, Slack or Drive: the meeting, recent threads with the people on it, related documents. It may also read files on this Mac, except folders with keys and passwords. Its short briefing helps the answers during the call. Only tools whose names show they read are allowed; anything named for sending, creating, changing or deleting is refused, and so are web search, fetching web pages, file edits and shell commands. Live answers don't use tools, so they stay fast. To turn the briefing off:
 
 ```sh
 defaults write local.baruch.app briefsBeforeCall -bool false
@@ -59,7 +65,7 @@ The meeting app's sound arrives as one mix, so everyone else on the call is "The
 
 ## Privacy
 
-Audio is transcribed on your Mac. The audio isn't uploaded or saved to disk. Transcripts and notes are saved in `~/Library/Application Support/Baruch/Calls` until you delete them. The text of the transcript is sent to Claude, through your own `claude` login, to write the summaries. The briefing before a call lets Claude read from the connectors you set up in Claude Code and from files on this Mac; turn it off as shown above. Tell people when you're taking notes of a call; in some places the law requires it.
+Audio is transcribed on your Mac. The audio isn't uploaded or saved to disk. Transcripts and notes are saved in `~/Library/Application Support/Baruch/Calls` until you delete them. For notes and answers, Baruch sends transcript text, call context and any included slide images to your selected provider. Codex runs in ephemeral mode. Baruch removes temporary slide files after each request. With Claude Code, the optional briefing can also read connected services and local files as described above. Tell people when you're taking notes of a call; in some places the law requires it.
 
 ## Testing without a call
 
@@ -88,7 +94,7 @@ Most of the rest were missed because you replied within 2.5 seconds of the quest
 practice/start.sh
 ```
 
-Opens a call with an AI companion in Chrome: an architect for a house renovation, a system design interviewer or a recruiter. You talk, it talks back, and Baruch takes notes as on any call. Your speech is turned into text on your Mac and answered through your own `claude` login. Wear headphones.
+Opens a call with an AI companion in Chrome: an architect for a house renovation, a system design interviewer or a recruiter. You talk, it talks back, and Baruch takes notes as on any call. Your speech is turned into text on your Mac and answered through your own `claude` login by default. Run `practice/start.sh --codex` to use Codex for the companion. This choice is separate from the notes provider in Baruch. Wear headphones.
 
 ## License
 

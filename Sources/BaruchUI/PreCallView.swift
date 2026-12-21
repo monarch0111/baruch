@@ -72,6 +72,15 @@ public struct PreCallView: View {
                 }
                 Divider().overlay(Theme.border)
             }
+            row("Notes and answers") {
+                Picker("Notes and answers", selection: $setup.useCodex) {
+                    Text("Claude Code").tag(false)
+                    Text("Codex CLI").tag(true)
+                }
+                .labelsHidden()
+                .disabled(model.isStarting || model.isWaiting)
+            }
+            Divider().overlay(Theme.border)
             row("Language") {
                 if setup.language == .hebrew && !model.hebrewModelReady {
                     Button("Improve Hebrew…", action: actions.improveHebrew)

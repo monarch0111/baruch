@@ -20,7 +20,9 @@ final class CallLibrary {
 
     static let defaultFolder = URL.applicationSupportDirectory.appending(path: "Baruch/Calls")
 
-    init(folder: URL?, findClaude: @escaping @Sendable () async throws -> ClaudeCLI = { try await ClaudeCLI.find() }) {
+    init(folder: URL?, findClaude: @escaping @Sendable () async throws -> ClaudeCLI = {
+        try await ClaudeCLI.find(provider: UserDefaults.standard.bool(forKey: "useCodex") ? .codex : .claude)
+    }) {
         (self.folder, self.findClaude) = (folder, findClaude)
     }
 
