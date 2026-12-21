@@ -124,6 +124,14 @@ public final class CallNotes {
         if let text = slide?.text, !text.isEmpty, !slideTexts.contains(text) { slideTexts.append(text) }
     }
 
+    /// Adds what was looked up before the call to the background, for the answers and notes from now on.
+    public func addBriefing(_ briefing: String) {
+        configuration.background = Briefing.merge(briefing, into: configuration.background)
+    }
+
+    /// What Claude is told before the call: what the user wrote, and the briefing once it is added.
+    public var background: String { configuration.background }
+
     /// Answers right away: the given question, or whatever is open in the conversation.
     public func answerNow(_ question: String? = nil) {
         guard !isOver else { return }

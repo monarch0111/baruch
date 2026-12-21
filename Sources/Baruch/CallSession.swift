@@ -70,6 +70,13 @@ final class CallSession {
     /// Whether questions from the other side get a suggested answer. Can be changed during the call.
     var answersAutomatically = true { didSet { notes?.answersAutomatically = answersAutomatically } }
     private var notesSetup: Task<Void, Never>?
+    /// Whether Claude looks up a briefing in the user's calendar, email and files when the call starts, read-only.
+    /// On unless the user turned it off.
+    var writesBriefing = UserDefaults.standard.object(forKey: CallSession.briefingKey) as? Bool ?? true
+    static let briefingKey = "briefsBeforeCall"
+    /// What was looked up for this call. It is added to what Claude knows once it is ready; answers don't wait for it.
+    private(set) var briefing: String?
+    private var briefingRun: Task<Void, Never>?
     /// The user's lines that wait to be checked for echoes.
     private var heldBack: Set<Line.ID> = []
 
@@ -113,6 +120,7 @@ final class CallSession {
         lines = []
         heldBack = []
         notes = nil
+        briefing = nil
         finalNotes = nil
         setupError = nil
         notesUpdatedAt = nil
@@ -192,6 +200,8 @@ final class CallSession {
         try? await Task.sleep(for: .milliseconds(300))
         notesSetup?.cancel()
         notesSetup = nil
+        briefingRun?.cancel()
+        briefingRun = nil
         heldBack.forEach(release)  // The final notes need the last words.
         saving?.cancel()
         saving = nil
@@ -266,12 +276,26 @@ final class CallSession {
                 for line in lines where line.isFinal { call.add(line.forNotes) }
                 notes = call
                 call.start()
+                if writesBriefing { startBriefing(using: cli, for: call, language: language) }
                 // The first summary shouldn't take the whole interval.
                 try await Task.sleep(for: .seconds(45))
                 await call.updateNotes()
             } catch {
                 if !Task.isCancelled { self?.setupError = error as? ClaudeError ?? .failed(error.localizedDescription) }
             }
+        }
+    }
+
+    /// Runs beside the notes and answers, which work without it.
+    private func startBriefing(using cli: ClaudeCLI, for call: CallNotes, language: NotesLanguage) {
+        let briefing = Briefing(language: language, background: background, userName: userName, participants: participants,
+                                meetingApp: appName)
+        briefingRun = Task { [weak self] in
+            // A briefing that fails or finds nothing just isn't there.
+            guard let text = try? await briefing.write(using: cli).text, !Task.isCancelled,
+                  let self, self.notes === call else { return }
+            self.briefing = text
+            call.addBriefing(text)
         }
     }
 

@@ -4,7 +4,7 @@ import Foundation
 // Plays a saved transcript through the notes as if the call were happening, and prints what the app would show.
 
 let usage = """
-    usage: notes-demo transcript.txt [options]
+    usage: notes-demo [transcript.txt] [options]
       --language english|hebrew   default english
       --speed N                   play N times faster than the call (default 1)
       --interval N                seconds of call time between notes updates (default 120)
@@ -18,6 +18,9 @@ let usage = """
       --arrival start|end         when a line reaches the notes: at its start time (default), or when it was
                                   probably finished, at two and a half words a second, as live speech recognition does
       --summary yes|no            write the final notes at the end (default yes)
+      --briefing                  first look up a briefing in your calendar, email and files, read-only, and add
+                                  it to the background; without a transcript, only the briefing runs
+      --app NAME                  the meeting app, for the briefing
     Transcript lines look like: [19:50:12] Them: text
     Every run uses your Claude plan.
     """
@@ -30,16 +33,19 @@ func fail(_ message: String) -> Never {
 var options: [String: String] = [:]
 var path: String?
 var arguments = CommandLine.arguments.dropFirst()
+var wantsBriefing = false
 while let argument = arguments.popFirst() {
-    if argument.hasPrefix("--") {
+    if argument == "--briefing" {
+        wantsBriefing = true
+    } else if argument.hasPrefix("--") {
         let known = ["language", "speed", "interval", "background", "name", "participants", "ask", "slide", "markdown",
-                     "events", "arrival", "summary"]
+                     "events", "arrival", "summary", "app"]
         let name = String(argument.dropFirst(2))
         guard known.contains(name), let value = arguments.popFirst() else { fail(usage) }
         options[name] = value
     } else { path = argument }
 }
-guard let path, let language = NotesLanguage(rawValue: options["language"] ?? "english"),
+guard path != nil || wantsBriefing, let language = NotesLanguage(rawValue: options["language"] ?? "english"),
       let speed = Double(options["speed"] ?? "1"), speed > 0,
       let interval = Double(options["interval"] ?? "120"), interval > 0,
       ["start", "end"].contains(options["arrival"] ?? "start"), ["yes", "no"].contains(options["summary"] ?? "yes")
@@ -77,18 +83,33 @@ else { fail(usage) }
 }
 
 do {
-    let lines = TranscriptLine.parse(try String(contentsOfFile: path, encoding: .utf8))
-    guard let first = lines.first else { fail("No transcript lines found in \(path).") }
-    let background = try options["background"].map { try String(contentsOfFile: $0, encoding: .utf8) } ?? ""
-    let log = try EventLog(path: options["events"], speed: speed)
-
+    var background = try options["background"].map { try String(contentsOfFile: $0, encoding: .utf8) } ?? ""
+    let participants = (options["participants"] ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
     let cli = try await ClaudeCLI.find()
     guard try await cli.account().isLoggedIn else { throw ClaudeError.notLoggedIn }
 
+    if wantsBriefing {
+        print("Looking up a briefing...")
+        let started = ContinuousClock.now
+        let result = try await Briefing(language: language, background: background, userName: options["name"] ?? "",
+                                        participants: participants, meetingApp: options["app"] ?? "").write(using: cli)
+        let seconds = (ContinuousClock.now - started).seconds
+        print("\n  BRIEFING (\(String(format: "%.1f", seconds)) s, \(result.allowedTools.count) MCP tools allowed, "
+            + "\(String(format: "$%.3f", result.usage.listPriceUSD)) at API list prices)")
+        print("    tools used: \(result.toolsUsed.isEmpty ? "none" : result.toolsUsed.joined(separator: ", "))")
+        if !result.deniedTools.isEmpty { print("    refused: \(result.deniedTools.joined(separator: ", "))") }
+        print("    " + (result.text ?? "(nothing found)").replacingOccurrences(of: "\n", with: "\n    ") + "\n")
+        if let text = result.text { background = Briefing.merge(text, into: background) }
+    }
+    guard let path else { exit(0) }
+
+    let lines = TranscriptLine.parse(try String(contentsOfFile: path, encoding: .utf8))
+    guard let first = lines.first else { fail("No transcript lines found in \(path).") }
+    let log = try EventLog(path: options["events"], speed: speed)
+
     var configuration = CallNotes.Configuration(
         language: language, background: background, userName: options["name"] ?? "",
-        participants: (options["participants"] ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) },
-        interval: .seconds(interval / speed))
+        participants: participants, interval: .seconds(interval / speed))
     configuration.keepsClaudeReady = true
     let call = CallNotes(cli: cli, configuration: configuration)
     if let slide = options["slide"] { call.show(Slide(jpeg: try Data(contentsOf: URL(filePath: slide)))) }
