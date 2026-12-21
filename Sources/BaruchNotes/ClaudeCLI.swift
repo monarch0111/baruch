@@ -81,16 +81,23 @@ public struct ClaudeCLI: Sendable {
     /// Anything else, and anything that would ask for permission, is refused.
     public struct LookUp: Sendable, Equatable {
         /// Built-in tools: the files on this Mac and web search, read-only.
-        public static let builtInTools = ["Read", "Glob", "Grep", "WebSearch"]
+        /// No web search: a planted instruction in an email could otherwise send what Claude read out in a query.
+        public static let builtInTools = ["Read", "Glob", "Grep"]
+        /// Folders that hold keys and passwords, kept out of reach even of reading.
+        static let deniedReads = ["Read(~/.ssh/**)", "Read(~/.aws/**)", "Read(~/.gnupg/**)", "Read(~/.config/gh/**)",
+                                  "Read(~/Library/Keychains/**)", "Read(**/.env*)", "Read(**/*.pem)", "Read(**/*.key)"]
         static let deniedBuiltInTools = ["Write", "Edit", "NotebookEdit", "Bash"]
         /// The first word of a tool that only reads. `download` is left out: it can save files.
-        static let readVerbs: Set = ["get", "list", "search", "read", "query", "fetch", "find", "view", "describe"]
+        /// `fetch` is left out too: some tools fetch any web address, which could carry data out.
+        static let readVerbs: Set = ["get", "list", "search", "read", "query", "find", "view", "describe"]
         /// Any MCP tool with one of these in its name is refused, also those not yet known when the list was made.
         static let writeWords = [
             "send", "create", "update", "delete", "trash", "label", "reply", "forward", "share", "schedule", "respond",
             "copy", "move", "write", "append", "insert", "upload", "complete", "edit", "add", "post", "mark", "spam",
             "clear", "batch", "request", "invite", "archive", "assign", "rename", "publish", "submit", "approve",
             "merge", "transition", "exec", "save", "import", "restore", "revoke", "grant", "accept", "decline", "cancel",
+            "remove", "set", "modify", "change", "patch", "put", "drop", "pin", "react", "run", "start", "stop", "deploy",
+            "commit", "push", "unsubscribe", "kill", "fetch", "download", "execute", "trigger", "invoke",
         ]
 
         /// MCP tools allowed by exact name.
@@ -133,7 +140,7 @@ public struct ClaudeCLI: Sendable {
             if supportsPermissionPrompts { arguments += ["--permission-prompts", "none"] }
             arguments += [
                 "--allowedTools", (Self.builtInTools + mcpTools).joined(separator: ","),
-                "--disallowedTools", (Self.deniedBuiltInTools + Self.denyPatterns + deniedMCPTools).joined(separator: ","),
+                "--disallowedTools", (Self.deniedBuiltInTools + Self.deniedReads + Self.denyPatterns + deniedMCPTools).joined(separator: ","),
             ]
             return arguments
         }
@@ -252,13 +259,9 @@ public struct ClaudeCLI: Sendable {
 
     // MARK: Looking things up
 
-    /// Tools found by `lookUpTools()`, by the path of the command, kept while the app runs.
-    private static let foundTools = Mutex<[String: LookUp]>([:])
-
     /// Finds the tools of the user's MCP servers and keeps those that only read. Starts `claude` with the user's
     /// settings and stops it as soon as it lists its tools, before it asks the model anything.
     public func lookUpTools(timeout: Duration = .seconds(20)) async throws -> LookUp {
-        if let found = Self.foundTools.withLock({ $0[executable.path] }) { return found }
         async let help = supportsPermissionPrompts()
         let arguments = [
             "-p", "--model", model, "--tools", "", "--disable-slash-commands", "--no-session-persistence",
@@ -284,8 +287,7 @@ public struct ClaudeCLI: Sendable {
             throw ClaudeError.failed(detail.isEmpty ? "its tools couldn't be listed." : String(detail.prefix(300)))
         }
         let found = LookUp(tools: tools, supportsPermissionPrompts: await help)
-        // Connectors that weren't connected yet may be there next time.
-        if !found.mcpTools.isEmpty { Self.foundTools.withLock { $0[executable.path] = found } }
+        // Listed again for each briefing, so a tool that appeared since is sorted too rather than left unlisted.
         return found
     }
 

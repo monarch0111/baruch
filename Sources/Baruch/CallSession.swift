@@ -290,6 +290,7 @@ final class CallSession {
     private func startBriefing(using cli: ClaudeCLI, for call: CallNotes, language: NotesLanguage) {
         let briefing = Briefing(language: language, background: background, userName: userName, participants: participants,
                                 meetingApp: appName)
+        briefingRun?.cancel()
         briefingRun = Task { [weak self] in
             // A briefing that fails or finds nothing just isn't there.
             guard let text = try? await briefing.write(using: cli).text, !Task.isCancelled,

@@ -41,9 +41,25 @@ Words wrong, on 20 recordings per language of people reading aloud ([FLEURS](htt
 | Apple (default) | 9% | 41% |
 | Whisper tuned for Hebrew by [ivrit.ai](https://huggingface.co/ivrit-ai) | – | 17% |
 
+On ivrit.ai's [public 5-minute benchmark](https://huggingface.co/datasets/ivrit-ai/turbo-benchmark), a two-person podcast interview, Baruch's Hebrew gets 2.8% of words wrong, and about half of those are spellings such as ד"ר for דוקטור. Giving Whisper the participants' names as a hint made it worse (3.5–4.1%), because it dropped lines, so Baruch doesn't do that.
+
+## Briefing before the call
+
+When a call starts, Claude may spend up to a minute looking things up with the connectors you already set up in Claude Code, such as your calendar, mail, Slack or Drive: the meeting, recent threads with the people on it, related documents. It may also read files on this Mac, except folders with keys and passwords. Its short briefing helps the answers during the call. Only tools whose names show they read are allowed; anything named for sending, creating, changing or deleting is refused, and so are web search, fetching web pages, file edits and shell commands. Live answers don't use tools, so they stay fast. To turn the briefing off:
+
+```sh
+defaults write local.baruch.app briefsBeforeCall -bool false
+```
+
+Then quit and reopen Baruch.
+
+## Who is speaking
+
+The meeting app's sound arrives as one mix, so everyone else on the call is "Them" for now. Work in progress names them from what people say ("thanks, Dana"), checked against the participants you list. On 20 meetings from the [AMI corpus](https://groups.inf.ed.ac.uk/ami/corpus/), with the voices already told apart (which the app can't do yet), it named 29% of lines correctly and none wrongly, leaving the rest as "Speaker 2", "Speaker 3". Reading the highlighted tile in Meet and Zoom is a separate prototype. It isn't in the app yet. See [docs/speakers.md](docs/speakers.md).
+
 ## Privacy
 
-Audio is transcribed on your Mac. The audio isn't uploaded or saved to disk. Transcripts and notes are saved in `~/Library/Application Support/Baruch/Calls` until you delete them. The text of the transcript is sent to Claude, through your own `claude` login, to write the summaries. Tell people when you're taking notes of a call; in some places the law requires it.
+Audio is transcribed on your Mac. The audio isn't uploaded or saved to disk. Transcripts and notes are saved in `~/Library/Application Support/Baruch/Calls` until you delete them. The text of the transcript is sent to Claude, through your own `claude` login, to write the summaries. The briefing before a call lets Claude read from the connectors you set up in Claude Code and from files on this Mac; turn it off as shown above. Tell people when you're taking notes of a call; in some places the law requires it.
 
 ## Testing without a call
 
@@ -53,6 +69,18 @@ Audio is transcribed on your Mac. The audio isn't uploaded or saved to disk. Tra
 ./build.sh
 Tests/fake-call.sh english them.wav me.wav 30
 ```
+
+## How well the live help works
+
+`Tests/bench/run_replay.sh` plays real conversations through the live notes at twice their speed, several at once, and scores what showed up: whether an answer to a question for you was on screen before you started replying, whether answers went to questions that weren't for you, and whether a Claude judge finds them useful. The conversations are public: meetings from the AMI corpus and mock interviews from YouTube, kept out of the repository. On 8 of them, about 3 hours in all, each change was measured against the version before it:
+
+| Change | Before | After |
+|---|---|---|
+| Answers stay open while you reply: answers that folded away while you were still replying | 34 | 0 |
+| Skip what others on the call ask each other: answers to questions that weren't for you | 16 | 8 |
+| Answers on screen before you replied, over both changes | 47 of 97 | 48 of 97 |
+
+Most of the rest were missed because you replied within 2.5 seconds of the question, too soon for any help. The judge's grades vary from run to run, so they guide the work but don't decide it. A separate set of conversations, never used for tuning, is run to check that the changes hold beyond these 8. Each change and its scores is in [Tests/bench/LOG.md](Tests/bench/LOG.md). A full run costs about $19 at API list prices, through your own Claude plan.
 
 ## Practice call
 

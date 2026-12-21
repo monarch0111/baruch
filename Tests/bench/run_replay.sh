@@ -2,11 +2,11 @@
 # Meeting replay benchmark: plays real transcripts through the live notes and scores the answers' timing and use.
 # usage: Tests/bench/run_replay.sh [transcript.txt ...]   (default: every transcript in Tests/bench/data/ami and interviews)
 # A transcript may come with NAME-background.txt, and name the user in a "# Me: Name, role" header line.
-# Env: JOBS (calls at once, default 4), SPEED (default 4), ARRIVAL (end), NOTES_ARGS (extra notes-demo options, e.g. --name "Sam Reyes").
+# Env: JOBS (calls at once, default 4), SPEED (default 2), ARRIVAL (end), NOTES_ARGS (extra notes-demo options, e.g. --name "Sam Reyes").
 # Writes Tests/bench/data/results/NAME.events.jsonl, NAME.log, NAME.score.txt and NAME.score.json. Uses your Claude plan.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-SPEED=${SPEED:-4}
+SPEED=${SPEED:-2}
 ARRIVAL=${ARRIVAL:-end}
 RESULTS=Tests/bench/data/results
 mkdir -p "$RESULTS"

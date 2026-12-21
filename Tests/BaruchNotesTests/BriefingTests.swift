@@ -59,9 +59,9 @@ struct BriefingTests {
         #expect(arguments.contains("--disable-slash-commands") && arguments.contains("--no-session-persistence"))
         #expect(value("--permission-mode") == "dontAsk")
         #expect(value("--permission-prompts") == "none")
-        #expect(value("--tools") == "Read,Glob,Grep,WebSearch")
+        #expect(value("--tools") == "Read,Glob,Grep")
         let allowed = try #require(value("--allowedTools")).split(separator: ",").map(String.init)
-        #expect(allowed == ["Read", "Glob", "Grep", "WebSearch"] + request.lookUp!.mcpTools)
+        #expect(allowed == ["Read", "Glob", "Grep"] + request.lookUp!.mcpTools)
         let denied = try #require(value("--disallowedTools")).split(separator: ",").map(String.init)
         for name in ["Write", "Edit", "NotebookEdit", "Bash", "mcp__*send*", "mcp__*create*", "mcp__*delete*",
                      "mcp__claude_ai_Gmail__send_message", "mcp__claude_ai_Google_Calendar__create_event"] {
@@ -91,7 +91,7 @@ struct BriefingTests {
         #expect(!fake.saved("environment").contains("ENABLE_TOOL_SEARCH"))
     }
 
-    @Test func findsTheToolsOnceAndStopsBeforeAskingTheModel() async throws {
+    @Test func findsTheToolsEachTimeAndStopsBeforeAskingTheModel() async throws {
         let fake = try FakeClaude(Self.script(reply: "unused"))
         let started = ContinuousClock.now
         let lookUp = try await fake.cli.lookUpTools()
@@ -99,7 +99,7 @@ struct BriefingTests {
         #expect(lookUp == ClaudeCLI.LookUp(tools: Self.tools, supportsPermissionPrompts: true))
         let runs = fake.runs
         #expect(try await fake.cli.lookUpTools() == lookUp)
-        #expect(fake.runs == runs)  // Kept for the rest of the session.
+        #expect(fake.runs > runs)  // Listed again, so tools that appeared since are sorted too.
         let listing = (1...runs).map { fake.saved("arguments", run: $0) }.first { $0.contains("Reply with OK.") } ?? ""
         #expect(!listing.contains("--strict-mcp-config") && !listing.contains("--setting-sources"))
         #expect(listing.contains("--tools\n\n"))
