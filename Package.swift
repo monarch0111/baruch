@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "Baruch",
-    platforms: [.macOS("27.0")],
+    platforms: [.macOS("26.0")],
     products: [
         .executable(name: "Baruch", targets: ["Baruch"]),
         .executable(name: "transcribe-file", targets: ["transcribe-file"]),
