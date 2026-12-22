@@ -17,6 +17,7 @@ public struct PreCallView: View {
     @Binding var setup: CallSetup
     let actions: PreCallActions
     @State private var showsDetails: Bool
+    @State private var isOnCredit = false
     @Environment(\.layoutDirection) private var layoutDirection
 
     public init(_ model: PreCall, setup: Binding<CallSetup>, actions: PreCallActions) {
@@ -32,6 +33,7 @@ public struct PreCallView: View {
                 ForEach(problems, id: \.self) { ProblemBanner($0, onFix: actions.fix, onMicrophoneOnly: canStartMicrophoneOnly ? actions.startMicrophoneOnly : nil) }
                 form
                 startButton
+                if Brand.current.name != Self.ownName { credit }
             }
             .frame(maxWidth: 480)
             .padding(24)
@@ -56,6 +58,22 @@ public struct PreCallView: View {
                 .multilineTextAlignment(.center)
                 .padding(.top, 4)
         }
+    }
+
+    private static let ownName = "Baruch"
+
+    /// In another app only. Its mark keeps its own teal there.
+    private var credit: some View {
+        Link(destination: URL(string: "https://github.com/nelashvili/baruch")!) {
+            HStack(spacing: 5) {
+                BaruchGlyph().frame(width: 12, height: 12)
+                Text("Powered by \(Self.ownName)").font(.system(size: 11)).foregroundStyle(Theme.muted).underline(isOnCredit)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .pointerStyle(.link)
+        .onHover { isOnCredit = $0 }
     }
 
     // MARK: Form
@@ -114,6 +132,8 @@ public struct PreCallView: View {
         .card()
         .tint(Theme.text)
         .disabled(model.isStarting)
+        // A host can fill these in once the form is up.
+        .onChange(of: setup.participants.isEmpty && setup.background.isEmpty) { if !$1 { showsDetails = true } }
     }
 
     private var appRow: some View {

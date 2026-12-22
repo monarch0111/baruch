@@ -212,6 +212,11 @@ struct MarkTile: View {
     }
 }
 
+/// Baruch's own mark in Baruch's own teal, whatever the host's brand.
+struct BaruchGlyph: View {
+    var body: some View { Art100(ReedArt.glyph).fill(Theme.ownAccent).accessibilityHidden(true) }
+}
+
 extension CallStatus {
     var label: String {
         switch self {

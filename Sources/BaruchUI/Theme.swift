@@ -21,6 +21,8 @@ enum Theme {
     // The shades of the accent. See `Palette`.
     static let brand = branded { $0.brand }
     static let accent = branded { $0.accent }
+    /// Baruch's, also inside a host with an accent of its own.
+    static let ownAccent = dynamic(Brand.Accent.baruch.light, Brand.Accent.baruch.dark)
     static let brandPressed = branded { $0.pressed }
     static let brandText = branded { $0.text }
     static let brandTint = branded { $0.tint }

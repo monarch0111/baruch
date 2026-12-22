@@ -16,14 +16,15 @@ keys() {
 
 keys BaruchUI
 if [ -d Sources/BaruchKit ]; then
-    # It imports the other targets, so they are built first. Packages' C headers are found through their module maps.
+    # They import other targets, so those are built first. Packages' C headers are found through their module maps.
     swift build --target BaruchKit >&2
     built=$(swift build --show-bin-path)
     headers=()
     while read -r map; do headers+=(-I "$(dirname "$map")"); done < <(find .build/checkouts -name module.modulemap)
     # Swift Package Manager names the package after its folder. What is shared only inside the package needs the same name.
     package=$(basename "$PWD" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9_]/_/g')
-    keys BaruchKit -package-name "$package" -I "$built" "${headers[@]}"
+    # BaruchCore and BaruchNotes: what an engine or an AI says when it fails, shown as it is.
+    for module in BaruchKit BaruchCore BaruchNotes; do keys "$module" -package-name "$package" -I "$built" "${headers[@]}"; done
 fi
 # The empty key belongs to buttons nobody sees.
 jq -s '[.[].tables.Localizable[]?.key | select(. != "")] | unique' "$work"/*/*.stringsdata
