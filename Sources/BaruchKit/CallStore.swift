@@ -8,7 +8,7 @@ public protocol CallStore: Sendable {
     /// Adds the call or replaces its earlier version. Runs on the main thread every two seconds of a call, and must be done
     /// when it returns, so it also works while quitting.
     func save(_ call: SavedCall) throws
-    /// Deleting a call that isn't there is not an error.
+    /// Moves the call to the Trash: that is what the user was told. Deleting a call that isn't there is not an error.
     func delete(_ id: SavedCall.ID) throws
 }
 
@@ -16,8 +16,12 @@ public protocol CallStore: Sendable {
 public struct FolderStore: CallStore {
     public static let defaultFolder = URL.applicationSupportDirectory.appending(path: "Baruch/Calls")
     private let folder: URL
+    private let trash: @Sendable (URL) throws -> Void
 
-    public init(folder: URL = defaultFolder) { self.folder = folder }
+    /// `trash` is for tests, which must not fill the user's.
+    public init(folder: URL = defaultFolder, trash: @escaping @Sendable (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }) {
+        (self.folder, self.trash) = (folder, trash)
+    }
 
     @concurrent public func load() async -> (calls: [SavedCall], problem: String?) {
         let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
@@ -41,7 +45,7 @@ public struct FolderStore: CallStore {
 
     public func delete(_ id: SavedCall.ID) throws {
         let file = file(id)
-        do { try FileManager.default.removeItem(at: file) } catch {
+        do { try trash(file) } catch {
             if FileManager.default.fileExists(atPath: file.path) { throw error }
         }
     }

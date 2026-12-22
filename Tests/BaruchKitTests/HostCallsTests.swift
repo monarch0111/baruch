@@ -52,11 +52,11 @@ struct HostCallsTests {
 
     @Test func aDeletedCallGivesItsPlaceToTheNext() {
         var deleted: [UUID] = []
-        calls.actions.delete = { deleted.append($0) }
+        calls.actions.delete = { deleted += $0 }
         model.selection = ids[1]
-        model.askToDelete(ids[1])
+        model.askToDelete([ids[1]])
         #expect(model.deleting?.title == "תקציב")
-        model.delete(ids[1])
+        model.delete([ids[1]])
         #expect(deleted == [ids[1]] && model.selection == ids[1])  // The host does it, and says so with a new list.
         model.show([calls.list[0], calls.list[2]])
         #expect(model.selection == ids[2])
@@ -64,10 +64,30 @@ struct HostCallsTests {
         #expect(model.selection == nil && calls.contents.isEmpty)
     }
 
-    @Test func notesBeingWrittenAreNotDeleted() {
+    @Test func severalAreOneRequestAndThoseThatStaySaySo() {
+        var asked: [[UUID]] = []
+        calls.actions.delete = { asked.append($0) }
+        model.selected = Set(ids)
+        model.delete(Set(ids))
+        #expect(asked == [ids])  // In the order of the list.
+        model.show([calls.list[1]])
+        #expect(model.selection == ids[1])
+        model.couldNotDelete([ids[1]], of: 3, why: "No permission.")
+        #expect(model.report(ids[1])?.problem == .other("Not deleted: 1 of 3 calls. No permission."))
+    }
+
+    @Test func aCallWhoseNotesAreBeingWrittenCanBeDeletedButNotTheOneGoingOn() async {
         model.show([HostCall(id: ids[0], title: "Now", date: Date(), notes: .writing)])
-        model.askToDelete(ids[0])
+        model.askToDelete([ids[0]])
+        #expect(model.deleting?.ids == [ids[0]])
+        model.deleting = nil
+        model.session.takesNotes = false
+        model.session.beginCall()
+        model.askToDelete([model.session.callID!])
         #expect(model.deleting == nil)
+        model.askToDelete([model.session.callID!, ids[0]])
+        #expect(model.deleting?.ids == [ids[0]])
+        await model.stop()
     }
 
     @Test func whatLeavesHasNoMarksAndNoLinks() throws {

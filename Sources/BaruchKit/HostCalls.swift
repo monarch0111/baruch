@@ -31,8 +31,6 @@ public struct HostCallContent: Equatable, Sendable {
     public var transcript: [BaruchUI.TranscriptLine] = []
     public var state = CallReport.State.loading
     public var progress: String?
-    /// Something the user asked for that failed, such as deleting it.
-    public var problem: String?
     public var translation: CallReport.Translation?
     public var questions: [CallQuestion] = []
 
@@ -53,8 +51,9 @@ public final class HostCalls {
         public var writeNotes: @MainActor (UUID) -> Void = { _ in }
         public var showInFinder: @MainActor (UUID) -> Void = { _ in }
         public var openFolder: @MainActor () -> Void = {}
-        /// To the Trash: that is what the user was told.
-        public var delete: @MainActor (UUID) -> Void = { _ in }
+        /// To the Trash: that is what the user was told. One whose notes are being written too: they must not come back with
+        /// them. The host answers with `AppModel.show(_:)`, and `AppModel.couldNotDelete(_:of:why:)` if some are still there.
+        public var delete: @MainActor ([UUID]) -> Void = { _ in }
         public init() {}
     }
 
@@ -92,7 +91,7 @@ public final class HostCalls {
         guard let call = call(id) else { return nil }
         let content = contents[id] ?? HostCallContent()
         var report = CallReport(id: id, title: title(call), appName: call.source, date: call.date, duration: nil, state: content.state,
-                                problem: content.problem.map(Problem.other), transcript: content.transcript)
+                                transcript: content.transcript)
         report.markdown = content.notes
         (report.progress, report.translation, report.questions) = (content.progress, content.translation, content.questions)
         return report
