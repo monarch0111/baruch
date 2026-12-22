@@ -65,6 +65,10 @@ public final class HostCalls {
     /// The calls whose text has the words searched for, and where.
     public var found: (query: String, excerpts: [UUID: String]) = ("", [:])
 
+    /// What else deleting does here, as a sentence for one call and one for several, such as that they go from other devices too.
+    /// It ends the question asked before. Nil adds nothing.
+    public var deleteNote: (one: String, several: String)?
+
     public init() {}
 
     func call(_ id: UUID?) -> HostCall? { list.first { $0.id == id } }

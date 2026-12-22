@@ -476,6 +476,14 @@ public final class AppModel {
         if let first = ids.first, let title = title(first) { deleting = (ids, title) }
     }
 
+    /// What deleting so many calls does, for the question.
+    func consequence(of count: Int) -> String {
+        let trash = count > 1 ? String(localized: "Their transcripts and notes go to the Trash. To get them back, choose Put Back there.")
+            : String(localized: "Its transcript and notes go to the Trash. To get them back, choose Put Back there.")
+        guard let note = hostCalls?.deleteNote else { return trash }
+        return trash + "\n\n" + (count > 1 ? note.several : note.one)
+    }
+
     func delete(_ ids: Set<UUID>) {
         let before = pastCalls.map(\.id)
         // Also of a host's: a call that just ended is still here, its notes on their way.

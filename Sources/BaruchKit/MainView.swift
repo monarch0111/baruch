@@ -16,8 +16,7 @@ public struct MainView: View {
                 Button("Delete", role: .destructive) { model.delete(calls.ids) }
                 Button("Cancel", role: .cancel) {}
             } message: { calls in
-                Text(calls.ids.count > 1 ? "Their transcripts and notes go to the Trash. To get them back, choose Put Back there."
-                    : "Its transcript and notes go to the Trash. To get them back, choose Put Back there.")
+                Text(verbatim: model.consequence(of: calls.ids.count))
             }
             .task { if !model.isUnattended { await model.open() } }
             .defaultAppStorage(HostSettings.defaults)

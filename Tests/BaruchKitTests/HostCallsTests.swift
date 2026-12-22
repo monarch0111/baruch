@@ -76,6 +76,15 @@ struct HostCallsTests {
         #expect(model.report(ids[1])?.problem == .other("Not deleted: 1 of 3 calls. No permission."))
     }
 
+    @Test func theQuestionSaysWhatElseTheHostDoes() {
+        let one = model.consequence(of: 1), several = model.consequence(of: 2)
+        #expect(one.contains("Trash") && several.contains("Trash") && one != several && !one.contains("\n"))
+        calls.deleteNote = (one: "It goes there too.", several: "They go there too.")
+        #expect(model.consequence(of: 1) == one + "\n\nIt goes there too." && model.consequence(of: 2) == several + "\n\nThey go there too.")
+        calls.deleteNote = nil
+        #expect(model.consequence(of: 1) == one)
+    }
+
     @Test func aCallWhoseNotesAreBeingWrittenCanBeDeletedButNotTheOneGoingOn() async {
         model.show([HostCall(id: ids[0], title: "Now", date: Date(), notes: .writing)])
         model.askToDelete([ids[0]])
