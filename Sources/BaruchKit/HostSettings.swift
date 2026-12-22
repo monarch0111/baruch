@@ -1,3 +1,4 @@
+import BaruchUI
 import Foundation
 import os
 
@@ -11,7 +12,7 @@ public enum HostSettings {
 }
 
 /// The name in every sentence that says who is listening.
-package var productName: String { "Baruch" }
+package var productName: String { Brand.current.name }
 
 extension Logger {
     static func kit(_ category: String) -> Logger { Logger(subsystem: HostSettings.logSubsystem, category: category) }

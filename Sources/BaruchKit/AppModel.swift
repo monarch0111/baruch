@@ -63,24 +63,23 @@ public final class AppModel {
     }
     private var defaults: UserDefaults { HostSettings.defaults }
 
-    /// `store` nil keeps calls in memory only. `assistant` is the host's own AI. It is asked unless the user chose another.
+    /// `store` nil keeps calls in memory only. `assistant` is the host's own AI, which `Brand.assistantName` names. It is asked
+    /// unless the user chose another.
     public convenience init(store: (any CallStore)?, assistant: HostAssistant? = nil) {
         let library = CallLibrary(store: store) {
-            let provider = Self.provider(hasHost: assistant != nil)
-            if let command = ClaudeCLI.Provider(rawValue: provider) { return try await ClaudeCLI.find(provider: command) }
+            if let command = ClaudeCLI.Provider(rawValue: Self.picked.rawValue) { return try await ClaudeCLI.find(provider: command) }
             guard let assistant else { throw ClaudeError.notInstalled }
             return assistant
         }
-        self.init(session: CallSession(library: library), library: library, hasHostAssistant: assistant != nil)
+        self.init(session: CallSession(library: library), library: library)
     }
 
-    init(session: CallSession, library: CallLibrary, hasHostAssistant: Bool = false) {
+    init(session: CallSession, library: CallLibrary) {
         (self.session, self.library) = (session, library)
         let defaults = HostSettings.defaults
         setup = CallSetup(language: defaults.string(forKey: Key.language).flatMap(LanguageSetting.init) ?? .automatic,
                           userName: defaults.string(forKey: Key.userName) ?? NSFullUserName())
-        // MERGE: until `AssistantProvider.host` exists, the form shows Claude Code while the host's assistant is asked.
-        setup.provider = AssistantProvider(rawValue: Self.provider(hasHost: hasHostAssistant)) ?? .claude
+        setup.provider = Self.picked
         session.onBegin = { [weak self] in self?.callBegan() }
         session.onLine = { [weak self] line in
             guard let self, let id = self.session.callID else { return }
@@ -90,12 +89,10 @@ public final class AppModel {
         library.onNotes = { [weak self] in self?.events.notesReady($0) }
     }
 
-    nonisolated private static let hostProvider = "host"
-
-    /// Who writes the notes: the user's choice, or else the host's assistant if there is one.
-    nonisolated static func provider(hasHost: Bool, defaults: UserDefaults = HostSettings.defaults) -> String {
-        if let chosen = defaults.string(forKey: "provider"), chosen == hostProvider || ClaudeCLI.Provider(rawValue: chosen) != nil { return chosen }
-        return hasHost ? hostProvider : (defaults.bool(forKey: "useCodex") ? ClaudeCLI.Provider.codex : .claude).rawValue
+    /// Who writes the notes: the user's choice, or else the first one offered.
+    nonisolated private static var picked: AssistantProvider {
+        let defaults = HostSettings.defaults
+        return .picked(stored: defaults.string(forKey: "provider"), useCodex: defaults.bool(forKey: "useCodex"))
     }
 
     /// The command in use. Nil is the host's assistant.
@@ -437,7 +434,6 @@ extension Problem {
     /// The banners for a command say how to install or log in to it. The host's assistant has none of that.
     init(_ error: ClaudeError, from command: ClaudeCLI.Provider?) {
         self = switch error {
-        case .notInstalled where command == nil, .notLoggedIn where command == nil: .other(error.message(for: nil))
         case .notInstalled: .claudeNotInstalled
         case .notLoggedIn: .claudeNotLoggedIn
         case .usageLimit(let resets): .usageLimit(resets: resets)

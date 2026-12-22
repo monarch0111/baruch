@@ -39,7 +39,7 @@ struct HostTests {
 
     private func make(_ store: FakeStore, assistant: HostAssistant) -> AppModel {
         let library = CallLibrary(store: store) { assistant }
-        return AppModel(session: CallSession(library: library), library: library, hasHostAssistant: true)
+        return AppModel(session: CallSession(library: library), library: library)
     }
 
     private func eventually(_ condition: () -> Bool) async -> Bool {
@@ -125,26 +125,6 @@ struct HostTests {
         say("What kinds of notifications are we talking about?", .them, in: model.session)
         await model.stop()
         #expect(heard == ["Them"])
-    }
-
-    @Test func aHostWithoutAnAISaysSoInItsOwnWords() {
-        #expect(Problem(.notLoggedIn, from: .claude) == .claudeNotLoggedIn)
-        guard case .other(let text) = Problem(.notLoggedIn, from: nil) else { Issue.record("Asks to log in to Claude"); return }
-        #expect(!text.contains("Claude"))
-    }
-
-    @Test func theHostsAIIsUsedUnlessTheUserChoseAnother() throws {
-        let name = "baruch-tests-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: name))
-        defer { defaults.removePersistentDomain(forName: name) }
-        #expect(AppModel.provider(hasHost: true, defaults: defaults) == "host")
-        #expect(AppModel.provider(hasHost: false, defaults: defaults) == "claude")
-        defaults.set(true, forKey: "useCodex")
-        #expect(AppModel.provider(hasHost: false, defaults: defaults) == "codex")
-        defaults.set("agy", forKey: "provider")
-        #expect(AppModel.provider(hasHost: true, defaults: defaults) == "agy")
-        defaults.set("nonsense", forKey: "provider")
-        #expect(AppModel.provider(hasHost: true, defaults: defaults) == "host")
     }
 
     @Test func aPreparedCallKeepsWhatTheHostLeavesOut() {
