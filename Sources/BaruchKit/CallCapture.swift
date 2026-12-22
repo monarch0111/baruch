@@ -156,8 +156,8 @@ final class CallCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked 
     func stream(_ stream: SCStream, didStopWithError error: any Error) { onStop(error) }
 
     private static func pcmBuffer(from sample: CMSampleBuffer) -> AVAudioPCMBuffer? {
-        guard sample.isValid, sample.numSamples > 0, let description = sample.formatDescription,
-              let format = AVAudioFormat(formatDescription: description) else { return nil }
+        guard sample.isValid, sample.numSamples > 0, let description = sample.formatDescription else { return nil }
+        let format = AVAudioFormat(cmAudioFormatDescription: description)
         let frames = AVAudioFrameCount(sample.numSamples)
         guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames) else { return nil }
         buffer.frameLength = frames

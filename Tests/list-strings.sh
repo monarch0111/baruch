@@ -21,7 +21,9 @@ if [ -d Sources/BaruchKit ]; then
     built=$(swift build --show-bin-path)
     headers=()
     while read -r map; do headers+=(-I "$(dirname "$map")"); done < <(find .build/checkouts -name module.modulemap)
-    keys BaruchKit -I "$built" "${headers[@]}"
+    # Swift Package Manager names the package after its folder. What is shared only inside the package needs the same name.
+    package=$(basename "$PWD" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9_]/_/g')
+    keys BaruchKit -package-name "$package" -I "$built" "${headers[@]}"
 fi
 # The empty key belongs to buttons nobody sees.
 jq -s '[.[].tables.Localizable[]?.key | select(. != "")] | unique' "$work"/*/*.stringsdata

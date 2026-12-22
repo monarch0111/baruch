@@ -12,7 +12,7 @@ That's the job here: listen, write it down faithfully, and don't lose it.
 
 ## Requirements
 
-- A Mac with macOS 27 or later
+- A Mac with macOS 26 or later
 - Xcode 27 or later, to build it
 
 ## Build and run
