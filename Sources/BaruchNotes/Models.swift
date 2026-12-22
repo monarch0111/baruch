@@ -1,7 +1,17 @@
 import Foundation
 
 public enum NotesLanguage: String, Sendable, Codable {
-    case english, hebrew
+    case english, hebrew, german, french, spanish, russian, portuguese, japanese, korean, chinese, simplifiedChinese, italian
+
+    /// As the prompts say it.
+    var name: String {
+        switch self {
+        case .portuguese: "Brazilian Portuguese"
+        case .chinese: "Traditional Chinese"
+        case .simplifiedChinese: "Simplified Chinese"
+        default: rawValue.capitalized
+        }
+    }
 }
 
 /// One finished line of the transcript.

@@ -81,7 +81,7 @@ public final class AppModel {
     init(session: CallSession, library: CallLibrary) {
         (self.session, self.library) = (session, library)
         let defaults = HostSettings.defaults
-        setup = CallSetup(language: defaults.string(forKey: Key.language).flatMap(LanguageSetting.init) ?? .automatic,
+        setup = CallSetup(language: defaults.string(forKey: Key.language).flatMap(LanguageSetting.init).flatMap { HostSettings.languages.contains($0) ? $0 : nil } ?? HostSettings.languages.first ?? .automatic,
                           userName: defaults.string(forKey: Key.userName) ?? NSFullUserName())
         setup.provider = Self.picked
         session.onBegin = { [weak self] in self?.callBegan() }
@@ -188,7 +188,7 @@ public final class AppModel {
         return PreCall(apps: session.apps.map { app in
             MeetingApp(id: app.bundleIdentifier, name: app.applicationName,
                        icon: NSRunningApplication(processIdentifier: app.processID)?.icon)
-        }, automaticApp: automaticApp, account: account, problems: problems, hebrewModelReady: hebrew.hasWhisper && hebrew.download == .done, offersAutomaticLanguage: true, isStarting: session.state == .preparing, isWaiting: isWaiting)
+        }, automaticApp: automaticApp, account: account, problems: problems, hebrewModelReady: hebrew.hasWhisper && hebrew.download == .done, languages: HostSettings.languages, isStarting: session.state == .preparing, isWaiting: isWaiting)
     }
 
     /// Whether anything goes on that would be lost if the host let go of this now: a call or the wait for one, notes being
@@ -317,7 +317,7 @@ public final class AppModel {
         let notes = session.notes
         return LiveCall(
             title: title, language: LanguageSetting(rawValue: session.languageChoice.rawValue) ?? .automatic,
-            detectedLanguage: session.language == .hebrew ? .hebrew : .english, status: status, clock: clock,
+            detectedLanguage: SpokenLanguage(rawValue: session.language.rawValue), status: status, clock: clock,
             answers: notes?.answers.map { SuggestedAnswer($0, from: command) } ?? [], currentAnswerID: notes?.currentAnswerID, answersAutomatically: session.answersAutomatically,
             notes: notes.map { .init(followUps: $0.notes.followUps, summary: $0.notes.summary, decisions: $0.notes.decisions) } ?? .init(),
             notesUpdatedAt: session.notesUpdatedAt, isUpdatingNotes: notes?.isUpdatingNotes ?? false, hasClaude: notes != nil,

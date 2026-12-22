@@ -2,14 +2,40 @@ import AVFoundation
 import Foundation
 
 public enum CallLanguage: String, CaseIterable, Identifiable, Sendable {
-    case english, hebrew
+    case english, hebrew, german, french, spanish, russian, portuguese, japanese, korean, chinese, simplifiedChinese, italian
+    /// The two an automatic call tells apart.
+    static let automatic: [CallLanguage] = [.english, .hebrew]
     public var id: String { rawValue }
-    public var label: String { self == .english ? String(localized: "English") : String(localized: "Hebrew") }
+    public var label: String {
+        switch self {
+        case .english: String(localized: "English")
+        case .hebrew: String(localized: "Hebrew")
+        default: Locale.current.localizedString(forIdentifier: locale.language.minimalIdentifier) ?? rawValue
+        }
+    }
+
+    var locale: Locale {
+        let identifier = switch self {
+        case .english: "en_US"
+        case .hebrew: "he_IL"
+        case .german: "de_DE"
+        case .french: "fr_FR"
+        case .spanish: "es_ES"
+        case .russian: "ru_RU"
+        case .portuguese: "pt_BR"
+        case .japanese: "ja_JP"
+        case .korean: "ko_KR"
+        case .chinese: "zh_TW"
+        case .simplifiedChinese: "zh_CN"
+        case .italian: "it_IT"
+        }
+        return Locale(identifier: identifier)
+    }
 }
 
 /// What the user picks before a call.
 public enum LanguageChoice: String, CaseIterable, Identifiable, Sendable {
-    case automatic, english, hebrew
+    case automatic, english, hebrew, german, french, spanish, russian, portuguese, japanese, korean, chinese, simplifiedChinese, italian
     public var id: String { rawValue }
     public var label: String { fixed?.label ?? String(localized: "Automatic") }
     /// Nil when the app should work out the language itself.
@@ -73,14 +99,14 @@ public final class TranscriptionEngine: Sendable {
         self.choice = choice
         detected = DetectedLanguage(onChange: onLanguage)
         modelName = nil
-        whisper = choice != .english && HebrewModel.isReady ? LazyWhisper(language: "he", model: HebrewModel.fileURL) : nil
+        whisper = [.automatic, .hebrew].contains(choice) && HebrewModel.isReady ? LazyWhisper(language: "he", model: HebrewModel.fileURL) : nil
         // An automatic call may never need Whisper, so it only takes the memory once someone speaks Hebrew.
         guard choice == .hebrew, let whisper else { return }
         _ = try await withTaskCancellationHandler { try await whisper.server() } onCancel: { whisper.stop() }
     }
 
     public convenience init(language: CallLanguage) async throws {
-        try await self.init(choice: language == .english ? .english : .hebrew)
+        try await self.init(choice: LanguageChoice(rawValue: language.rawValue) ?? .automatic)
     }
 
     /// For measuring other Whisper models.

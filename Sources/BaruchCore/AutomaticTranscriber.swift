@@ -31,7 +31,7 @@ final class AutomaticTranscriber: Transcriber {
         whisper: LazyWhisper?, detected: DetectedLanguage, onUpdate: @escaping @Sendable (TranscriptUpdate) -> Void
     ) async throws -> AutomaticTranscriber {
         // Downloads Apple's models now if they're missing, rather than in the middle of the call.
-        for language in CallLanguage.allCases { _ = try await recognize([], as: language) }
+        for language in CallLanguage.automatic { _ = try await recognize([], as: language) }
         let new = AutomaticTranscriber(whisper: whisper, detected: detected, onUpdate: onUpdate)
         await new.preview.begin()
         return new

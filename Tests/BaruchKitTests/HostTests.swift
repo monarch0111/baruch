@@ -115,6 +115,33 @@ struct HostTests {
         #expect(saved?.final?.decisions == ["Ship it"])
     }
 
+    /// Questions and notes in a language Baruch itself doesn't offer, and what a host hears when the notes can't be written.
+    @Test func aCallInGermanWhoseNotesFail() async throws {
+        let asked = Mutex<[String]>([])
+        let assistant = HostAssistant { request in
+            asked.withLock { $0.append(request.instructions) }
+            return AsyncThrowingStream {
+                if request.jsonSchema == nil { $0.yield("Etwa 340."); $0.finish() } else { $0.finish(throwing: ClaudeError.failed("Kein Netz.")) }
+            }
+        }
+        let store = FakeStore(), model = make(store, assistant: assistant), session = model.session
+        var heard: [String] = []
+        model.events.ended = { _ in heard.append("ended") }
+        model.events.notesFailed = { heard.append("\($1) \($0 == session.callID)") }
+        session.languageChoice = .german
+        session.language = .german
+        session.beginCall()
+        #expect(await eventually { session.notes != nil })
+        say("Wie viele Leute waren in der Beta?", .them, in: session)
+        #expect(await eventually { model.liveCall?.answers.last?.state == .done })
+        #expect(model.isBusy)
+        await model.stop()
+        #expect(heard.first == "ended" && heard.count == 2 && heard.last?.contains("Kein Netz.") == true && heard.last?.hasSuffix("true") == true)
+        #expect(!model.isBusy)
+        #expect(asked.withLock { !$0.isEmpty && $0.allSatisfy { $0.contains("Write in German") } })
+        #expect(store.saved.withLock { $0.values.first?.language } == .german)
+    }
+
     @Test func anEchoIsNeverReported() async {
         let model = make(FakeStore(), assistant: HostAssistant { _ in AsyncThrowingStream { $0.finish() } })
         var heard: [String] = []

@@ -42,22 +42,22 @@ final class AppleTranscriber: Transcriber, @unchecked Sendable {
     static func start(
         language: CallLanguage, mode: Mode, onHeard: @escaping @Sendable (Heard) -> Void
     ) async throws -> AppleTranscriber {
-        // SpeechTranscriber is the newer engine but has no Hebrew; DictationTranscriber does.
+        // SpeechTranscriber is the newer engine but has no Hebrew or Russian; DictationTranscriber does.
         switch language {
-        case .english:
-            let preset: SpeechTranscriber.Preset = mode == .details ? .transcription : .progressiveTranscription
-            let module = SpeechTranscriber(
-                locale: Locale(identifier: "en_US"), transcriptionOptions: preset.transcriptionOptions,
-                reportingOptions: preset.reportingOptions,
+        case .hebrew, .russian:
+            let preset: DictationTranscriber.Preset = mode == .details ? .longDictation : .progressiveLongDictation
+            let module = DictationTranscriber(
+                locale: language.locale, contentHints: preset.contentHints,
+                transcriptionOptions: preset.transcriptionOptions, reportingOptions: preset.reportingOptions,
                 attributeOptions: preset.attributeOptions.union(mode == .live ? [] : [.audioTimeRange, .transcriptionConfidence]))
             return try await make(module: module) {
                 for try await r in module.results { onHeard(heard(r.text, isFinal: r.isFinal)) }
             }
-        case .hebrew:
-            let preset: DictationTranscriber.Preset = mode == .details ? .longDictation : .progressiveLongDictation
-            let module = DictationTranscriber(
-                locale: Locale(identifier: "he_IL"), contentHints: preset.contentHints,
-                transcriptionOptions: preset.transcriptionOptions, reportingOptions: preset.reportingOptions,
+        default:
+            let preset: SpeechTranscriber.Preset = mode == .details ? .transcription : .progressiveTranscription
+            let module = SpeechTranscriber(
+                locale: language.locale, transcriptionOptions: preset.transcriptionOptions,
+                reportingOptions: preset.reportingOptions,
                 attributeOptions: preset.attributeOptions.union(mode == .live ? [] : [.audioTimeRange, .transcriptionConfidence]))
             return try await make(module: module) {
                 for try await r in module.results { onHeard(heard(r.text, isFinal: r.isFinal)) }

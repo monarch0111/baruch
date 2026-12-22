@@ -107,7 +107,11 @@ public struct PreCallView: View {
                         .buttonStyle(PillButtonStyle(kind: .quiet))
                         .help("Download a more accurate Hebrew model")
                 }
-                PillTabs(title: "Language", options: languages.map { ($0.label, $0) }, selection: $setup.language)
+                if model.languages.count > 3 {
+                    Picker("Language", selection: $setup.language) { ForEach(model.languages) { Text($0.label).tag($0) } }.labelsHidden()
+                } else {
+                    PillTabs(title: "Language", options: model.languages.map { ($0.label, $0) }, selection: $setup.language)
+                }
             }
             Divider().overlay(Theme.border)
             Button { showsDetails.toggle() } label: {
@@ -223,8 +227,6 @@ public struct PreCallView: View {
         }
         .padding(.horizontal, 16).padding(.vertical, 12)
     }
-
-    private var languages: [LanguageSetting] { model.offersAutomaticLanguage ? LanguageSetting.allCases : [.english, .hebrew] }
 
     private func field(_ label: LocalizedStringKey, prompt: LocalizedStringKey, text: Binding<String>) -> some View {
         TextField(label, text: text, prompt: Text(prompt).foregroundStyle(Theme.muted))

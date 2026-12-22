@@ -5,6 +5,14 @@ enum Prompts {
     static let skip = "[skip]"
     static let done = "[done]"
 
+    private static func yesAndNo(_ language: NotesLanguage) -> String {
+        switch language {
+        case .hebrew: "\"כן:\" and \"לא:\""
+        case .english: "\"Yes:\" and \"No:\""
+        default: "\"Yes:\" and \"No:\" in \(language.name)"
+        }
+    }
+
     private static func common(_ language: NotesLanguage, _ microphoneOnly: Bool) -> String {
         """
         You help one person, the user, during a live call. In the transcript, "Me" is the user and "Them" is everyone \
@@ -27,7 +35,7 @@ enum Prompts {
         speech recognition got wrong. The transcript doesn't say which of them is speaking, so credit something to a \
         person only when the words make clear who it was. Someone listed may not have joined.
 
-        Write in \(language == .hebrew ? "Hebrew, keeping names and technical terms as they were said" : "English"). \
+        Write in \(language.name)\(language == .english ? "" : ", keeping names and technical terms as they were said"). \
         Use plain text without Markdown.
         """
     }
@@ -121,7 +129,7 @@ enum Prompts {
         - Some questions only the user can decide, such as whether a date suits them, or whether they accept a \
         proposal, an invitation or a task. If neither the background nor the transcript settles it, don't choose for \
         them and don't hedge. If it can be answered with yes or no, give one short reply for each on its own line, starting with \
-        \(language == .hebrew ? "\"כן:\" and \"לא:\"" : "\"Yes:\" and \"No:\""), without reasons or facts you don't have; \
+        \(yesAndNo(language)), without reasons or facts you don't have; \
         after the label, go straight to the point instead of repeating yes or no. If it offers options, give one line for \
         each, starting with the option and a colon. If it asks which, when or how much, yes and no don't fit, even when it is \
         worded like "is there a day that suits you": give one short line saying what to decide, without choosing for them, \
@@ -233,7 +241,7 @@ enum Prompts {
           - task: one short sentence starting with a verb.
           - owner: the person's name if it was said, otherwise "\(language == .hebrew ? "אני" : "Me")" for the user \
         or "\(language == .hebrew ? "הם" : "Them")" for the other side. null if it isn't clear who does it.
-          - due: the date or time in the words used on the call, such as "\(language == .hebrew ? "עד יום חמישי" : "by Thursday")". \
+          - due: the date or time in the words used on the call, such as "\(language == .hebrew ? "עד יום חמישי" : "by Thursday")"\(language == .english || language == .hebrew ? "" : " in \(language.name)"). \
         null if none was said. Never work one out.
         - corrections: words that speech recognition clearly got wrong in the transcript. heard: the 1 to 4 wrong words exactly \
         as written there; meant: what was really said. Only when the rest of the call or the background leaves no doubt, \
@@ -291,7 +299,7 @@ enum Prompts {
         "[Drive: file name]". Only facts you read in a source: no advice, no guesses, and nothing that the \
         background already says. If you found nothing that helps, reply with exactly \(nothingFound).
 
-        Write in \(language == .hebrew ? "Hebrew, keeping names and technical terms as they are written" : "English"). \
+        Write in \(language.name)\(language == .english ? "" : ", keeping names and technical terms as they are written"). \
         Use plain text without Markdown.
         """
     }

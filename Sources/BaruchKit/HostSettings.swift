@@ -8,6 +8,8 @@ public enum HostSettings {
     nonisolated(unsafe) public static var defaults = UserDefaults.standard
     /// The numbers that describe the user's voice. See `MyVoice`.
     nonisolated(unsafe) public static var myVoiceFile = URL.applicationSupportDirectory.appending(path: "Baruch/my-voice.json")
+    /// The languages offered before a call. "Automatic" tells English and Hebrew apart, no others.
+    nonisolated(unsafe) public static var languages = LanguageSetting.own
     /// Whether the window offers the Hebrew model by itself the first time it opens. It can always be reached from the form.
     nonisolated(unsafe) public static var offersHebrewAtFirst = true
     /// For a host's tests: heard in place of the microphone, which is then never opened.

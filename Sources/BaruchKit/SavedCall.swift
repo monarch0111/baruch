@@ -45,6 +45,8 @@ public struct SavedCall: Codable, Equatable, Identifiable, Sendable {
     public var began: Date
     public var duration: TimeInterval
     public var isHebrew: Bool
+    /// Missing in calls saved when there were only two, which `isHebrew` tells apart.
+    public var language: NotesLanguage?
     public var userName = ""
     public var participants: [String] = []
     public var background = ""
@@ -97,7 +99,7 @@ extension SavedCall {
     }
 
     var notesConfiguration: CallNotes.Configuration {
-        .init(language: isHebrew ? .hebrew : .english, background: background, userName: userName, participants: participants,
+        .init(language: language ?? (isHebrew ? .hebrew : .english), background: background, userName: userName, participants: participants,
               microphoneOnly: microphoneOnly == true)
     }
 

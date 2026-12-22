@@ -87,11 +87,13 @@ struct HostAssistantTests {
         #expect(!asked.withLock { $0 })
     }
 
-    @Test func saysWhetherAnAIIsSetUp() async {
+    @Test func saysWhetherAnAIIsSetUp() async throws {
         let missing = HostAssistant(readiness: { .notSetUp }) { _ in AsyncThrowingStream { $0.finish() } }
-        #expect(await !missing.account().isLoggedIn)
-        #expect(await says().account().isLoggedIn)
+        #expect(try await !missing.account().isLoggedIn)
+        #expect(try await says().account().isLoggedIn)
         #expect(!ClaudeError.notLoggedIn.message(for: nil).contains("Claude"))
+        let small = HostAssistant(readiness: { .unavailable("Too small.") }) { _ in AsyncThrowingStream { $0.finish() } }
+        await #expect(throws: ClaudeError.unavailable("Too small.")) { try await small.account() }
     }
 
     @MainActor @Test func lateBackgroundReachesTheNextAnswer() async throws {

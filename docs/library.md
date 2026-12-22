@@ -14,13 +14,14 @@ macOS 26 is the oldest version supported.
 - `Brand.current` (`BaruchUI`): `name` ("Baruch"), `assistantName` (nil, or for example "SoulMigo's AI"), `accent` (light and dark hex), `mark` (an optional `NSImage` in place of Baruch's).
 - `Engines.configure(modelFolder:whisperServer:)` (`BaruchCore`): where the Hebrew model is kept, and the `whisper-server` to run. The defaults are Baruch's folder and Homebrew's.
 - `VoiceModel`'s folder.
-- `HostSettings` (`BaruchKit`): `defaults` (where choices are remembered), `myVoiceFile` and `logSubsystem`.
+- `HostSettings` (`BaruchKit`): `defaults` (where choices are remembered), `myVoiceFile`, `logSubsystem`, `languages` (what the form offers: "Automatic" tells English and Hebrew apart, the others are picked by hand and heard by Apple's engines), `offersHebrewAtFirst`, and `microphoneFile` for tests.
+- `Brand.permissionName`: what System Settings lists, if a helper of the host records.
 
 ## The window and the call
-- `AppModel(store:assistant:)` holds everything. `MainView(model:)` is the whole window; put it in an `NSHostingView`.
+- `AppModel(store:assistant:)` holds everything. `MainView(model:)` is the whole window; put it in an `NSHostingView`. With `showsCalls: false` it has no list of past calls. `isBusy` says whether letting go of it now would lose something.
 - `AppModel.start(app:microphoneOnly:language:participants:background:userName:)` starts a call as if the user filled in the form, and `stop()` ends it. During `.preparing`, `stop()` gives the call up: nothing is recorded or saved, no event is sent, and `state` is `.idle` when it returns, which can take a few seconds. `setup` fills in the form without starting. Without an app, a start waits until some app is on a call (`isWaiting`).
 - `start(microphoneOnly: true)` hears the microphone and no app. It never needs or asks for Screen & System Audio Recording. Without that permission no app can be found, so a host has to ask for this mode itself; a plain `start()` would wait. See below.
-- `AppModel.events` tells when a call began, a line was finished, the call ended and its final notes are saved. A line's speaker can become known later: `CallSession.transcript` always has the latest.
+- `AppModel.events` tells when a call began, a line was finished, the call ended, and its final notes are saved (`notesReady`) or couldn't be written (`notesFailed`). A line's speaker can become known later: `CallSession.transcript` always has the latest.
 - `AppModel.session` has the `state`, `callID`, `transcript` and `error`, and turns live answers (`answersAutomatically`) and Baruch's own briefing (`writesBriefing`) on or off.
 - Before quitting: `CallSession.save()`, then `Recordings.stopAllForQuit()` if `Recordings.isActive`. macOS can keep recording for an app that skips this. `CallSession.secondsBehind` is how long the text still needs.
 

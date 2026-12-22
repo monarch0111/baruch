@@ -51,7 +51,8 @@ public final class CallSession {
     /// What the user picked.
     var languageChoice = LanguageChoice.automatic
     /// What is spoken. Set by `start()` and, in an automatic call, whenever the language changes.
-    package var language = CallLanguage.english { didSet { notes?.language = language == .hebrew ? .hebrew : .english } }
+    package var language = CallLanguage.english { didSet { notes?.language = notesLanguage } }
+    private var notesLanguage: NotesLanguage { NotesLanguage(rawValue: language.rawValue) ?? .english }
     package var appID: String?
     /// Hears the microphone alone, whatever `appID` is. Set before `start()`.
     package var usesOnlyMicrophone = false
@@ -407,6 +408,7 @@ public final class CallSession {
             duration: 0, isHebrew: language == .hebrew, userName: userName, participants: participants, background: background,
             microphoneOnly: microphoneOnly == nil ? nil : true)
         call.isHebrew = language == .hebrew
+        call.language = notesLanguage
         call.background = background
         let names = speakerNames
         call.transcript = lines.map { .init(id: $0.id, isMe: side(of: $0) == .me, time: $0.time, text: $0.text, name: names[$0.id]) }
@@ -418,7 +420,7 @@ public final class CallSession {
 
     /// Finds Claude in the background, so a slow or missing Claude never delays the transcript.
     private func startNotes() {
-        let language: NotesLanguage = language == .hebrew ? .hebrew : .english
+        let language = notesLanguage
         notesSetup = Task { [weak self] in
             do {
                 guard let assistant = try await self?.library.findAssistant() else { return }
@@ -561,7 +563,7 @@ public final class CallSession {
         guard tellsVoicesApart, let assistant, state == .listening else { return }
         let labels = labels
         spoken.update(labeledLines(room: labels.roomVoices), unnamed: labels.unnamed, participants: participants, userName: userName,
-                      language: language == .hebrew ? .hebrew : .english, using: assistant)
+                      language: notesLanguage, using: assistant)
         spokenNames = spoken.names
     }
 
@@ -572,7 +574,7 @@ public final class CallSession {
         let lines = labeledLines(room: labels.roomVoices)
         let work = Task {
             await spoken.finish(lines, unnamed: labels.unnamed, participants: participants,
-                                userName: userName, language: language == .hebrew ? .hebrew : .english, using: assistant)
+                                userName: userName, language: notesLanguage, using: assistant)
         }
         let limit = Task {
             try await Task.sleep(for: .seconds(20))

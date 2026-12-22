@@ -12,14 +12,33 @@ public enum SpokenLanguage: String, CaseIterable, Identifiable, Sendable {
 }
 
 public enum LanguageSetting: String, CaseIterable, Identifiable, Sendable {
-    case automatic, english, hebrew
+    case automatic, english, hebrew, german, french, spanish, russian, portuguese, japanese, korean, chinese, simplifiedChinese, italian
+    /// What Baruch itself offers. A host may offer others (`HostSettings.languages`).
+    public static let own: [LanguageSetting] = [.automatic, .english, .hebrew]
     public var id: Self { self }
     public var label: String {
         switch self {
         case .automatic: String(localized: "Automatic")
         case .english: String(localized: "English")
         case .hebrew: String(localized: "Hebrew")
+        case .german: Self.name("de")
+        case .french: Self.name("fr")
+        case .spanish: Self.name("es")
+        case .russian: Self.name("ru")
+        case .portuguese: Self.name("pt")
+        case .japanese: Self.name("ja")
+        case .korean: Self.name("ko")
+        case .chinese: Self.name("zh-Hant")
+        case .simplifiedChinese: Self.name("zh-Hans")
+        case .italian: Self.name("it")
         }
+    }
+
+    /// In the interface's language, as macOS says it.
+    private static func name(_ code: String) -> String {
+        let locale = Locale(identifier: Bundle.main.preferredLocalizations.first ?? "en")
+        let name = locale.localizedString(forIdentifier: code) ?? code
+        return name.prefix(1).capitalized(with: locale) + name.dropFirst()
     }
 }
 
@@ -166,19 +185,19 @@ public struct PreCall: Equatable {
     public var problems: [Problem]
     public var hebrewModelReady: Bool
     /// Whether Baruch can work out the language itself. The choice is hidden until it can.
-    public var offersAutomaticLanguage: Bool
+    public var languages: [LanguageSetting]
     public var isStarting: Bool
     /// The user pressed Start before there was a call, so Baruch starts when one begins.
     public var isWaiting: Bool
 
     public init(apps: [MeetingApp] = [], automaticApp: AutomaticApp? = nil, account: ClaudeAccount = .checking,
-                problems: [Problem] = [], hebrewModelReady: Bool = true, offersAutomaticLanguage: Bool = false, isStarting: Bool = false, isWaiting: Bool = false) {
+                problems: [Problem] = [], hebrewModelReady: Bool = true, languages: [LanguageSetting] = [.english, .hebrew], isStarting: Bool = false, isWaiting: Bool = false) {
         self.apps = apps
         self.automaticApp = automaticApp
         self.account = account
         self.problems = problems
         self.hebrewModelReady = hebrewModelReady
-        self.offersAutomaticLanguage = offersAutomaticLanguage
+        self.languages = languages
         self.isStarting = isStarting
         self.isWaiting = isWaiting
     }

@@ -23,7 +23,7 @@ public enum QuestionDetector {
             .replacing(filler, with: "").replacing(stutter) { $0.output.1 }
         let sentence = whole.replacing(smallTalk, with: "")
         if sentence != whole, sentence.split(separator: " ").count < 4 { return false }
-        if sentence.hasSuffix("?") { return !sentence.contains(tagOnly) }
+        if sentence.hasSuffix("?") || sentence.hasSuffix("？") { return !sentence.contains(tagOnly) }
         if calls(userName, in: sentence) { return true }
         // "He asked me why it broke" tells a story, unless it goes on to address the listener.
         if sentence.contains(reported), !sentence.contains(secondPerson) { return false }
@@ -49,7 +49,7 @@ public enum QuestionDetector {
         var result: [String] = [], current = ""
         for character in text {
             current.append(character)
-            if ".?!\n".contains(character) { result.append(current); current = "" }
+            if ".?!。？！\n".contains(character) { result.append(current); current = "" }
         }
         return (result + [current]).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
     }
