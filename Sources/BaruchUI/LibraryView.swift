@@ -184,7 +184,8 @@ public struct LibraryView<Detail: View>: View {
 
     private func groupTitle(_ date: Date) -> String {
         let calendar = Calendar.current
-        if calendar.isDateInToday(date) { return String(localized: "Today") }
+        // Ahead of the clock too, or its group would come twice.
+        if calendar.isDateInToday(date) || date > Date() { return String(localized: "Today") }
         if calendar.isDateInYesterday(date) { return String(localized: "Yesterday") }
         if date > calendar.date(byAdding: .day, value: -7, to: Date())! { return String(localized: "Last 7 days") }
         return date.formatted(.dateTime.month(.wide).year())

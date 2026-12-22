@@ -92,4 +92,17 @@ struct HostCallsTests {
         call.language = .french
         #expect(call.markdown.contains("## Transcription"))
     }
+
+    @Test func aSuggestionGivesWayToTheNextButTypedWordsStay() {
+        model.suggest(participants: ["Levi, Dana"], background: "Launch")
+        model.suggest(moreBackground: "Dana waits for the numbers.")
+        #expect(model.setup.participants == "Levi Dana" && model.setup.background.contains("Launch") && model.setup.background.contains("numbers"))
+        model.suggest(participants: ["Omer"], background: "Budget")
+        #expect(model.setup.participants == "Omer" && model.setup.background == "Budget")
+        model.setup.background = "Budget, and the hiring plan"
+        model.suggest(participants: ["Tom"], background: "Standup")
+        #expect(model.setup.participants == "Tom" && model.setup.background == "Budget, and the hiring plan")
+        model.suggest(participants: [], background: "")
+        #expect(model.setup.participants == "" && model.setup.background == "Budget, and the hiring plan")
+    }
 }

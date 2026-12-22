@@ -235,6 +235,28 @@ public final class AppModel {
         await session.stop()
     }
 
+    /// What the host filled in by itself, to tell it from what the user typed.
+    @ObservationIgnored private var suggested = (participants: "", background: "")
+
+    /// Fills in who is on the call and what it is about, for the user to start. It takes the place of the last suggestion;
+    /// what the user typed or changed stays. Empty takes the last suggestion away.
+    public func suggest(participants: [String], background: String) {
+        guard session.state == .idle else { return }
+        // "Levi, Dana" is one person.
+        let names = participants.map { Self.names(in: $0).joined(separator: " ") }.joined(separator: ", ")
+        if [suggested.participants, ""].contains(setup.participants) { setup.participants = names }
+        if [suggested.background, ""].contains(setup.background) { setup.background = background }
+        suggested = (names, background)
+    }
+
+    /// More background that took longer to find, for the form or for the call that began from it.
+    public func suggest(moreBackground text: String) {
+        guard session.state == .idle else { return session.addBackground(text) }
+        let isUntouched = setup.background == suggested.background
+        setup.background = CallNotes.join(setup.background, text)
+        if isUntouched { suggested.background = setup.background }
+    }
+
     package func pressStart() async {
         guard session.state == .idle else { return }
         if isWaiting {  // The same button cancels.

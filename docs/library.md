@@ -40,6 +40,7 @@ For people talking in one room, and for users who refuse the permission to recor
 
 ## Calls
 - `CallStore` (`BaruchKit`) loads, saves and deletes `SavedCall`s. `FolderStore`, one JSON file each, is Baruch's own. A save must be done when it returns, and calls that can't be read are reported and left alone.
+- A host that knows the next meeting fills in the form with `AppModel.suggest(participants:background:)`, as often as that changes: each suggestion replaces the last one, and what the user typed stays. `suggest(moreBackground:)` adds what took longer to find, to the form or to the call that began.
 - The host may give background text late: `CallSession.addBackground(_:)`. It is saved with the call.
 
 ## The window during a call

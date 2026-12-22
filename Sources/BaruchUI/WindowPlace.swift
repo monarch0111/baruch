@@ -23,6 +23,9 @@ import SwiftUI
         set { defaults.set(newValue.rawValue, forKey: "callSide") }
     }
     private static var frameBefore: NSRect?
+    /// The part of each screen that windows can use. Tests give their own.
+    static var screens: () -> [NSRect] = { NSScreen.screens.map(\.visibleFrame) }
+    private static var screenWatch: (any NSObjectProtocol)?
 
     /// The strip, above other apps' windows and over a full-screen call. The app in front keeps the keyboard, and a window that
     /// the user closed or minimized stays so.
@@ -31,6 +34,9 @@ import SwiftUI
         guard !window.styleMask.contains(.fullScreen) else { return leaveFullScreen(window) { callBegan() } }
         float.isOnCall = true
         frameBefore = window.frame
+        screenWatch = NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { screensChanged() }
+        }
         if window.frame.width >= narrow { move(window, to: strip(side, on: window), inFront: false) }
         if window.isVisible, !window.isMiniaturized { window.orderFrontRegardless() }
     }
@@ -39,11 +45,37 @@ import SwiftUI
     public static func callEnded() {
         guard float.isOnCall else { return }
         float.isOnCall = false
+        screenWatch.map(NotificationCenter.default.removeObserver)
+        screenWatch = nil
         guard let window, let before = frameBefore else { return }
         frameBefore = nil
         guard window.frame.width < narrow else { return }  // The user made it wide again: it stays.
-        if let screen = window.screen?.visibleFrame { side = window.frame.midX < screen.midX ? .left : .right }  // Dragged there, perhaps.
-        if before.width >= narrow { move(window, to: before, inFront: false) }
+        side = window.frame.midX < screen(of: window).midX ? .left : .right  // Dragged there, perhaps.
+        if before.width >= narrow { move(window, to: isOnScreen(before) ? before : usual(for: window), inFront: false) }
+    }
+
+    /// The screen with the strip can be unplugged during a call.
+    static func screensChanged() {
+        guard let window, !isOnScreen(window.frame) else { return }
+        move(window, to: window.frame.width < narrow ? strip(side, on: window) : usual(for: window), inFront: false)
+    }
+
+    /// Whether enough of it shows to see it and drag it by its top.
+    private static func isOnScreen(_ frame: NSRect) -> Bool {
+        let top = NSRect(x: frame.minX, y: frame.maxY - 40, width: frame.width, height: 40)
+        return screens().contains { $0.intersection(top).width >= min(200, frame.width / 2) }
+    }
+
+    /// The screen it is on, or the first when that one is gone.
+    private static func screen(of window: NSWindow) -> NSRect {
+        let all = screens()
+        return all.first { $0.intersects(window.frame) } ?? all.first ?? window.frame
+    }
+
+    /// The usual size, in the middle.
+    private static func usual(for window: NSWindow) -> NSRect {
+        let screen = screen(of: window), size = NSSize(width: min(1120, screen.width), height: min(760, screen.height))
+        return NSRect(x: screen.midX - size.width / 2, y: screen.midY - size.height / 2, width: size.width, height: size.height)
     }
 
     /// Whatever put the window in front asks here for the level it belongs on.
@@ -65,15 +97,14 @@ import SwiftUI
     }
 
     private static func strip(_ edge: Edge, on window: NSWindow) -> NSRect {
-        let screen = (window.screen ?? .main)?.visibleFrame ?? window.frame
+        let screen = screen(of: window)
         return NSRect(x: edge == .left ? screen.minX : screen.maxX - stripWidth, y: screen.minY, width: stripWidth, height: screen.height)
     }
 
     /// Back to the size it had before, or the usual one.
     public static func restore() {
-        guard let window, let screen = (window.screen ?? .main)?.visibleFrame else { return }
-        let size = NSSize(width: min(1120, screen.width), height: min(760, screen.height))
-        move(window, to: fullFrame ?? frameBefore.flatMap { $0.width >= narrow ? $0 : nil } ?? NSRect(x: screen.midX - size.width / 2, y: screen.midY - size.height / 2, width: size.width, height: size.height))
+        guard let window else { return }
+        move(window, to: [fullFrame, frameBefore].compactMap { $0 }.first { $0.width >= narrow && isOnScreen($0) } ?? usual(for: window))
     }
 
     private static func move(_ window: NSWindow, to frame: NSRect, inFront: Bool = true) {
