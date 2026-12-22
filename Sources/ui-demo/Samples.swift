@@ -12,6 +12,9 @@ import SwiftUI
         return calendar.date(bySettingHour: hour, minute: minute, second: 0, of: base)!
     }
 
+    static let host = Brand(name: "Sunbird", assistantName: "Sunbird's AI", accent: .init(light: 0xF59E0B, dark: 0xFBBF24),
+                            mark: NSImage(systemSymbolName: "bird.fill", accessibilityDescription: nil))
+
     // MARK: Before a call
 
     static let apps = [

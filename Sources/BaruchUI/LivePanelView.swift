@@ -57,6 +57,7 @@ public struct LivePanelView: View {
         VStack(spacing: 0) {
             header
             VStack(spacing: 0) {
+                answersSwitch
                 ForEach(call.problems, id: \.self) {
                     ProblemBanner($0, compact: true, onFix: actions.fix).padding(.horizontal, 12).padding(.bottom, 10)
                 }
@@ -154,10 +155,16 @@ public struct LivePanelView: View {
         .padding(.leading, 16).padding(.trailing, 12).padding(.vertical, 12)
     }
 
+    /// Always in sight, so it is plain whether answers will come by themselves. Off, they still come when asked for.
+    private var answersSwitch: some View {
+        Toggle("Suggest answers automatically", isOn: Binding { call.answersAutomatically } set: { actions.answerAutomatically($0) })
+            .toggleStyle(PillSwitchStyle())
+            .padding(.horizontal, 16).padding(.bottom, 10)
+    }
+
     private var menu: some View {
         Menu {
             Button("Answer what was just said", action: actions.answerNow).disabled(!canAsk)
-            Toggle("Suggest answers automatically", isOn: Binding { call.answersAutomatically } set: { actions.answerAutomatically($0) })
             if call.answers.count > 1 {
                 Button("Earlier answer") { stepAnswer(by: -1) }.disabled(answerIndex == 0)
                 Button("Later answer") { stepAnswer(by: 1) }.disabled(answerIndex == call.answers.count - 1)
@@ -168,7 +175,7 @@ public struct LivePanelView: View {
             if let setLanguage = actions.setLanguage {
                 Picker("Language", selection: Binding { call.language } set: { setLanguage($0) }) {
                     ForEach(LanguageSetting.allCases) { option in
-                        Text(option == .automatic ? call.detectedLanguage.map { "Automatic (\($0.label) now)" } ?? "Automatic" : option.label).tag(option)
+                        Text(option == .automatic ? call.detectedLanguage.map { String(localized: "Automatic (\($0.label) now)") } ?? option.label : option.label).tag(option)
                     }
                 }
             }
@@ -195,12 +202,12 @@ public struct LivePanelView: View {
     /// Shortcuts inside a closed menu don't fire, so they live on buttons nobody sees.
     private var shortcuts: some View {
         Group {
-            Button("") { if canAsk { actions.answerNow() } }.keyboardShortcut(.return)
-            Button("") { if canAsk && !call.isUpdatingNotes { actions.updateNotes() } }.keyboardShortcut("r")
-            Button("") { stepAnswer(by: -1) }.keyboardShortcut("[")
-            Button("") { stepAnswer(by: 1) }.keyboardShortcut("]")
+            Button(String()) { if canAsk { actions.answerNow() } }.keyboardShortcut(.return)
+            Button(String()) { if canAsk && !call.isUpdatingNotes { actions.updateNotes() } }.keyboardShortcut("r")
+            Button(String()) { stepAnswer(by: -1) }.keyboardShortcut("[")
+            Button(String()) { stepAnswer(by: 1) }.keyboardShortcut("]")
             if let toggle = call.status == .paused ? actions.resume : call.status == .listening ? actions.pause : nil {
-                Button("", action: toggle).keyboardShortcut("p")
+                Button(String(), action: toggle).keyboardShortcut("p")
             }
         }
         .opacity(0).accessibilityHidden(true)
@@ -218,7 +225,7 @@ public struct LivePanelView: View {
                     Spacer()
                     LevelMeters(active: call.status == .listening, levels: levels)
                 } else {
-                    Text(line?.text ?? "Nothing heard yet").foregroundStyle(Theme.muted).lineLimit(1).truncationMode(.head)
+                    Text(line?.text ?? String(localized: "Nothing heard yet")).foregroundStyle(Theme.muted).lineLimit(1).truncationMode(.head)
                 }
             }
             .font(.system(size: 11))
@@ -268,7 +275,7 @@ private struct FoldedAnswer: View {
         }
         .buttonStyle(.plain)
         .help("Show this answer again")
-        .accessibilityLabel("Answered: \(answer.question ?? answer.text)")
+        .accessibilityLabel(String(localized: "Answered: \(answer.question ?? answer.text)"))
     }
 }
 
@@ -286,12 +293,12 @@ private struct AnswerCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top, spacing: 8) {
-                Text(answer.question ?? "Suggested answer")
+                Text(answer.question ?? String(localized: "Suggested answer"))
                     .font(.system(size: 11)).foregroundStyle(Theme.muted)
                     .lineLimit(2)
                     .directed(by: answer.question ?? "")
                     .help(answer.question ?? "")
-                    .accessibilityLabel(answer.question.map { "They asked: \($0)" } ?? "Suggested answer")
+                    .accessibilityLabel(answer.question.map { String(localized: "They asked: \($0)") } ?? String(localized: "Suggested answer"))
                     .padding(.top, 7)
                 if !isCurrent { Button("Back to current", action: showCurrent).buttonStyle(PillButtonStyle(kind: .quiet)).fixedSize() }
                 CopyButton { copy(answer.hints.isEmpty ? answer.text : answer.hints.map { "- \($0.text)" }.joined(separator: "\n")) }
@@ -357,7 +364,7 @@ private struct AnswerCard: View {
                         .lineSpacing(2)
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
-                        .accessibilityLabel(hint.isCovered ? "Covered: \(hint.text)" : hint.text)
+                        .accessibilityLabel(hint.isCovered ? String(localized: "Covered: \(hint.text)") : hint.text)
                 }
                 .directed(by: hint.text)
             }
@@ -368,7 +375,9 @@ private struct AnswerCard: View {
 
     private var answerText: Text {
         guard answer.state == .streaming else { return Text(answer.text) }
-        return Text("\(answer.text)\(Text(" ▍").foregroundStyle(Theme.accent))")
+        var caret = AttributedString(" ▍")
+        caret.foregroundColor = Theme.accent
+        return Text(AttributedString(answer.text) + caret)
     }
 }
 
@@ -415,7 +424,7 @@ private struct NotesTab: View {
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: shown)
     }
 
-    private func section(_ title: String, @ViewBuilder content: () -> some View) -> some View {
+    private func section(_ title: LocalizedStringKey, @ViewBuilder content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             SectionLabel(title)
             content()

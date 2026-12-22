@@ -39,7 +39,7 @@ public struct CallReportView: View {
             VStack(alignment: .leading, spacing: 24) {
                 header
                 if let problem = report.problem { ProblemBanner(problem, onFix: actions.fix) }
-                PillTabs(title: "Show", options: [("Notes", .notes), ("Transcript", .transcript)], selection: $tab)
+                PillTabs(title: "Show", options: [(String(localized: "Notes"), .notes), (String(localized: "Transcript"), .transcript)], selection: $tab)
                 if tab == .notes { notes } else { transcript }
             }
             .frame(maxWidth: 680)
@@ -96,7 +96,7 @@ public struct CallReportView: View {
             .onDisappear(perform: saveTitle)
             .help("Click to rename")
             .accessibilityLabel("Call title")
-            Text("\(report.date.formatted(date: .abbreviated, time: .shortened)) · \(durationText(report.duration)) · \(report.appName)")
+            Text(verbatim: "\(report.date.formatted(date: .abbreviated, time: .shortened)) · \(durationText(report.duration)) · \(report.appName)")
                 .font(.system(size: 12)).foregroundStyle(Theme.muted)
         }
     }
@@ -150,7 +150,7 @@ public struct CallReportView: View {
             writeNow("This call ended before its final notes were written.").padding(16).card()
             draft
         case .ready:
-            section("Summary") { summary(report.summary.isEmpty ? "There wasn't enough said to summarize." : report.summary) }
+            section("Summary") { summary(report.summary.isEmpty ? String(localized: "There wasn't enough said to summarize.") : report.summary) }
             section("Action items", count: report.actionItems.count) {
                 if report.actionItems.isEmpty {
                     none("Nobody took on a task in this call.")
@@ -169,7 +169,7 @@ public struct CallReportView: View {
         }
     }
 
-    private func writeNow(_ text: String) -> some View {
+    private func writeNow(_ text: LocalizedStringKey) -> some View {
         HStack {
             Text(text).font(.system(size: 13)).foregroundStyle(Theme.body)
             Spacer()
@@ -187,18 +187,18 @@ public struct CallReportView: View {
         SummaryText(text: text)
     }
 
-    private func section(_ title: String, count: Int = 0, @ViewBuilder content: () -> some View) -> some View {
+    private func section(_ title: LocalizedStringKey, count: Int = 0, @ViewBuilder content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
                 SectionLabel(title)
-                if count > 0 { Text("\(count)").font(.system(size: 11).monospacedDigit()).foregroundStyle(Theme.muted) }
+                if count > 0 { Text(count, format: .number).font(.system(size: 11).monospacedDigit()).foregroundStyle(Theme.muted) }
             }
             content()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func none(_ text: String) -> some View {
+    private func none(_ text: LocalizedStringKey) -> some View {
         Text(text).font(.system(size: 13)).foregroundStyle(Theme.muted)
     }
 

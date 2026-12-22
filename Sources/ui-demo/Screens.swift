@@ -43,6 +43,7 @@ struct Screen: Identifiable {
         live("2-live-language-corrected", Samples.live(.hebrew, setting: .hebrew)),
         live("2-live-mixed-transcript", Samples.live(transcript: Samples.transcriptMixed), tab: .transcript),
 
+        live("2-live-answers-off", Samples.edited(Samples.live()) { $0.answersAutomatically = false }),
         live("2-live-updating", Samples.edited(Samples.live()) { $0.isUpdatingNotes = true }),
         live("2-live-no-sound", Samples.live(answers: [], notes: LiveNotes(), problems: [.noSound("Google Chrome")], transcript: [])),
         Screen("2-window-live", 1120, 760, chrome: true) { LiveWindowDemo(call: Samples.live()) },

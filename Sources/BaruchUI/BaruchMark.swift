@@ -4,6 +4,8 @@ import SwiftUI
 private struct Art100: Shape {
     let path: Path
     init(_ path: Path) { self.path = path }
+    /// Drawings aren't mirrored right to left.
+    var layoutDirectionBehavior: LayoutDirectionBehavior { .fixed }
     func path(in rect: CGRect) -> Path {
         path.applying(CGAffineTransform(translationX: rect.minX, y: rect.minY).scaledBy(x: rect.width / 100, y: rect.height / 100))
     }
@@ -145,7 +147,7 @@ public struct BaruchAppIcon: View {
     }
 }
 
-/// Template image for the menu bar item: the pen and wave, plus a badge for the state.
+/// Template image for the menu bar item: the mark, plus a badge for the state.
 public struct MenuBarIcon: View {
     let status: CallStatus?
     let callDetected: Bool
@@ -158,15 +160,25 @@ public struct MenuBarIcon: View {
     }
 
     private var label: String {
-        if let status { return "Baruch, \(status.label)" }
-        return callDetected ? "Baruch, call detected" : "Baruch"
+        let name = Brand.current.name
+        if let status { return "\(name), \(status.label)" }
+        return callDetected ? String(localized: "\(name), call detected") : name
     }
 
     private var image: NSImage {
         let badge = status != nil || callDetected
+        let mark = Brand.current.mark
         let image = NSImage(size: NSSize(width: badge ? 26 : 18, height: 18), flipped: true) { _ in
             NSColor.black.set()
-            NSBezierPath(cgPath: Art100(ReedArt.glyph).path(in: CGRect(x: 0, y: 0, width: 18, height: 18)).cgPath).fill()
+            let box = CGRect(x: 0, y: 0, width: 18, height: 18)
+            if let mark {
+                let scale = min(box.width / mark.size.width, box.height / mark.size.height)
+                let size = CGSize(width: mark.size.width * scale, height: mark.size.height * scale)
+                mark.draw(in: CGRect(x: box.midX - size.width / 2, y: box.midY - size.height / 2, width: size.width, height: size.height),
+                          from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            } else {
+                NSBezierPath(cgPath: Art100(ReedArt.glyph).path(in: box).cgPath).fill()
+            }
             switch status {
             case nil where callDetected:
                 let ring = NSBezierPath(ovalIn: NSRect(x: 20.75, y: 6.75, width: 4.5, height: 4.5))
@@ -189,22 +201,24 @@ struct MarkTile: View {
     var size: CGFloat = 48
 
     var body: some View {
-        Art100(ReedArt.glyph)
-            .fill(Theme.brandText)
-            .padding(size * 0.2)
-            .frame(width: size, height: size)
-            .background(Theme.brandTint, in: .rect(cornerRadius: size / 3, style: .continuous))
-            .accessibilityHidden(true)
+        Group {
+            if let mark = Brand.current.mark { Image(nsImage: mark).resizable().scaledToFit() } else { Art100(ReedArt.glyph) }
+        }
+        .foregroundStyle(Theme.brandText)
+        .padding(size * 0.2)
+        .frame(width: size, height: size)
+        .background(Theme.brandTint, in: .rect(cornerRadius: size / 3, style: .continuous))
+        .accessibilityHidden(true)
     }
 }
 
 extension CallStatus {
     var label: String {
         switch self {
-        case .preparing: "Getting ready"
-        case .listening: "Listening"
-        case .paused: "Paused"
-        case .finishing: "Writing notes"
+        case .preparing: String(localized: "Getting ready")
+        case .listening: String(localized: "Listening")
+        case .paused: String(localized: "Paused")
+        case .finishing: String(localized: "Writing notes")
         }
     }
 }

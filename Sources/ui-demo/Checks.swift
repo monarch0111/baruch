@@ -52,12 +52,12 @@ import SwiftUI
         var growing = SuggestedAnswer(question: Samples.question, text: String(Samples.answer.prefix(80)), state: .streaming)
         answer.box.call.answers = [growing]
         try await settle()
-        let start = try answer.pixels(top: 50, height: 66)
+        let start = try answer.pixels(top: 76, height: 66)
         for length in [120, 400] {
             growing.text = String((Samples.answer + " " + Samples.answer + " " + Samples.answer).prefix(length))
             answer.box.call.answers = [growing]
             try await settle()
-            expect("the start stays in place at \(length) letters", try answer.pixels(top: 50, height: 66) == start)
+            expect("the start stays in place at \(length) letters", try answer.pixels(top: 76, height: 66) == start)
         }
         if failures > 0 { exit(1) }
     }

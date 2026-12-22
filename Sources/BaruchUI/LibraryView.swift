@@ -10,6 +10,7 @@ public struct LibraryView<Detail: View>: View {
     let delete: @MainActor (PastCall.ID) -> Void
     let detail: Detail
     @FocusState private var searching: Bool
+    @Environment(\.layoutDirection) private var layoutDirection
     @State private var isNarrow = false
     @State private var columns = NavigationSplitViewVisibility.all
 
@@ -39,10 +40,8 @@ public struct LibraryView<Detail: View>: View {
                 if isNarrow { ToolbarItem(placement: .navigation) { callsMenu } }
                 ToolbarSpacer(.flexible)
                 ToolbarItemGroup(placement: .primaryAction) {
-                    Button("Send to the left side", systemImage: "rectangle.lefthalf.inset.filled") { WindowPlace.send(to: .left) }
-                        .help("Make this a strip at the left edge of the screen (⌃⌘←)")
-                    Button("Send to the right side", systemImage: "rectangle.righthalf.inset.filled") { WindowPlace.send(to: .right) }
-                        .help("Make this a strip at the right edge of the screen (⌃⌘→)")
+                    // The screen's sides don't swap in a right-to-left toolbar, so left stays on the left.
+                    if layoutDirection == .leftToRight { sendLeft; sendRight } else { sendRight; sendLeft }
                     if isNarrow {
                         Button("Back to full size", systemImage: "arrow.up.left.and.arrow.down.right") { WindowPlace.restore() }
                             .help("Back to the full window (⌃⌘↑)")
@@ -56,6 +55,16 @@ public struct LibraryView<Detail: View>: View {
             columns = $0 ? .detailOnly : .all
         }
         .tint(Theme.accent)
+    }
+
+    private var sendLeft: some View {
+        Button("Send to the left side", systemImage: "rectangle.lefthalf.inset.filled") { WindowPlace.send(to: .left) }
+            .help("Make this a strip at the left edge of the screen (⌃⌘←)")
+    }
+
+    private var sendRight: some View {
+        Button("Send to the right side", systemImage: "rectangle.righthalf.inset.filled") { WindowPlace.send(to: .right) }
+            .help("Make this a strip at the right edge of the screen (⌃⌘→)")
     }
 
     /// Stands in for the list when there is no room for it.
@@ -157,7 +166,7 @@ public struct LibraryView<Detail: View>: View {
                 highlighted(snippet).font(.system(size: 12)).foregroundStyle(Theme.muted).lineLimit(2)
                     .writingDirection(strategy: .contentBased)
             }
-            Text("\(when(call.date)) · \(durationText(call.duration)) · \(call.appName)")
+            Text(verbatim: "\(when(call.date)) · \(durationText(call.duration)) · \(call.appName)")
                 .font(.system(size: 11)).foregroundStyle(Theme.muted).lineLimit(1)
             if let status = call.status {
                 Text(status).font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.brandText).lineLimit(1)
@@ -177,7 +186,7 @@ public struct LibraryView<Detail: View>: View {
     }
 
     private var empty: some View {
-        Text(search.isEmpty ? "Your calls will show up here." : "No calls match “\(search)”.")
+        Text(search.isEmpty ? String(localized: "Your calls will show up here.") : String(localized: "No calls match “\(search)”."))
             .font(.system(size: 12)).foregroundStyle(Theme.muted)
             .multilineTextAlignment(.center)
             .padding(.horizontal, 20).padding(.top, 32)
@@ -197,9 +206,9 @@ public struct LibraryView<Detail: View>: View {
 
     private func groupTitle(_ date: Date) -> String {
         let calendar = Calendar.current
-        if calendar.isDateInToday(date) { return "Today" }
-        if calendar.isDateInYesterday(date) { return "Yesterday" }
-        if date > calendar.date(byAdding: .day, value: -7, to: Date())! { return "Last 7 days" }
+        if calendar.isDateInToday(date) { return String(localized: "Today") }
+        if calendar.isDateInYesterday(date) { return String(localized: "Yesterday") }
+        if date > calendar.date(byAdding: .day, value: -7, to: Date())! { return String(localized: "Last 7 days") }
         return date.formatted(.dateTime.month(.wide).year())
     }
 

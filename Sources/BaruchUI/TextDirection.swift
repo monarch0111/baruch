@@ -6,7 +6,7 @@ extension EnvironmentValues {
 }
 
 /// How to lay out words from the call, decided per piece of text because a call can switch language at any moment.
-/// The app's own labels stay left to right.
+/// The app's own labels go the way of the interface, and so does text with no words to go by.
 ///
 /// Hebrew speech is full of English names, so "first strong letter wins" gets lines like "Postgres זה בסדר" backwards.
 /// Text counts as Hebrew when more than a third of its words are, or any are and the block is Hebrew.
@@ -15,9 +15,14 @@ struct CallTextDirection: Equatable {
     /// False for an English-only line in a Hebrew block: it starts at the right but keeps its full stop on the right too.
     var followsLayout = true
 
-    init(_ text: String, in block: SpokenLanguage? = nil) {
-        guard !text.isEmpty else { return }
+    init(_ text: String, in block: SpokenLanguage? = nil, interface: LayoutDirection = .leftToRight) {
         let (hebrew, total) = Self.count(text)
+        guard total > 0 else {
+            layout = block == .hebrew && !text.isEmpty ? .rightToLeft : interface
+            // Or "2.1%" would read "%2.1".
+            followsLayout = layout == .leftToRight || text.isEmpty
+            return
+        }
         layout = block == .hebrew || hebrew * 3 > total ? .rightToLeft : .leftToRight
         followsLayout = layout == .leftToRight || hebrew > 0
     }
@@ -40,10 +45,11 @@ struct CallTextDirection: Equatable {
 
 private struct Directed: ViewModifier {
     @Environment(\.blockLanguage) private var block
+    @Environment(\.layoutDirection) private var interface
     let text: String
 
     func body(content: Content) -> some View {
-        let direction = CallTextDirection(text, in: block)
+        let direction = CallTextDirection(text, in: block, interface: interface)
         content
             .multilineTextAlignment(.leading)
             .writingDirection(strategy: direction.followsLayout ? .layoutBased : .contentBased)
