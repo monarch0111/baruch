@@ -3,7 +3,7 @@ import BaruchNotes
 import BaruchUI
 import Foundation
 import Testing
-@testable import Baruch
+@testable import BaruchKit
 
 /// Runs calls without recording any sound: lines are put in by hand, and a script stands in for `claude`.
 @MainActor
@@ -29,12 +29,12 @@ final class CallSessionTests {
         let file = folder.appending(path: "claude")
         try Self.script.write(to: file, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
-        let library = CallLibrary(folder: callsFolder, findClaude: { ClaudeCLI(executable: file, environment: ["HOME": "/nowhere"]) })
+        let library = CallLibrary(store: FolderStore(folder: callsFolder), findAssistant: { ClaudeCLI(executable: file, environment: ["HOME": "/nowhere"]) })
         return (CallSession(library: library), library)
     }
 
     private func onDisk() async -> [SavedCall] {
-        let library = CallLibrary(folder: callsFolder)
+        let library = CallLibrary(store: FolderStore(folder: callsFolder)) { throw ClaudeError.notInstalled }
         await library.load()
         return library.calls
     }

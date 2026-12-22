@@ -1,0 +1,18 @@
+import Foundation
+import os
+
+/// What the app that shows Baruch may move. Set it once, before any window or call; the values here are Baruch's own.
+public enum HostSettings {
+    /// Where the user's choices are remembered, under Baruch's keys such as "provider" and "language".
+    nonisolated(unsafe) public static var defaults = UserDefaults.standard
+    /// The numbers that describe the user's voice. See `MyVoice`.
+    nonisolated(unsafe) public static var myVoiceFile = URL.applicationSupportDirectory.appending(path: "Baruch/my-voice.json")
+    nonisolated(unsafe) public static var logSubsystem = "local.baruch.app"
+}
+
+/// The name in every sentence that says who is listening.
+package var productName: String { "Baruch" }
+
+extension Logger {
+    static func kit(_ category: String) -> Logger { Logger(subsystem: HostSettings.logSubsystem, category: category) }
+}

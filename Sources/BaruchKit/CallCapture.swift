@@ -1,13 +1,11 @@
-import AppKit
 import AVFoundation
-import BaruchUI
 import OSLog
 import ScreenCaptureKit
 import Synchronization
 
-enum Speaker: String, Sendable { case me = "Me", them = "Them" }
+package enum Speaker: String, Sendable { case me = "Me", them = "Them" }
 
-private let log = Logger(subsystem: "local.baruch.app", category: "capture")
+private let log = Logger.kit("capture")
 
 /// Records one app's sound and the microphone as two separate streams.
 final class CallCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
@@ -21,7 +19,7 @@ final class CallCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked 
     private var stream: SCStream?
 
     /// macOS keeps recording for an app that ended while its recording was still starting.
-    /// So `stop` waits for the start to finish first, and Baruch stops every recording before it quits (`CleanExit`).
+    /// So `stop` waits for the start to finish first, and Baruch stops every recording before it quits (`Recordings`).
     private struct Recording {
         let capture: CallCapture
         let starting: Task<Void, any Error>
@@ -40,8 +38,8 @@ final class CallCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked 
     func start(appID: String, useMicrophone: Bool = true) async throws -> (appName: String, processes: [pid_t]) {
         let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false)
         let apps = content.applications.filter { $0.bundleIdentifier == appID }
-        guard !apps.isEmpty else { throw SessionError("The meeting app is no longer running.") }
-        guard let display = content.displays.first else { throw SessionError("No display found.") }
+        guard !apps.isEmpty else { throw SessionError(String(localized: "The meeting app is no longer running.")) }
+        guard let display = content.displays.first else { throw SessionError(String(localized: "No display found.")) }
 
         log.info("Recording \(appID, privacy: .public), processes \(apps.map { "\($0.processID)" }.joined(separator: " "), privacy: .public)")
 
@@ -169,64 +167,11 @@ final class CallCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked 
     }
 }
 
-/// Saves the call and ends recordings before Baruch quits, also when it's asked to by a signal (`kill`, Ctrl-C or a closed terminal).
-final class CleanExit: NSObject, NSApplicationDelegate {
-    private var signals: [any DispatchSourceSignal] = []
-    private var isWaiting = false
-    /// Saves the call.
-    @MainActor static var willQuit: () -> Void = {}
-    /// Seconds until everything heard is written down. Quitting before loses the rest.
-    @MainActor static var timeLeft: () -> Double = { 0 }
-    @MainActor private static var mustQuit = false
-
-    /// Closing the window must not end a call. Baruch stays in the menu bar.
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
-    func applicationWillTerminate(_ notification: Notification) { Self.willQuit() }
-
-    func applicationDidFinishLaunching(_ notification: Notification) {
-        signals = [SIGTERM, SIGINT, SIGHUP].map(Self.quit(on:))
-    }
-
-    /// Not on the main actor: its closures run on other threads, and Swift ends the app when a main-actor one does.
-    nonisolated private static func quit(on number: Int32) -> any DispatchSourceSignal {
-        signal(number) { _ in }  // Not SIG_IGN, which child processes would inherit.
-        let source = DispatchSource.makeSignalSource(signal: number, queue: .global())
-        source.setEventHandler { onMain { mustQuit = true; NSApplication.shared.terminate(nil) } }
-        source.resume()
-        return source
-    }
-
-    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        if !Self.mustQuit, !isWaiting, Self.timeLeft() > 5, !confirmsLoss() { return .terminateCancel }
-        Self.willQuit()  // First, in case stopping takes too long and macOS ends Baruch.
-        guard CallCapture.isActive else { return .terminateNow }
-        guard !isWaiting else { return .terminateLater }
-        isWaiting = true
-        Task.detached {
-            await withTaskGroup(of: Void.self) { group in
-                group.addTask { await CallCapture.stopAllForQuit() }
-                group.addTask { try? await Task.sleep(for: .seconds(20)) }  // macOS was once seen taking 13 seconds.
-                await group.next()
-                Self.onMain { NSApplication.shared.reply(toApplicationShouldTerminate: true) }
-                group.cancelAll()
-            }
-        }
-        return .terminateLater
-    }
-
-    @MainActor private func confirmsLoss() -> Bool {
-        let alert = NSAlert()
-        alert.messageText = "Baruch is still writing down your call"
-        alert.informativeText = "It needs \(CatchingUp.duration(Self.timeLeft())) more. If you quit now, the rest of the call is lost, because the sound is never saved."
-        alert.addButton(withTitle: "Keep Baruch Open")
-        alert.addButton(withTitle: "Quit and Lose the Rest").hasDestructiveAction = true
-        NSApplication.shared.activate()
-        return alert.runModal() == .alertSecondButtonReturn
-    }
-
-    /// The main queue stands still when `terminate` was called from it, so this goes through the run loop.
-    nonisolated static func onMain(_ work: @escaping @MainActor @Sendable () -> Void) {
-        RunLoop.main.perform(inModes: [.common, .modalPanel]) { MainActor.assumeIsolated(work) }
-        CFRunLoopWakeUp(CFRunLoopGetMain())
-    }
+/// Every recording of this app, for when it quits. Can be asked from any thread.
+public enum Recordings {
+    /// Whether any is starting, running or stopping. macOS keeps recording for an app that quits while one is starting.
+    public static var isActive: Bool { CallCapture.isActive }
+    /// Stops everything, also what is still starting, and refuses new recordings from then on. macOS was once seen taking
+    /// 13 seconds. Save the call first (`CallSession.save()`).
+    public static func stopAllForQuit() async { await CallCapture.stopAllForQuit() }
 }

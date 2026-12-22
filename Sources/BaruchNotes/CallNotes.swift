@@ -57,7 +57,7 @@ public final class CallNotes {
     }
     public var trace: (@MainActor (Trace) -> Void)?
 
-    private let cli: ClaudeCLI
+    private let assistant: any Assistant
     private var configuration: Configuration
     /// Follows the language spoken, which can change during the call.
     public var language: NotesLanguage {
@@ -88,8 +88,8 @@ public final class CallNotes {
     private var followRun: Task<Void, Never>?
     private var isOver = false
 
-    public init(cli: ClaudeCLI, configuration: Configuration) {
-        self.cli = cli
+    public init(assistant: any Assistant, configuration: Configuration) {
+        self.assistant = assistant
         self.configuration = configuration
         interval = configuration.interval
         answersAutomatically = configuration.answersAutomatically
@@ -104,8 +104,8 @@ public final class CallNotes {
 
     private func getReady() {
         guard configuration.keepsClaudeReady, !isOver else { return }
-        if answersAutomatically { cli.prepare(.init(instructions: Prompts.answerInstructions(configuration.language), prompt: "")) }
-        if followed != nil { cli.prepare(.init(instructions: Prompts.hintsInstructions(configuration.language), prompt: "")) }
+        if answersAutomatically { assistant.prepare(.init(instructions: Prompts.answerInstructions(configuration.language), prompt: "")) }
+        if followed != nil { assistant.prepare(.init(instructions: Prompts.hintsInstructions(configuration.language), prompt: "")) }
     }
 
     /// Adds a finished line. Lines may arrive slightly out of order.
@@ -140,6 +140,16 @@ public final class CallNotes {
         configuration.background = Briefing.merge(briefing, into: configuration.background)
     }
 
+    /// Adds more background once the call goes on, for the answers and notes from now on.
+    public func addBackground(_ text: String) {
+        configuration.background = Self.join(configuration.background, text)
+    }
+
+    /// Two pieces of background as one, without gaps for an empty one.
+    public static func join(_ background: String, _ more: String) -> String {
+        [background, more].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.joined(separator: "\n\n")
+    }
+
     /// What Claude is told before the call: what the user wrote, and the briefing once it is added.
     public var background: String { configuration.background }
 
@@ -162,7 +172,7 @@ public final class CallNotes {
         // A few lines already covered, so "yes, let's do that" makes sense.
         let context = lines[..<start].suffix(4)
         let slide = slideIsInNotes ? nil : self.slide
-        let request = ClaudeCLI.Request(
+        let request = AssistantRequest(
             instructions: Prompts.notesInstructions(configuration.language),
             prompt: Prompts.notesPrompt(background: configuration.background, userName: configuration.userName,
                                         participants: configuration.participants, previous: notes,
@@ -194,7 +204,7 @@ public final class CallNotes {
     public func finish() async throws -> CallSummary {
         cancel()
         guard !lines.isEmpty else { return CallSummary() }
-        var summary = try await decode(CallSummary.self, from: ClaudeCLI.Request(
+        var summary = try await decode(CallSummary.self, from: AssistantRequest(
             instructions: Prompts.summaryInstructions(configuration.language),
             prompt: Prompts.summaryPrompt(background: configuration.background, userName: configuration.userName,
                                           participants: configuration.participants, transcript: lines, slides: slideTexts),
@@ -221,7 +231,7 @@ public final class CallNotes {
         notesRun?.cancel()
         for id in answerRuns.keys { discard(id) }
         stopFollowing()
-        cli.stopWaiting()
+        assistant.stopWaiting()
     }
 
     // MARK: Private
@@ -321,7 +331,7 @@ public final class CallNotes {
     private func answer(_ start: Answer, detected: Bool) {
         var entry = start
         let id = entry.id
-        let request = ClaudeCLI.Request(
+        let request = AssistantRequest(
             instructions: Prompts.answerInstructions(configuration.language),
             prompt: Prompts.answerPrompt(background: configuration.background, notes: notes, recent: recentLines(),
                                          slide: slide, question: entry.question, userName: configuration.userName,
@@ -344,8 +354,8 @@ public final class CallNotes {
                 if latest?.answer.id == id { latest?.isHidden = false }
             }
             do {
-                var reply: ClaudeCLI.Reply?
-                for try await part in cli.stream(request) {
+                var reply: AssistantReply?
+                for try await part in assistant.stream(request) {
                     // A newer try has the same id, so a cancelled one must not touch anything.
                     try Task.checkCancellation()
                     getReady()
@@ -449,7 +459,7 @@ public final class CallNotes {
         guard let answer = answers.first(where: { $0.id == id }) else { return stopFollowing() }
         followed?.newWords = 0
         let asked = Date()
-        let reply = try await cli.run(ClaudeCLI.Request(
+        let reply = try await assistant.run(AssistantRequest(
             instructions: Prompts.hintsInstructions(configuration.language),
             prompt: Prompts.hintsPrompt(background: configuration.background, notes: notes, recent: recentLines(), slide: slide,
                                         question: answer.question, userName: configuration.userName,
@@ -481,11 +491,11 @@ public final class CallNotes {
         return Array(lines[start...])
     }
 
-    private func decode<T: Decodable>(_ type: T.Type, from request: ClaudeCLI.Request) async throws -> T {
-        let reply = try await cli.run(request)
+    private func decode<T: Decodable>(_ type: T.Type, from request: AssistantRequest) async throws -> T {
+        let reply = try await assistant.run(request)
         usage += reply.usage
         guard let json = reply.json, let value = try? JSONDecoder().decode(type, from: json) else {
-            throw ClaudeError.failed("its answer had the wrong format.")
+            throw ClaudeError.wrongFormat
         }
         return value
     }

@@ -26,7 +26,7 @@ struct SpeakerNamesTests {
     private func names(_ speakers: String, userName: String = "Noa", participants: [String]? = nil) async throws
         -> ([SpeakerName], FakeClaude) {
         let fake = try FakeClaude(reply(speakers))
-        let found = try await SpeakerNamer(cli: fake.cli).names(for: call, participants: participants ?? self.participants,
+        let found = try await SpeakerNamer(assistant: fake.cli).names(for: call, participants: participants ?? self.participants,
                                                                  userName: userName)
         return (found.names, fake)
     }
@@ -117,20 +117,20 @@ struct SpeakerNamesTests {
             {"label":"Speaker B","name":"Rafi","evidence":[{"kind":"called_next","line":2,"said":"Rafy"},
              {"kind":"named_after","line":4,"said":"Rafi"}]}
             """))
-        let found = try await SpeakerNamer(cli: fake.cli).names(for: call, participants: [])
+        let found = try await SpeakerNamer(assistant: fake.cli).names(for: call, participants: [])
         #expect(found.names.map(\.name) == ["Dana"])
     }
 
     @Test func aWrongAnswerIsAnError() async throws {
         let fake = try FakeClaude(FakeClaude.result(json: #"{"speakers":"none"}"#))
         await #expect(throws: ClaudeError.self) {
-            _ = try await SpeakerNamer(cli: fake.cli).names(for: call, participants: participants)
+            _ = try await SpeakerNamer(assistant: fake.cli).names(for: call, participants: participants)
         }
     }
 
     @Test func onlyTheUserSpokeSoNothingIsAsked() async throws {
         let fake = try FakeClaude(reply(""))
-        let found = try await SpeakerNamer(cli: fake.cli).names(for: [call[0]], participants: participants)
+        let found = try await SpeakerNamer(assistant: fake.cli).names(for: [call[0]], participants: participants)
         #expect(found.names.isEmpty)
         #expect(fake.runs == 0)
     }

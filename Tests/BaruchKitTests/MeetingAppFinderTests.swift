@@ -1,6 +1,6 @@
 import BaruchUI
 import Testing
-@testable import Baruch
+@testable import BaruchKit
 
 struct MeetingAppFinderTests {
     private let running = ["com.apple.Notes", "com.google.Chrome", "com.spotify.client", "com.dictation.app", "us.zoom.xos"]

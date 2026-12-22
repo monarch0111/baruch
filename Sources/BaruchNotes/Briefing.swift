@@ -37,15 +37,15 @@ public struct Briefing: Sendable {
     }
 
     /// Never sends or changes anything. Throws if `claude` fails or takes longer than the time limit.
-    public func write(using cli: ClaudeCLI, now: Date = Date()) async throws -> Result {
-        guard cli.provider == .claude else { throw ClaudeError.failed("Briefings require Claude Code.") }
+    public func write(using assistant: any Assistant, now: Date = Date()) async throws -> Result {
+        guard assistant.canLookUp else { throw ClaudeError.failed(String(localized: "Briefings require Claude Code.")) }
         let started = ContinuousClock.now
         // No list, no briefing: tools that change things could then only be refused by pattern, and a rule in the user's
         // own settings might allow one that no pattern matches.
-        let lookUp = try await cli.lookUpTools(timeout: timeLimit / 3)
+        let lookUp = try await assistant.lookUpTools(timeout: timeLimit / 3)
         try Task.checkCancellation()
         let left = timeLimit - (ContinuousClock.now - started)
-        let reply = try await cli.run(ClaudeCLI.Request(
+        let reply = try await assistant.run(AssistantRequest(
             instructions: Prompts.briefingInstructions(language),
             prompt: Prompts.briefingPrompt(now: now, userName: userName, participants: participants, meetingApp: meetingApp,
                                            meetingTitle: meetingTitle, background: background),

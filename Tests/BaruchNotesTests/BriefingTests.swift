@@ -49,7 +49,7 @@ struct BriefingTests {
 
     @Test func lookingUpKeepsTheUsersServersButOnlyReads() async throws {
         let fake = try FakeClaude(FakeClaude.result("ok"), environment: ["HOME": "/nowhere", "PATH": "/usr/bin"])
-        var request = ClaudeCLI.Request(instructions: "Brief me", prompt: "PRIVATE words")
+        var request = AssistantRequest(instructions: "Brief me", prompt: "PRIVATE words")
         request.lookUp = ClaudeCLI.LookUp(tools: Self.tools)
         _ = try await fake.cli.run(request)
         let arguments = fake.saved("arguments").split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
@@ -101,7 +101,7 @@ struct BriefingTests {
 
     @Test func otherRunsStayLockedDown() async throws {
         let fake = try FakeClaude(FakeClaude.result("ok"))
-        _ = try await fake.cli.run(ClaudeCLI.Request(instructions: "x", prompt: "y"))
+        _ = try await fake.cli.run(AssistantRequest(instructions: "x", prompt: "y"))
         #expect(fake.saved("arguments").contains("--tools\n\n--strict-mcp-config\n--setting-sources\n\n"))
         #expect(!fake.saved("arguments").contains("dontAsk"))
         #expect(fake.saved("environment").contains("DISABLE_PROMPT_CACHING=1"))
@@ -111,11 +111,11 @@ struct BriefingTests {
     @Test func findsTheToolsEachTimeAndStopsBeforeAskingTheModel() async throws {
         let fake = try FakeClaude(Self.script(reply: "unused"))
         let started = ContinuousClock.now
-        let lookUp = try await fake.cli.lookUpTools()
+        let lookUp = try await fake.cli.lookUpTools(timeout: .seconds(20))
         #expect(ContinuousClock.now - started < .seconds(10))  // It didn't wait for the sleep.
         #expect(lookUp == ClaudeCLI.LookUp(tools: Self.tools, supportsPermissionPrompts: true))
         let runs = fake.runs
-        #expect(try await fake.cli.lookUpTools() == lookUp)
+        #expect(try await fake.cli.lookUpTools(timeout: .seconds(20)) == lookUp)
         #expect(fake.runs > runs)  // Listed again, so tools that appeared since are sorted too.
         let listing = (1...runs).map { fake.saved("arguments", run: $0) }.first { $0.contains("Reply with OK.") } ?? ""
         #expect(!listing.contains("--strict-mcp-config") && !listing.contains("--setting-sources"))
@@ -151,7 +151,7 @@ struct BriefingTests {
 
     @MainActor @Test func answersUseTheBriefingOnceItIsAdded() async throws {
         let fake = try FakeClaude(FakeClaude.result("Say this."))
-        let call = CallNotes(cli: fake.cli, configuration: .init(language: .english, background: "We sell boats"))
+        let call = CallNotes(assistant: fake.cli, configuration: .init(language: .english, background: "We sell boats"))
         call.addBriefing("- Rafi leads sales [Gmail: intro]")
         #expect(call.background.hasSuffix("- Rafi leads sales [Gmail: intro]"))
         call.answerNow("Who leads sales?")

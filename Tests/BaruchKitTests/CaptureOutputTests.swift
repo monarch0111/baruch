@@ -1,6 +1,6 @@
 import ScreenCaptureKit
 import Testing
-@testable import Baruch
+@testable import BaruchKit
 
 struct CaptureOutputTests {
     @Test func meetingAudioDoesNotSubscribeToScreenFrames() {

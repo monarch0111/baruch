@@ -42,7 +42,7 @@ extension ClaudeCLI {
         throw CancellationError()
     }
 
-    func sendAgy(_ request: Request, onPart: (Part) -> Void) async throws {
+    func sendAgy(_ request: AssistantRequest, onPart: (AssistantPart) -> Void) async throws {
         let files = FileManager.default
         let directory = files.temporaryDirectory.appending(path: UUID().uuidString)
         try files.createDirectory(at: directory, withIntermediateDirectories: false,
@@ -128,12 +128,12 @@ extension ClaudeCLI {
 
                 if request.jsonSchema != nil {
                     guard let json = Self.agyStructuredOutput(in: resultLine) ?? Self.agyExtractJSON(from: response) else {
-                        throw ClaudeError.failed("its answer had the wrong format.")
+                        throw ClaudeError.wrongFormat
                     }
-                    onPart(.reply(Reply(text: response, json: json, usage: usage)))
+                    onPart(.reply(AssistantReply(text: response, json: json, usage: usage)))
                 } else {
                     if streamed.isEmpty { onPart(.text(response)) }
-                    onPart(.reply(Reply(text: response, json: nil, usage: usage)))
+                    onPart(.reply(AssistantReply(text: response, json: nil, usage: usage)))
                 }
             }
         }
@@ -206,6 +206,6 @@ extension ClaudeCLI {
         if lower.contains("quota") || lower.contains("rate limit") || lower.contains("resource_exhausted") || lower.contains("429") {
             return .usageLimit(resetsAt: nil)
         }
-        return .failed(detail.isEmpty ? "Antigravity CLI returned no answer (code \(code))." : String(detail.prefix(300)))
+        return .failed(detail.isEmpty ? String(localized: "Antigravity CLI returned no answer (code \(code)).") : String(detail.prefix(300)))
     }
 }

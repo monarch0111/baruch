@@ -33,7 +33,7 @@ do {
     }
     let cli = try await ClaudeCLI.find()
     let userName = input.userName ?? ""
-    let found = try await SpeakerNamer(cli: cli).propose(
+    let found = try await SpeakerNamer(assistant: cli).propose(
         for: lines, participants: input.participants, userName: userName,
         language: NotesLanguage(rawValue: input.language ?? "english") ?? .english)
     func check(_ needed: Int) -> [SpeakerName] {

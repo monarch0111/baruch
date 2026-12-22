@@ -6,6 +6,8 @@ let package = Package(
     platforms: [.macOS("26.0")],
     products: [
         .executable(name: "Baruch", targets: ["Baruch"]),
+        // For another app to show Baruch as its own. See docs/library.md.
+        .library(name: "BaruchKit", type: .static, targets: ["BaruchKit", "BaruchUI", "BaruchNotes", "BaruchCore", "BaruchVoices"]),
         .executable(name: "transcribe-file", targets: ["transcribe-file"]),
     ],
     dependencies: [
@@ -18,7 +20,8 @@ let package = Package(
         .target(name: "BaruchVoices", dependencies: [.product(name: "FluidAudio", package: "FluidAudio")]),
         .executableTarget(name: "voice-groups", dependencies: ["BaruchVoices"]),
         .testTarget(name: "BaruchVoicesTests", dependencies: ["BaruchVoices"]),
-        .executableTarget(name: "Baruch", dependencies: ["BaruchCore", "BaruchNotes", "BaruchScreen", "BaruchUI", "BaruchVoices"]),
+        .target(name: "BaruchKit", dependencies: ["BaruchCore", "BaruchNotes", "BaruchScreen", "BaruchUI", "BaruchVoices"]),
+        .executableTarget(name: "Baruch", dependencies: ["BaruchKit", "BaruchCore", "BaruchUI"]),
         .target(name: "BaruchUI"),
         .executableTarget(name: "ui-demo", dependencies: ["BaruchUI"]),
         .target(name: "BaruchNotes"),
@@ -27,7 +30,7 @@ let package = Package(
         .executableTarget(name: "name-speakers", dependencies: ["BaruchNotes"]),
         .executableTarget(name: "screen-demo", dependencies: ["BaruchScreen"]),
         .executableTarget(name: "tile-check", dependencies: ["BaruchScreen"]),
-        .testTarget(name: "BaruchTests", dependencies: ["Baruch"]),
+        .testTarget(name: "BaruchKitTests", dependencies: ["BaruchKit"]),
         .testTarget(name: "BaruchCoreTests", dependencies: ["BaruchCore"]),
         .testTarget(name: "BaruchNotesTests", dependencies: ["BaruchNotes"], exclude: ["Transcripts"]),
         .testTarget(name: "BaruchScreenTests", dependencies: ["BaruchScreen"]),

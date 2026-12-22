@@ -1,7 +1,7 @@
 import BaruchNotes
 import Foundation
 import Testing
-@testable import Baruch
+@testable import BaruchKit
 
 /// Every test has its own temporary folder. Nothing here touches the user's saved calls or the real `claude`.
 @MainActor
@@ -12,12 +12,12 @@ final class CallLibraryTests {
     deinit { try? FileManager.default.removeItem(at: folder) }
 
     private func library(claude script: String? = nil) throws -> CallLibrary {
-        guard let script else { return CallLibrary(folder: callsFolder, findClaude: { throw ClaudeError.notInstalled }) }
+        guard let script else { return CallLibrary(store: FolderStore(folder: callsFolder), findAssistant: { throw ClaudeError.notInstalled }) }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let file = folder.appending(path: "claude")
         try "#!/bin/sh\ncat > '\(folder.path)/input'\n\(script)\n".write(to: file, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
-        return CallLibrary(folder: callsFolder, findClaude: { ClaudeCLI(executable: file, environment: ["HOME": "/nowhere"]) })
+        return CallLibrary(store: FolderStore(folder: callsFolder), findAssistant: { ClaudeCLI(executable: file, environment: ["HOME": "/nowhere"]) })
     }
 
     private static let reply = """
@@ -106,7 +106,7 @@ final class CallLibraryTests {
     }
 
     @Test func withoutAFolderNothingIsWritten() async {
-        let library = CallLibrary(folder: nil)
+        let library = CallLibrary(store: nil) { throw ClaudeError.notInstalled }
         library.save(call())
         await library.load()
         #expect(library.calls.count == 1)
