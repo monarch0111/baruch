@@ -66,12 +66,17 @@ final class CallCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked 
         return (apps[0].applicationName, apps.map(\.processID))
     }
 
+    // Meeting audio needs no video output, even when the meeting app is presenting a display.
+    static func outputs(useMicrophone: Bool) -> [SCStreamOutputType] {
+        useMicrophone ? [.audio, .microphone] : [.audio]
+    }
+
     private func open(_ filter: SCContentFilter, _ config: SCStreamConfiguration) async throws {
         for attempt in 1... {
             let stream = SCStream(filter: filter, configuration: config, delegate: self)
-            try stream.addStreamOutput(self, type: .audio, sampleHandlerQueue: queue)
-            if config.captureMicrophone { try stream.addStreamOutput(self, type: .microphone, sampleHandlerQueue: queue) }
-            try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
+            for output in Self.outputs(useMicrophone: config.captureMicrophone) {
+                try stream.addStreamOutput(self, type: output, sampleHandlerQueue: queue)
+            }
             do {
                 // App audio is switched on afterwards. If it fails inside startCapture, macOS forgets the recording
                 // without ending it. Once the stream runs, it can be stopped, and it ends with Baruch.

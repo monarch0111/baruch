@@ -73,9 +73,8 @@ public struct PreCallView: View {
                 Divider().overlay(Theme.border)
             }
             row("Notes and answers") {
-                Picker("Notes and answers", selection: $setup.useCodex) {
-                    Text("Claude Code").tag(false)
-                    Text("Codex CLI").tag(true)
+                Picker("Notes and answers", selection: $setup.provider) {
+                    ForEach(AssistantProvider.allCases) { Text($0.label).tag($0) }
                 }
                 .labelsHidden()
                 .disabled(model.isStarting || model.isWaiting)

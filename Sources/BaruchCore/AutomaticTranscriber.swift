@@ -8,6 +8,7 @@ final class AutomaticTranscriber: Transcriber {
     private struct Attempt: Sendable {
         let clip: SpeechClip
         let speech: Double
+        var engineFailed = false
         var english = Heard(pieces: [], isFinal: true)
         var hebrew = Heard(pieces: [], isFinal: true)
         func heardNothing(in language: CallLanguage) -> Bool {
@@ -44,19 +45,21 @@ final class AutomaticTranscriber: Transcriber {
             SpeechCheck.warmUp()
             var detector = CallLanguageDetector()
             var undecided: [Attempt] = []
-            var failure: (any Error)?
+            var gaps = RecognitionGaps()
 
             func settle(_ attempt: Attempt, as guess: CallLanguage, whisperText: Task<String, any Error>? = nil) async {
                 // Don't lose words to a wrong guess: if that engine heard nothing, take the other's.
                 let language = attempt.heardNothing(in: guess) && !attempt.heardNothing(in: guess.other) ? guess.other : guess
+                var engineFailed = attempt.engineFailed
                 var text = language == .english ? attempt.english.text : attempt.hebrew.text
                 if language == .hebrew, let whisper {
                     do {
                         text = if let whisperText, language == guess { try await whisperText.value } else {
                             try await whisper.server().transcribe(attempt.clip.samples, speech: attempt.speech)
                         }
-                    } catch { failure = error }  // Apple's text is better than none.
+                    } catch { engineFailed = true }  // Apple's text is better than none.
                 }
+                gaps.record(engineFailed: engineFailed, text: text)
                 preview.settle(through: attempt.clip.end, with: .init(
                     text: text.trimmingCharacters(in: .whitespacesAndNewlines), isFinal: true,
                     began: attempt.clip.began, language: language))
@@ -80,8 +83,8 @@ final class AutomaticTranscriber: Transcriber {
                 async let hebrew = Self.recognize(clip.samples, as: .hebrew)
                 // Without an answer from Apple, the clip counts as the language spoken so far.
                 var attempt = Attempt(clip: clip, speech: speech)
-                do { attempt.english = try await english } catch { failure = error }
-                do { attempt.hebrew = try await hebrew } catch { failure = error }
+                do { attempt.english = try await english } catch { attempt.engineFailed = true }
+                do { attempt.hebrew = try await hebrew } catch { attempt.engineFailed = true }
 
                 let before = detector.current
                 let language = detector.decide(
@@ -101,7 +104,7 @@ final class AutomaticTranscriber: Transcriber {
             }
             await settleUndecided(as: detected.value)
             preview.stop()
-            if let failure { throw failure }
+            if let error = gaps.error { throw error }
         }
     }
 
@@ -145,5 +148,15 @@ extension AVAudioPCMBuffer {
         buffer.frameLength = AVAudioFrameCount(samples.count)
         samples.withUnsafeBufferPointer { if let from = $0.baseAddress { buffer.floatChannelData![0].update(from: from, count: samples.count) } }
         return buffer
+    }
+}
+
+/// A failed language probe is harmless when another engine supplied the words.
+struct RecognitionGaps {
+    private(set) var error: TranscriberError?
+
+    mutating func record(engineFailed: Bool, text: String) {
+        guard engineFailed, !text.contains(where: { $0.isLetter || $0.isNumber }) else { return }
+        error = TranscriberError("Some words may be missing because speech recognition failed for part of the call.")
     }
 }

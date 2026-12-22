@@ -49,7 +49,7 @@ public struct ClaudeUsage: Equatable, Sendable, Codable {
     }
 }
 
-/// Shared request and process handling for Claude Code and Codex CLI.
+/// Shared request and process handling for Claude Code, Codex CLI and Antigravity CLI.
 public struct ClaudeCLI: Sendable {
     public enum Effort: String, Sendable { case low, medium, high }
 
@@ -153,11 +153,11 @@ public struct ClaudeCLI: Sendable {
             """
     }
 
-    public enum Provider: String, Sendable { case claude, codex }
+    public enum Provider: String, Sendable { case claude, codex, agy }
     public let provider: Provider
     public var model: String
     private let executable: URL
-    private let environment: [String: String]
+    let environment: [String: String]
     private let standby = Standby()
 
     /// Finds the command, including when the app was opened from Finder and has almost no PATH.
@@ -183,6 +183,7 @@ public struct ClaudeCLI: Sendable {
     }
 
     public func account() async throws -> ClaudeAccount {
+        if provider == .agy { return try await agyAccount() }
         if provider == .codex {
             for try await item in try launch(["login", "status"], timeout: .seconds(15)) {
                 if case .exit(let code, _) = item {
@@ -317,6 +318,7 @@ public struct ClaudeCLI: Sendable {
 
     private func send(_ request: Request, onPart: (Part) -> Void) async throws {
         if provider == .codex { return try await sendCodex(request, onPart: onPart) }
+        if provider == .agy { return try await sendAgy(request, onPart: onPart) }
         let arguments = arguments(for: request)
         var result: StreamLine?
         var resultLine = Data()
@@ -361,10 +363,13 @@ public struct ClaudeCLI: Sendable {
 
     // MARK: Starting the command
 
-    private func start(_ arguments: [String], environment: [String: String]? = nil) throws -> ChildProcess.Waiting {
+    private func start(_ arguments: [String], environment: [String: String]? = nil, directory: URL? = nil) throws -> ChildProcess.Waiting {
         guard FileManager.default.isExecutableFile(atPath: executable.path) else { throw ClaudeError.notInstalled }
-        let directory = FileManager.default.temporaryDirectory.appending(path: "BaruchClaude", directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let directory = try directory ?? {
+            let folder = FileManager.default.temporaryDirectory.appending(path: "BaruchClaude", directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            return folder
+        }()
         do { return try ChildProcess.start(executable, arguments, environment: environment ?? self.environment, directory: directory) }
         catch { throw ClaudeError.failed(error.localizedDescription) }
     }
@@ -392,11 +397,12 @@ public struct ClaudeCLI: Sendable {
         deinit { empty() }
     }
 
-    func launch(_ arguments: [String], input: Data = Data(), timeout: Duration, environment: [String: String]? = nil) throws
+    func launch(_ arguments: [String], input: Data = Data(), timeout: Duration,
+                environment: [String: String]? = nil, directory: URL? = nil) throws
         -> AsyncThrowingStream<ChildProcess.Output, any Error> {
-        // Waiting commands were started with the usual environment.
-        let program = try (environment == nil || environment == self.environment ? standby.take(arguments) : nil)
-            ?? start(arguments, environment: environment)
+        // Waiting commands were started with the usual environment and directory.
+        let program = try (directory == nil && (environment == nil || environment == self.environment) ? standby.take(arguments) : nil)
+            ?? start(arguments, environment: environment, directory: directory)
         program.send(input, timeout: timeout)
         let output = program.output
         return AsyncThrowingStream { continuation in
@@ -418,7 +424,8 @@ public struct ClaudeCLI: Sendable {
     /// started from inside Claude Code, and API keys, which would bill someone instead of using the login.
     static func cleanEnvironment(_ environment: [String: String], executable: URL) -> [String: String] {
         let keep: Set = [
-            "HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE", "CLAUDE_CONFIG_DIR", "CODEX_HOME",
+            "HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE",
+            "CLAUDE_CONFIG_DIR", "CODEX_HOME", "GEMINI_CLI_HOME", "GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_PROJECT_ID",
             "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",
             "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR",
         ]

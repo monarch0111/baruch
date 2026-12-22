@@ -2,7 +2,11 @@ import SwiftUI
 
 /// Says what is wrong, what still works, and how to fix it.
 public struct ProblemBanner: View {
+    @AppStorage("provider") private var storedProvider = ""
     @AppStorage("useCodex") private var useCodex = false
+    private var provider: AssistantProvider {
+        AssistantProvider(rawValue: storedProvider) ?? (useCodex ? .codex : .claude)
+    }
     let problem: Problem
     var compact = false
     /// After the call there is nothing left to transcribe.
@@ -62,8 +66,8 @@ public struct ProblemBanner: View {
         switch problem {
         case .microphonePermission: "Baruch can't use the microphone"
         case .screenRecordingPermission: "Baruch can't hear the meeting"
-        case .claudeNotInstalled: "\(useCodex ? "Codex CLI" : "Claude Code") isn't installed"
-        case .claudeNotLoggedIn: "\(useCodex ? "Codex CLI" : "Claude Code") isn't logged in"
+        case .claudeNotInstalled: "\(provider.label) isn't installed"
+        case .claudeNotLoggedIn: "\(provider.label) isn't logged in"
         case .usageLimit: "Assistant usage limit reached"
         case .noSound(let app): "No sound from \(app) yet"
         case .other: "Something went wrong"
@@ -76,10 +80,14 @@ public struct ProblemBanner: View {
             return "Without it, your side of the call is missing. Turn on Baruch under Microphone in System Settings."
         case .screenRecordingPermission:
             return "Meeting sound comes through Screen & System Audio Recording. Turn on Baruch there, then reopen the app."
-        case .claudeNotInstalled where useCodex:
+        case .claudeNotInstalled where provider == .codex:
             return "Install Codex CLI, then run “codex login” in Terminal to enable notes and answers."
-        case .claudeNotLoggedIn where useCodex:
+        case .claudeNotLoggedIn where provider == .codex:
             return "Run “codex login” in Terminal to enable notes and answers."
+        case .claudeNotInstalled where provider == .agy:
+            return "Install Antigravity CLI, then run “agy login” in Terminal to enable notes and answers."
+        case .claudeNotLoggedIn where provider == .agy:
+            return "Run “agy login” in Terminal to enable notes and answers."
         case .claudeNotInstalled where callEnded: return "To write the notes, install Claude Code by pasting this in Terminal:"
         case .claudeNotLoggedIn where callEnded: return "To write the notes, paste this in Terminal and log in:"
         case .claudeNotInstalled:
@@ -98,8 +106,18 @@ public struct ProblemBanner: View {
 
     private var command: String? {
         switch problem {
-        case .claudeNotInstalled: useCodex ? "brew install --cask codex" : "curl -fsSL https://claude.ai/install.sh | bash"
-        case .claudeNotLoggedIn: useCodex ? "codex login" : "claude auth login"
+        case .claudeNotInstalled:
+            switch provider {
+            case .claude: "curl -fsSL https://claude.ai/install.sh | bash"
+            case .codex: "brew install --cask codex"
+            case .agy: "curl -fsSL https://antigravity.google/cli/install.sh | bash"
+            }
+        case .claudeNotLoggedIn:
+            switch provider {
+            case .claude: "claude auth login"
+            case .codex: "codex login"
+            case .agy: "agy login"
+            }
         default: nil
         }
     }

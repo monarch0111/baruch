@@ -5,7 +5,7 @@ import Foundation
 
 let usage = """
     usage: notes-demo [transcript.txt] [options]
-      --provider claude|codex     default claude
+      --provider claude|codex|agy  default claude
       --language english|hebrew   default english
       --speed N                   play N times faster than the call (default 1)
       --interval N                seconds of call time between notes updates (default 120)
@@ -86,7 +86,7 @@ do {
     var background = try options["background"].map { try String(contentsOfFile: $0, encoding: .utf8) } ?? ""
     let participants = (options["participants"] ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
     guard let provider = ClaudeCLI.Provider(rawValue: options["provider"] ?? "claude") else { fail(usage) }
-    if wantsBriefing && provider == .codex { fail("--briefing requires Claude Code.") }
+    if wantsBriefing && provider != .claude { fail("--briefing requires Claude Code.") }
     let cli = try await ClaudeCLI.find(provider: provider)
     guard try await cli.account().isLoggedIn else { throw ClaudeError.notLoggedIn }
 
@@ -256,7 +256,7 @@ do {
     print(markdown)
     if let file = options["markdown"] { try markdown.write(toFile: file, atomically: true, encoding: .utf8) }
     print("\(call.usage.calls) \(provider.rawValue) calls, \(call.usage.inputTokens) tokens in, \(call.usage.outputTokens) out, "
-        + (provider == .codex ? "price unavailable" : "\(String(format: "$%.3f", call.usage.listPriceUSD)) at API list prices"))
+        + (provider != .claude ? "price unavailable" : "\(String(format: "$%.3f", call.usage.listPriceUSD)) at API list prices"))
 } catch {
     fail(error.localizedDescription)
 }

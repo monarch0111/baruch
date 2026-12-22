@@ -16,8 +16,8 @@ final class AppModel {
     var setup: CallSetup {
         didSet {
             remember()
-            if setup.useCodex != oldValue.useCodex {
-                defaults.set(setup.useCodex, forKey: "useCodex")
+            if setup.provider != oldValue.provider {
+                defaults.set(setup.provider.rawValue, forKey: "provider")
                 account = .checking
                 Task { await checkAccount() }
             }
@@ -52,7 +52,8 @@ final class AppModel {
         let defaults = UserDefaults.standard
         setup = CallSetup(language: defaults.string(forKey: Key.language).flatMap(LanguageSetting.init) ?? .automatic,
                           userName: defaults.string(forKey: Key.userName) ?? NSFullUserName())
-        setup.useCodex = defaults.bool(forKey: "useCodex")
+        setup.provider = defaults.string(forKey: "provider").flatMap(AssistantProvider.init)
+            ?? (defaults.bool(forKey: "useCodex") ? .codex : .claude)
         session.onEnd = { [weak self] in self?.callEnded() }
     }
 
@@ -106,7 +107,7 @@ final class AppModel {
 
     /// The login is only ever shown on screen.
     private func checkAccount() async {
-        let useCodex = setup.useCodex
+        let provider = setup.provider
         let result: BaruchUI.ClaudeAccount
         do {
             let found = try await library.findClaude().account()
@@ -117,7 +118,7 @@ final class AppModel {
         } catch {
             result = .notLoggedIn
         }
-        if useCodex == setup.useCodex { account = result }
+        if provider == setup.provider { account = result }
     }
 
     var preCall: PreCall {

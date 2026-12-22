@@ -97,9 +97,21 @@ public struct AutomaticApp: Equatable, Sendable {
     public init(id: String, reason: Reason) { (self.id, self.reason) = (id, reason) }
 }
 
+public enum AssistantProvider: String, CaseIterable, Identifiable, Sendable {
+    case claude, codex, agy
+    public var id: Self { self }
+    public var label: String {
+        switch self {
+        case .claude: "Claude Code"
+        case .codex: "Codex CLI"
+        case .agy: "Antigravity CLI"
+        }
+    }
+}
+
 /// What the user picks before a call.
 public struct CallSetup: Equatable, Sendable {
-    public var useCodex = false
+    public var provider: AssistantProvider = .claude
     /// Nil leaves it to Baruch.
     public var appID: MeetingApp.ID?
     /// Nil follows the app's front window.

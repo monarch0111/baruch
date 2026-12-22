@@ -2,7 +2,7 @@
 
 A live notetaker for calls on your Mac. Baruch listens to the meeting app you're using and your microphone, and writes down who said what. It works with Zoom, Google Meet, Teams, Slack or anything else, because it uses the Mac's sound instead of joining the call as a bot.
 
-> **Early days.** Baruch transcribes a call live, sums it up every couple of minutes, suggests answers and questions, and writes final notes with decisions and action items. A quick question gets a line to say; a big one, such as a system design question, gets hints that follow what you say. The window can sit in a strip at the left or right of the screen. The summaries and suggestions come from your Claude Code or Codex CLI login.
+> **Early days.** Baruch transcribes a call live, sums it up every couple of minutes, suggests answers and questions, and writes final notes with decisions and action items. A quick question gets a line to say; a big one, such as a system design question, gets hints that follow what you say. The window can sit in a strip at the left or right of the screen. The summaries and suggestions come from your Claude Code, Codex CLI or Antigravity CLI (`agy`) login.
 
 ## Why "Baruch"?
 
@@ -28,9 +28,9 @@ The build uses your Apple Development certificate if you have one, so macOS reme
 
 ## Notes and answers
 
-Choose **Claude Code** (default) or **Codex CLI** under **Notes and answers** before starting a call. Baruch remembers your choice. For Codex, use a recent CLI and run `codex login` in Terminal. Baruch also checks for the CLI bundled with ChatGPT or Codex on macOS.
+Choose **Claude Code** (default), **Codex CLI** or **Antigravity CLI** under **Notes and answers** before starting a call. Baruch remembers your choice. For Codex, use a recent CLI and run `codex login` in Terminal. Baruch also checks for the CLI bundled with ChatGPT or Codex on macOS. For Antigravity CLI, install `agy` and run `agy login` in Terminal.
 
-To test with a sample transcript, run `swift run notes-demo transcript.txt --provider codex`. This uses your Codex account. Codex answers appear when complete.
+To test with a sample transcript, run `swift run notes-demo transcript.txt --provider codex` or `--provider agy`. Codex answers appear when complete; Claude Code and Antigravity CLI stream answers as they arrive.
 
 ## Languages
 
@@ -107,7 +107,7 @@ Most of the rest were missed because you replied within 2.5 seconds of the quest
 practice/start.sh
 ```
 
-Opens a call with an AI companion in Chrome: an architect for a house renovation, a system design interviewer or a recruiter. You talk, it talks back, and Baruch takes notes as on any call. Your speech is turned into text on your Mac and answered through your own `claude` login by default. Run `practice/start.sh --codex` to use Codex for the companion. This choice is separate from the notes provider in Baruch. Wear headphones.
+Opens a call with an AI companion in Chrome: an architect for a house renovation, a system design interviewer or a recruiter. You talk, it talks back, and Baruch takes notes as on any call. Your speech is turned into text on your Mac and answered through your own `claude` login by default. Run `practice/start.sh --codex` or `practice/start.sh --agy` to use Codex or Antigravity CLI for the companion. This choice is separate from the notes provider in Baruch. Wear headphones.
 
 ## License
 

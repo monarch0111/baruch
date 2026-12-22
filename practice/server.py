@@ -1,6 +1,6 @@
 """A practice call: you talk to an AI companion in the browser, and Baruch takes notes as on any call.
 
-Your words are turned into text on this Mac, Claude or Codex answers, and the Mac's voice speaks.
+Your words are turned into text on this Mac, Claude, Codex or Antigravity answers, and the Mac's voice speaks.
 Started by practice/start.sh. Only answers to this Mac's own browser.
 """
 import base64, http.server, json, os, shutil, subprocess, sys, tempfile, threading
@@ -94,6 +94,61 @@ class CodexCall(Call):
         self.history.clear()
 
 
+class AgyCall(Call):
+    """One running `agy` streaming session that remembers the conversation."""
+
+    def __init__(self, companion):
+        self.voice = companion["voice"]
+        self.instructions = companion["role"] + RULES + " Never use tools."
+        self.started = False
+        executable = shutil.which("agy") or os.path.expanduser("~/.local/bin/agy")
+        self.folder = tempfile.TemporaryDirectory()
+        settings_file = os.path.join(self.folder.name, "settings.json")
+        with open(settings_file, "w") as file:
+            json.dump({"permissions": {"deny": [
+                "run_command", "write_to_file", "replace_file_content", "multi_replace_file_content",
+                "search_web", "read_url_content", "browser_subagent", "invoke_subagent",
+                "call_mcp_tool", "find_by_name", "grep_search", "list_dir", "view_file",
+            ]}}, file)
+        self.process = subprocess.Popen(
+            [executable, "--input-format", "stream-json", "--output-format", "stream-json",
+             "--disable-slash-commands", "--effort", "low", "--settings", settings_file],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, cwd=self.folder.name)
+
+    def reply(self, text):
+        content = (self.instructions + "\n\n" + text) if not self.started else text
+        self.started = True
+        message = {"event": "user", "message": {"content": content}}
+        self.process.stdin.write(json.dumps(message) + "\n")
+        self.process.stdin.flush()
+        waiting = ""
+        for line in self.process.stdout:
+            try:
+                event = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if event.get("event") == "step_update":
+                step = event.get("step_update") or {}
+                if step.get("step_type") == "agent_response" and step.get("text_delta"):
+                    waiting += step["text_delta"]
+                    while (end := self.sentence_end(waiting)) > 0:
+                        yield waiting[:end].strip()
+                        waiting = waiting[end:]
+            elif event.get("event") == "result":
+                result = event.get("result") or {}
+                if result.get("status") != "SUCCESS":
+                    raise RuntimeError(result.get("error") or "Antigravity CLI couldn't answer.")
+                if waiting.strip():
+                    yield waiting.strip()
+                return
+        raise RuntimeError("Antigravity CLI stopped. Check that `agy` is logged in.")
+
+    def end(self):
+        self.process.kill()
+        self.process.wait()
+        self.folder.cleanup()
+
+
 def transcribe(audio):
     with tempfile.NamedTemporaryFile(suffix=".wav") as file:
         file.write(audio)
@@ -145,7 +200,7 @@ class Page(http.server.BaseHTTPRequestHandler):
                 if self.path.startswith("/join/"):
                     self.hang_up()
                     companion = next(c for c in COMPANIONS if c["id"] == self.path.removeprefix("/join/"))
-                    Page.call = CodexCall(companion) if "--codex" in sys.argv else Call(companion)
+                    Page.call = AgyCall(companion) if "--agy" in sys.argv else CodexCall(companion) if "--codex" in sys.argv else Call(companion)
                     said = "(The call has just connected. Greet them, say who you are in a few words, and ask your first question.)"
                 elif self.path == "/say" and Page.call:
                     said = transcribe(body)

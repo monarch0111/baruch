@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src blob:">
+<title>Baruch · Screen sharing check</title>
+<style>
+body{font:17px/1.5 system-ui;max-width:680px;margin:8vh auto;padding:1em;color:#192d39}
+button{background:#195853;color:white;padding:.7em 1.2em;border:0;border-radius:.6em;font:inherit;cursor:pointer}
+video{width:100%;max-height:50vh;background:#12252b;border-radius:.6em}
+</style>
+<h1>Check Chrome screen sharing</h1>
+<p>In Baruch, start listening to Chrome. Choose a screen or window below, then move something in it and check the preview. Repeat with Baruch stopped to compare.</p>
+<p>This preview stays on your Mac. It uses no audio, records nothing and stops after 30 seconds.</p>
+<button id="start">Choose screen or window</button>
+<button id="stop" hidden>Stop preview</button>
+<p id="status" role="status">Ready</p>
+<video autoplay muted playsinline hidden></video>
+<script>
+const start = document.querySelector('#start'), stop = document.querySelector('#stop')
+const video = document.querySelector('video'), statusLine = document.querySelector('#status')
+let timer, poll
+function finish(message) {
+  clearTimeout(timer)
+  clearInterval(poll)
+  video.srcObject?.getTracks().forEach(track => track.stop())
+  video.srcObject = null
+  video.hidden = stop.hidden = true
+  start.disabled = start.hidden = false
+  statusLine.textContent = message
+}
+start.onclick = async () => {
+  start.disabled = true
+  statusLine.textContent = 'Waiting for the Chrome or macOS picker…'
+  try {
+    const stream = await navigator.mediaDevices.getDisplayMedia({video:true, audio:false})
+    video.srcObject = stream
+    const [track] = stream.getVideoTracks()
+    track.onended = () => finish('Chrome or macOS ended the share.')
+    start.hidden = true
+    video.hidden = stop.hidden = false
+    const report = () => track.muted ? 'Video paused by the system' :
+      video.videoWidth + ' × ' + video.videoHeight + ' · ' + video.getVideoPlaybackQuality().totalVideoFrames + ' frames received'
+    poll = setInterval(() => statusLine.textContent = report(), 500)
+    timer = setTimeout(() => finish('Preview complete. ' + report()), 30000)
+  } catch (error) { finish(error.name + ' — ' + error.message) }
+}
+stop.onclick = () => finish('Preview stopped.')
+window.onpagehide = () => finish('Preview closed.')
+</script>
+</html>
