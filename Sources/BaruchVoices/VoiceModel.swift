@@ -1,5 +1,6 @@
 import FluidAudio
 import Foundation
+import Synchronization
 
 /// Turns a clip of speech (16 kHz mono) into a speaker embedding. Runs on the Mac; nothing leaves it.
 public protocol VoiceModel: Sendable {
@@ -14,19 +15,31 @@ public enum VoiceModelKind: String, Sendable, CaseIterable {
     case weSpeaker = "wespeaker"
 }
 
-/// Loads a voice model, downloading it from Hugging Face (FluidInference) the first time, into FluidAudio's folder in
-/// Application Support.
+/// Loads a voice model, downloading it from Hugging Face (FluidInference) the first time.
 public enum VoiceModels {
+    private static let folder = Mutex(URL.applicationSupportDirectory.appending(path: "FluidAudio/Models"))
+    static var modelFolder: URL { folder.withLock { $0 } }
+
+    /// Where the models are kept, one folder each. A host sets this once, before any call; the default is FluidAudio's.
+    public static func configure(modelFolder: URL) { folder.withLock { $0 = modelFolder } }
+
     public static func load(_ kind: VoiceModelKind = .campPlus) async throws -> any VoiceModel {
         switch kind {
-        case .campPlus: CampPlusVoice(embedder: try await CampPlusEmbedder.load())
-        case .weSpeaker: try await WeSpeakerVoice.load()
+        case .campPlus: try await CampPlusVoice.load(from: modelFolder)
+        case .weSpeaker: try await WeSpeakerVoice.load(from: modelFolder)
         }
     }
 }
 
 struct CampPlusVoice: VoiceModel {
     let embedder: CampPlusEmbedder
+
+    /// FluidAudio's own download always goes to its default folder.
+    static func load(from models: URL) async throws -> CampPlusVoice {
+        let folder = models.appending(path: Repo.campPlus.folderName)
+        if !CampPlusModels.modelsExist(at: folder) { try await ModelHub.download(.campPlus, to: models) }
+        return CampPlusVoice(embedder: CampPlusEmbedder(models: try CampPlusModels.load(from: folder)))
+    }
 
     func embedding(of samples: [Float]) async throws -> [Float] {
         // The model takes about 0.3 to 60 seconds; the middle 30 seconds of a longer clip say enough.
@@ -42,8 +55,8 @@ actor WeSpeakerVoice: VoiceModel {
 
     private init(manager: DiarizerManager) { self.manager = manager }
 
-    static func load() async throws -> WeSpeakerVoice {
-        let models = try await DiarizerModels.downloadIfNeeded()
+    static func load(from models: URL) async throws -> WeSpeakerVoice {
+        let models = try await DiarizerModels.downloadIfNeeded(to: models.appending(path: Repo.diarizer.folderName))
         let manager = DiarizerManager()
         manager.initialize(models: models)
         return WeSpeakerVoice(manager: manager)

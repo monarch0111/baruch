@@ -161,8 +161,8 @@ struct RecognitionGaps {
     var whisperFailed = false
 
     var error: TranscriberError? {
-        if lostWords { return TranscriberError("Some words may be missing because speech recognition failed for part of the call.") }
-        if whisperFailed { return TranscriberError("The Hebrew model failed for part of the call, so that part was written by Apple's and has more mistakes.") }
+        if lostWords { return TranscriberError(String(localized: "Some words may be missing because speech recognition failed for part of the call.")) }
+        if whisperFailed { return TranscriberError(String(localized: "The Hebrew model failed for part of the call, so that part was written by Apple's and has more mistakes.")) }
         return nil
     }
 

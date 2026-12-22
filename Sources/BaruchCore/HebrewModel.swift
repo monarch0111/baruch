@@ -3,13 +3,13 @@ import Foundation
 
 /// The optional Whisper model tuned for Hebrew by ivrit.ai.
 public enum HebrewModel {
-    static let fileURL = URL.applicationSupportDirectory.appending(path: "Baruch/ggml-ivrit-turbo.bin")
+    static var fileURL: URL { Engines.files.modelFolder.appending(path: "ggml-ivrit-turbo.bin") }
     // Pinned so the file cannot change under us.
     private static let source = URL(string: "https://huggingface.co/ivrit-ai/whisper-large-v3-turbo-ggml/resolve/2130c78e4a9cb4914cc4df91a1c3031407789705/ggml-model.bin")!
     private static let sha256 = "c8090411113357097bfafc2b8e228ec1639fa7f5fe4ecb5d054ac0ccef8641b1"
 
     static var serverBinary: String? {
-        ["/opt/homebrew/bin/whisper-server", "/usr/local/bin/whisper-server"]
+        (Engines.files.whisperServer.map { [$0.path] } ?? ["/opt/homebrew/bin/whisper-server", "/usr/local/bin/whisper-server"])
             .first(where: FileManager.default.isExecutableFile(atPath:))
     }
 
@@ -22,11 +22,12 @@ public enum HebrewModel {
         let (temporary, response) = try await URLSession.shared.download(from: source, delegate: delegate)
         defer { try? FileManager.default.removeItem(at: temporary) }
         guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-            throw TranscriberError("The Hebrew model could not be downloaded.")
+            throw TranscriberError(String(localized: "The Hebrew model could not be downloaded."))
         }
         guard try checksum(of: temporary) == sha256 else {
-            throw TranscriberError("The downloaded Hebrew model is damaged. Please try again.")
+            throw TranscriberError(String(localized: "The downloaded Hebrew model is damaged. Please try again."))
         }
+        let fileURL = fileURL
         try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? FileManager.default.removeItem(at: fileURL)
         try FileManager.default.moveItem(at: temporary, to: fileURL)

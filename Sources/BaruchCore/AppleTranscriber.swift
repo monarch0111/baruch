@@ -24,7 +24,7 @@ final class AppleTranscriber: Transcriber, @unchecked Sendable {
     enum Mode { case live, details, preview }
 
     private let analyzer: SpeechAnalyzer
-    private let converter: AnalyzerInputConverter
+    private let converter: SoundConverter
     private let input: AsyncStream<AnalyzerInput>.Continuation
     private let results: Task<Void, any Error>
     private let lock = NSLock()
@@ -79,16 +79,18 @@ final class AppleTranscriber: Transcriber, @unchecked Sendable {
         if let request = try await AssetInventory.assetInstallationRequest(supporting: [module]) {
             try await request.downloadAndInstall()
         }
-        let converter = try await AnalyzerInputConverter.converter(compatibleWith: [module])
+        guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [module]) else {
+            throw TranscriberError(String(localized: "Apple's speech recognition is not available on this Mac."))
+        }
         let analyzer = SpeechAnalyzer(modules: [module])
         let (stream, continuation) = AsyncStream.makeStream(of: AnalyzerInput.self)
         let results = Task { try await consume() }
         try await analyzer.start(inputSequence: stream)
-        return AppleTranscriber(analyzer: analyzer, converter: converter, input: continuation, results: results)
+        return AppleTranscriber(analyzer: analyzer, converter: SoundConverter(to: format), input: continuation, results: results)
     }
 
     private init(
-        analyzer: SpeechAnalyzer, converter: AnalyzerInputConverter,
+        analyzer: SpeechAnalyzer, converter: SoundConverter,
         input: AsyncStream<AnalyzerInput>.Continuation, results: Task<Void, any Error>
     ) {
         self.analyzer = analyzer
@@ -100,7 +102,7 @@ final class AppleTranscriber: Transcriber, @unchecked Sendable {
     func feed(_ buffer: AVAudioPCMBuffer) throws {
         lock.lock(); defer { lock.unlock() }
         guard !ended else { return }
-        for item in try converter.convert(buffer, at: nil) { input.yield(item) }
+        for part in try converter.convert(buffer) { input.yield(AnalyzerInput(buffer: part)) }
     }
 
     func finish() async throws {
@@ -114,6 +116,6 @@ final class AppleTranscriber: Transcriber, @unchecked Sendable {
         guard !ended else { return }
         ended = true
         defer { input.finish() }
-        for item in try converter.flush() { input.yield(item) }
+        for part in try converter.flush() { input.yield(AnalyzerInput(buffer: part)) }
     }
 }
