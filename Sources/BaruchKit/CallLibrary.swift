@@ -22,6 +22,8 @@ final class CallLibrary {
 
     /// Nil keeps calls in memory only, which is what test runs of the app do.
     @ObservationIgnored private let store: (any CallStore)?
+    /// The final notes on their way, to stop them when their call is deleted.
+    @ObservationIgnored private var runs: [SavedCall.ID: Task<CallSummary, any Error>] = [:]
     @ObservationIgnored let findAssistant: @Sendable () async throws -> any Assistant
 
     init(store: (any CallStore)?, findAssistant: @escaping @Sendable () async throws -> any Assistant) {
@@ -57,13 +59,21 @@ final class CallLibrary {
         }
     }
 
-    func delete(_ id: SavedCall.ID) {
-        do { try store?.delete(id) } catch {
-            problem = String(localized: "The call couldn't be deleted: \(error.localizedDescription)")
-            return
+    /// One that fails doesn't keep the others. Which are still there, and why the first of them is.
+    @discardableResult
+    func delete(_ ids: Set<SavedCall.ID>) -> (kept: Set<SavedCall.ID>, why: String?) {
+        var kept: Set<SavedCall.ID> = [], why: String?
+        for id in ids {
+            do { try store?.delete(id) } catch {
+                kept.insert(id)
+                why = why ?? error.localizedDescription
+                continue
+            }
+            calls.removeAll { $0.id == id }
+            failures[id] = nil
+            runs[id]?.cancel()
         }
-        calls.removeAll { $0.id == id }
-        failures[id] = nil
+        return (kept, why)
     }
 
     func rename(_ id: SavedCall.ID, to title: String) {
@@ -92,7 +102,11 @@ final class CallLibrary {
                 notes = CallNotes(assistant: try await findAssistant(), configuration: configuration)
                 call.linesForNotes.forEach { notes.add($0) }
             }
-            let summary = try await notes.finish()
+            guard self.call(id) != nil else { return nil }
+            let run = Task { try await notes.finish() }
+            runs[id] = run
+            defer { runs[id] = nil }
+            let summary = try await withTaskCancellationHandler { try await run.value } onCancel: { run.cancel() }
             // It may have been renamed or deleted in the meantime.
             guard var latest = self.call(id) else { return nil }
             latest.final = .init(summary)

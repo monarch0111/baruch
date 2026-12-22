@@ -11,13 +11,22 @@ final class CallLibraryTests {
 
     deinit { try? FileManager.default.removeItem(at: folder) }
 
+    /// In place of the user's Trash.
+    private var trash: URL { folder.appending(path: "Trash") }
+    private var store: FolderStore {
+        FolderStore(folder: callsFolder) { [trash] in
+            try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
+            try FileManager.default.moveItem(at: $0, to: trash.appending(path: $0.lastPathComponent))
+        }
+    }
+
     private func library(claude script: String? = nil) throws -> CallLibrary {
-        guard let script else { return CallLibrary(store: FolderStore(folder: callsFolder), findAssistant: { throw ClaudeError.notInstalled }) }
+        guard let script else { return CallLibrary(store: store, findAssistant: { throw ClaudeError.notInstalled }) }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let file = folder.appending(path: "claude")
         try "#!/bin/sh\ncat > '\(folder.path)/input'\n\(script)\n".write(to: file, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
-        return CallLibrary(store: FolderStore(folder: callsFolder), findAssistant: { ClaudeCLI(executable: file, environment: ["HOME": "/nowhere"]) })
+        return CallLibrary(store: store, findAssistant: { ClaudeCLI(executable: file, environment: ["HOME": "/nowhere"]) })
     }
 
     private static let reply = """
@@ -79,7 +88,7 @@ final class CallLibraryTests {
         await library.load()
         #expect(library.calls == [good])
         #expect(library.problem?.contains("1 saved call couldn't be read") == true)
-        library.delete(good.id)
+        library.delete([good.id])
         #expect(Set(files()) == ["broken.json", "readme.txt"])
     }
 
@@ -88,12 +97,71 @@ final class CallLibraryTests {
         let first = try library()
         first.save(keep)
         first.save(drop)
-        first.delete(drop.id)
+        first.delete([drop.id])
         #expect(first.calls == [keep])
 
         let second = try library()
         await second.load()
         #expect(second.calls == [keep])
+        // Put back from the Trash, it is a call again.
+        let name = "\(drop.id.uuidString).json"
+        try FileManager.default.moveItem(at: trash.appending(path: name), to: callsFolder.appending(path: name))
+        await second.load()
+        #expect(second.calls == [drop, keep])
+    }
+
+    @Test func severalAreDeletedAtOnceAndTheNextIsSelected() throws {
+        let library = try library(), model = AppModel(session: CallSession(library: library), library: library)
+        let calls = (1...5).map { call("Call \($0)", at: Double($0)) }.reversed() as [SavedCall]  // Newest first, as listed.
+        calls.forEach(library.save)
+        model.selected = [calls[1].id, calls[2].id]
+        #expect(model.selection == nil)
+        model.askToDelete(model.selected)
+        #expect(model.deleting?.ids == model.selected)
+        model.delete(model.selected)
+        #expect(library.calls == [calls[0], calls[3], calls[4]] && files().count == 3 && model.selection == calls[3].id)
+        model.delete([calls[0].id])  // Not the one on screen, which stays.
+        #expect(model.selection == calls[3].id)
+        model.selection = calls[4].id
+        model.delete([calls[4].id])  // The last in the list: the one before it.
+        #expect(model.selection == calls[3].id)
+        model.delete([calls[3].id])
+        #expect(model.selected.isEmpty && library.calls.isEmpty && model.deleteProblem == nil)
+    }
+
+    @Test func theOthersGoWhenOneCannot() throws {
+        let stuck = call("Stuck", at: 2), fine = call("Fine", at: 1)
+        struct Locked: LocalizedError { var errorDescription: String? { "It is locked." } }
+        let store = FolderStore(folder: callsFolder) {
+            if $0.lastPathComponent.contains(stuck.id.uuidString) { throw Locked() }
+            try FileManager.default.removeItem(at: $0)
+        }
+        let library = CallLibrary(store: store) { throw ClaudeError.notInstalled }
+        let model = AppModel(session: CallSession(library: library), library: library)
+        library.save(stuck)
+        library.save(fine)
+        model.selected = [stuck.id, fine.id]
+        model.delete(model.selected)
+        #expect(library.calls == [stuck] && model.selection == stuck.id)
+        #expect(model.deleteProblem == "Not deleted: 1 of 2 calls. It is locked.")
+        #expect(model.report(stuck.id)?.problem == .other("Not deleted: 1 of 2 calls. It is locked."))
+        model.delete([stuck.id])
+        #expect(model.deleteProblem == "The call couldn't be deleted: It is locked.")
+        model.selection = nil
+        #expect(model.deleteProblem == nil)
+    }
+
+    @Test func deletingStopsTheWritingOfNotes() async throws {
+        let library = try library(claude: "sleep 30\n\(Self.reply)"), call = call()
+        var failed = false
+        library.onFailure = { _, _ in failed = true }
+        library.save(call)
+        let began = Date()
+        async let summary = library.writeNotes(for: call.id)
+        while !FileManager.default.fileExists(atPath: folder.appending(path: "input").path) { try await Task.sleep(for: .milliseconds(20)) }
+        library.delete([call.id])
+        #expect(await summary == nil)
+        #expect(Date().timeIntervalSince(began) < 20 && library.writing.isEmpty && library.calls.isEmpty && !failed && files().isEmpty)
     }
 
     @Test func failedSaveIsReportedAndKeptInMemory() throws {
@@ -156,7 +224,7 @@ final class CallLibraryTests {
         async let second = library.writeNotes(for: deleted.id)
         while library.writing.count < 2 { await Task.yield() }
         library.rename(renamed.id, to: "After")
-        library.delete(deleted.id)
+        library.delete([deleted.id])
         _ = await (first, second)
         #expect(library.calls.map(\.title) == ["After"])
         #expect(library.calls.first?.final != nil)

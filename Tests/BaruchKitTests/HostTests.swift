@@ -61,7 +61,7 @@ struct HostTests {
         await library.load()
         #expect(library.calls == [new, old] && library.problem == "One call is locked.")
         library.rename(old.id, to: "Renamed")
-        library.delete(new.id)
+        library.delete([new.id])
         #expect(store.saved.withLock { $0.values.map(\.title) } == ["Renamed"])
         #expect(library.problem == nil)
     }
@@ -70,8 +70,8 @@ struct HostTests {
         let kept = call("Kept", at: 1), store = FakeStore([kept]), library = CallLibrary(store: store) { throw ClaudeError.notInstalled }
         await library.load()
         store.isBroken.withLock { $0 = true }
-        library.delete(kept.id)
-        #expect(library.calls == [kept] && library.problem?.contains("the store is locked") == true)
+        #expect(library.delete([kept.id]) == (kept: [kept.id], why: "the store is locked"))
+        #expect(library.calls == [kept])
         let new = call("New", at: 2)
         library.save(new)
         #expect(library.calls == [new, kept] && library.problem?.contains("the store is locked") == true)

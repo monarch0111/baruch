@@ -152,26 +152,32 @@ public struct CallReportView: View {
 
     private var buttons: some View {
         HStack(spacing: 8) {
-            if hasNotes {
-                Button("Email", systemImage: "envelope", action: actions.email)
-                    .help("Start an email with the notes. Nothing is sent until you send it.")
+            Group { sending }.disabled(isWriting && report.markdown == nil)
+            if report.state != .loading {
+                Button("Delete…", systemImage: "trash", action: actions.delete).buttonStyle(IconButtonStyle()).help("Delete…")
             }
-            if canCopy {
-                CopyButton(title: "Copy") { if let copyTab = actions.copyTab { copyTab(tab) } else { actions.copy() } }
-                    .help(tab == .notes || actions.copyTab == nil ? "Copy the notes, to paste in an email or document (⇧⌘C)" : "Copy (⇧⌘C)")
-                    .keyboardShortcut("c", modifiers: [.command, .shift])
-            }
-            if hasNotes {
-                ShareLink(item: actions.shared(), subject: Text(report.title), preview: SharePreview(report.title)) {
-                    Label("Share…", systemImage: "square.and.arrow.up")
-                }
-                .buttonStyle(IconButtonStyle()).help("Send the notes to Messages, Notes, AirDrop and more")
-            }
-            if report.state != .loading { more }
         }
         .buttonStyle(PillButtonStyle())
         .fixedSize()
-        .disabled(isWriting && report.markdown == nil)
+    }
+
+    @ViewBuilder private var sending: some View {
+        if hasNotes {
+            Button("Email", systemImage: "envelope", action: actions.email)
+                .help("Start an email with the notes. Nothing is sent until you send it.")
+        }
+        if canCopy {
+            CopyButton(title: "Copy") { if let copyTab = actions.copyTab { copyTab(tab) } else { actions.copy() } }
+                .help(tab == .notes || actions.copyTab == nil ? "Copy the notes, to paste in an email or document (⇧⌘C)" : "Copy (⇧⌘C)")
+                .keyboardShortcut("c", modifiers: [.command, .shift])
+        }
+        if hasNotes {
+            ShareLink(item: actions.shared(), subject: Text(report.title), preview: SharePreview(report.title)) {
+                Label("Share…", systemImage: "square.and.arrow.up")
+            }
+            .buttonStyle(IconButtonStyle()).help("Send the notes to Messages, Notes, AirDrop and more")
+        }
+        if report.state != .loading { more }
     }
 
     private var more: some View {
@@ -183,10 +189,8 @@ public struct CallReportView: View {
             if let showInFinder = actions.showInFinder { Button("Show in Finder", action: showInFinder) }
             if let openFolder = actions.openFolder { Button("Open the folder of all calls", action: openFolder) }
             Button("Save with Transcript as Markdown…", action: actions.exportMarkdown).keyboardShortcut("e")
-            if !isWriting {
-                Divider()
-                Button("Delete…", role: .destructive, action: actions.delete)
-            }
+            Divider()
+            Button("Delete…", role: .destructive, action: actions.delete)
         } label: { Label("More", systemImage: "ellipsis") }
             .menuStyle(.button).menuIndicator(.hidden).buttonStyle(IconButtonStyle()).fixedSize().help("More")
     }

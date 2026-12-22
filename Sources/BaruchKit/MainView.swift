@@ -8,22 +8,29 @@ public struct MainView: View {
     public init(model: AppModel) { self.model = model }
 
     public var body: some View {
-        LibraryView(calls: model.pastCalls, ongoing: model.ongoing, search: $model.search, selection: $model.selection,
+        LibraryView(calls: model.pastCalls, ongoing: model.ongoing, search: $model.search, selection: $model.selected,
                     delete: { model.askToDelete($0) }) { detail }
             .sheet(isPresented: $model.showsHebrewSetup) { HebrewSetupView(model.hebrew, actions: model.hebrewActions) }
-            .alert("Delete “\(model.deleting?.title ?? "")”?", isPresented: Binding { model.deleting != nil } set: { if !$0 { model.deleting = nil } },
-                   presenting: model.deleting) { call in
-                Button("Delete", role: .destructive) { model.delete(call.id) }
+            .alert(question, isPresented: Binding { model.deleting != nil } set: { if !$0 { model.deleting = nil } },
+                   presenting: model.deleting) { calls in
+                Button("Delete", role: .destructive) { model.delete(calls.ids) }
                 Button("Cancel", role: .cancel) {}
-            } message: { _ in
-                Text(model.hostCalls == nil ? "Its transcript and notes will be gone for good." : "Its transcript and notes go to the Trash.")
+            } message: { calls in
+                Text(verbatim: model.consequence(of: calls.ids.count))
             }
             .task { if !model.isUnattended { await model.open() } }
             .defaultAppStorage(HostSettings.defaults)
     }
 
+    private var question: LocalizedStringKey {
+        guard let calls = model.deleting, calls.ids.count > 1 else { return "Delete “\(model.deleting?.title ?? "")”?" }
+        return "Delete \(calls.ids.count) calls?"
+    }
+
     @ViewBuilder private var detail: some View {
-        if let id = model.selection, id == model.ongoing?.id {
+        if model.selected.count > 1 {
+            SelectedCallsView(count: model.selected.count, problem: model.deleteProblem.map(Problem.other)) { model.askToDelete(model.selected) }
+        } else if let id = model.selection, id == model.ongoing?.id {
             LiveContent(model: model)
         } else if let id = model.selection, let report = model.report(id) {
             CallReportView(report, actions: model.reportActions(id)).id(id)

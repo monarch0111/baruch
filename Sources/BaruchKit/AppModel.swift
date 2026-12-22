@@ -43,13 +43,21 @@ public final class AppModel {
             }
         }
     }
-    /// The call on screen: a saved one, the one in progress, or nil for a new one.
-    public var selection: UUID?
+    /// The call on screen: a saved one, the one in progress, or nil for a new one. Nil too while several are selected.
+    public var selection: UUID? {
+        get { selected.count == 1 ? selected.first : nil }
+        set { selected = newValue.map { [$0] } ?? [] }
+    }
+    var selected: Set<UUID> = [] {
+        didSet { if selected != oldValue { deleteProblem = nil } }
+    }
+    /// Why what is selected is still there after the user deleted it.
+    private(set) var deleteProblem: String?
     var search = "" {
         didSet { if search != oldValue, !query(search).isEmpty { hostCalls?.actions.search(query(search)) } }
     }
-    /// The call the user is asked about.
-    var deleting: (id: UUID, title: String)?
+    /// The calls the user is asked about, and the title of the first.
+    var deleting: (ids: Set<UUID>, title: String)?
     var showsHebrewSetup = false
 
     private(set) var account = BaruchUI.ClaudeAccount.checking
@@ -402,16 +410,30 @@ public final class AppModel {
     /// The host's calls, whenever they changed. A selected one that is gone gives its place to the next.
     public func show(_ calls: [HostCall]) {
         guard let hostCalls, calls != hostCalls.list else { return }
-        let place = hostCalls.list.firstIndex { $0.id == selection }
+        let before = pastCalls.map(\.id), ids = Set(calls.map(\.id))
+        let gone = Set(hostCalls.list.map(\.id)).subtracting(ids)
         hostCalls.list = calls
-        let ids = Set(calls.map(\.id))
         hostCalls.contents = hostCalls.contents.filter { ids.contains($0.key) }
-        if let place, let selection, !ids.contains(selection), selection != ongoing?.id {
-            self.selection = calls.isEmpty ? nil : calls[min(place, calls.count - 1)].id
-        }
+        letGo(of: gone, from: before)
+    }
+
+    /// Of what was selected, the rest stays so. With nothing left the next call in the list as it was takes the place, or the
+    /// one before it, or else a new call.
+    private func letGo(of gone: Set<UUID>, from list: [UUID]) {
+        let gone = gone.subtracting([ongoing?.id].compactMap { $0 }), deleted = selected.intersection(gone)
+        guard !deleted.isEmpty else { return }
+        let left = selected.subtracting(gone), place = list.firstIndex(where: deleted.contains) ?? 0
+        let next = list[place...].first { !gone.contains($0) } ?? list[..<place].last { !gone.contains($0) }
+        selected = left.isEmpty ? Set([next].compactMap { $0 }) : left
     }
 
     func report(_ id: UUID) -> CallReport? {
+        var report = savedReport(id)
+        if let deleteProblem, id == selection { report?.problem = .other(deleteProblem) }
+        return report
+    }
+
+    private func savedReport(_ id: UUID) -> CallReport? {
         // A call that just ended is the library's until the host has it.
         if var report = hostCalls?.report(id) {
             if id == session.callID, let error = session.error { report.problem = .other(error) }
@@ -442,7 +464,7 @@ public final class AppModel {
             shared: { [self] in library.call(id)?.plainText ?? "" },
             exportMarkdown: { [self] in export(id) },
             retry: { [self] in Task { await library.writeNotes(for: id) } },
-            delete: { [self] in askToDelete(id) },
+            delete: { [self] in askToDelete([id]) },
             rename: { [self] in library.rename(id, to: $0) },
             fix: { [self] in fix($0) })
     }
@@ -453,7 +475,7 @@ public final class AppModel {
             shared: { calls.notes(id)?.plain ?? "" },
             exportMarkdown: { if let call = calls.call(id), let text = calls.markdown(id) { Self.export(text, as: SavedCall.fileName(calls.title(call), call.date)) } },
             retry: { calls.actions.writeNotes(id) },
-            delete: { [self] in askToDelete(id) }, rename: nil, fix: { [self] in fix($0) })
+            delete: { [self] in askToDelete([id]) }, rename: nil, fix: { [self] in fix($0) })
         actions.copyTab = { tab in
             switch tab {
             case .notes: if let notes = calls.notes(id) { Self.copy(notes.plain, html: notes.html) }
@@ -469,19 +491,38 @@ public final class AppModel {
         return actions
     }
 
-    func askToDelete(_ id: UUID) {
-        guard let title = hostCalls?.call(id)?.title ?? library.call(id)?.title else { return }
-        if hostCalls?.call(id)?.notes == .writing { return }  // The host would write them again.
-        deleting = (id, title)
+    /// Never the call in progress.
+    func askToDelete(_ ids: Set<UUID>) {
+        func title(_ id: UUID) -> String? { hostCalls?.call(id)?.title ?? library.call(id)?.title }
+        let ids = ids.filter { $0 != ongoing?.id && title($0) != nil }
+        if let first = ids.first, let title = title(first) { deleting = (ids, title) }
     }
 
-    func delete(_ id: UUID) {
+    /// What deleting so many calls does, for the question.
+    func consequence(of count: Int) -> String {
+        let trash = count > 1 ? String(localized: "Their transcripts and notes go to the Trash. To get them back, choose Put Back there.")
+            : String(localized: "Its transcript and notes go to the Trash. To get them back, choose Put Back there.")
+        guard let note = hostCalls?.deleteNote else { return trash }
+        return trash + "\n\n" + (count > 1 ? note.several : note.one)
+    }
+
+    func delete(_ ids: Set<UUID>) {
+        let before = pastCalls.map(\.id)
+        // Also of a host's: a call that just ended is still here, its notes on their way.
+        let (kept, why) = library.delete(ids)
         if let hostCalls {
-            library.delete(id)
-            return hostCalls.actions.delete(id)
+            letGo(of: ids.filter { hostCalls.call($0) == nil }, from: before)  // The host won't say that these are gone.
+            return hostCalls.actions.delete(before.filter(ids.contains) + ids.subtracting(before))
         }
-        library.delete(id)
-        if selection == id, library.call(id) == nil { selection = nil }
+        letGo(of: ids.subtracting(kept), from: before)
+        if let why { couldNotDelete(kept, of: ids.count, why: why) }
+    }
+
+    /// Some of the `count` calls the user deleted are still there. They are selected, and the window says why.
+    public func couldNotDelete(_ kept: Set<UUID>, of count: Int, why: String) {
+        selected = kept
+        deleteProblem = count == 1 ? String(localized: "The call couldn't be deleted: \(why)")
+            : String(localized: "Not deleted: \(kept.count) of \(count) calls. \(why)")
     }
 
     private func export(_ id: UUID) {

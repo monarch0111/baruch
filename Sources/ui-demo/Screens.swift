@@ -62,7 +62,7 @@ struct Screen: Identifiable {
         Screen("2-window-side-hints", 360, 820, chrome: true) { LiveWindowDemo(call: Samples.live(answers: [Samples.designHints])) },
         Screen("2-window-side-short", 360, 820, chrome: true) { LiveWindowDemo(call: Samples.live(answers: [SuggestedAnswer(question: "Could we start on February 2nd?", text: "Yes: February 2nd works, let's start the Leeds pilot then.\nNo: February 2nd won't work for us, let's find another date.", state: .done)])) },
         Screen("3-window-side-report", 360, 820, chrome: true) { LiveWindowDemo(call: Samples.live(), selection: Samples.report.id) },
-        Screen("1-window-side-before-call", 360, 820, chrome: true) { HistoryDemo(calls: Samples.history, selection: nil) },
+        Screen("1-window-side-before-call", 360, 820, chrome: true) { HistoryDemo(calls: Samples.history, selection: []) },
         Screen("2-window-live-reading-old-call", 1120, 760, chrome: true) { LiveWindowDemo(call: Samples.live(), selection: Samples.report.id) },
 
         // 3. After a call
@@ -77,10 +77,12 @@ struct Screen: Identifiable {
         Screen("3-after-call-hebrew-transcript", 760, 780) { report(Samples.reportHebrew, tab: .transcript) },
 
         // 4. History
-        Screen("4-history", 1060, 760, chrome: true) { HistoryDemo(calls: Samples.history, selection: Samples.report.id) },
-        Screen("4-history-search", 1060, 760, chrome: true) { HistoryDemo(calls: Samples.searchResults, search: "postcode", selection: Samples.report.id) },
-        Screen("4-history-hebrew", 1060, 760, chrome: true) { HistoryDemo(calls: Samples.history, selection: Samples.reportHebrew.id) },
-        Screen("4-history-empty", 1060, 760, chrome: true) { HistoryDemo(calls: [], selection: nil) },
+        Screen("4-history", 1060, 760, chrome: true) { HistoryDemo(calls: Samples.history, selection: [Samples.report.id]) },
+        Screen("4-history-search", 1060, 760, chrome: true) { HistoryDemo(calls: Samples.searchResults, search: "postcode", selection: [Samples.report.id]) },
+        Screen("4-history-hebrew", 1060, 760, chrome: true) { HistoryDemo(calls: Samples.history, selection: [Samples.reportHebrew.id]) },
+        Screen("4-history-pointed-at", 1060, 760, chrome: true) { HistoryDemo(calls: Samples.history, selection: [Samples.report.id], pointedAt: Samples.history[2].id) },
+        Screen("4-history-several", 1060, 760, chrome: true) { HistoryDemo(calls: Samples.history, selection: Set(Samples.history[1...3].map(\.id))) },
+        Screen("4-history-empty", 1060, 760, chrome: true) { HistoryDemo(calls: [], selection: []) },
 
         // As a host keeps them: Markdown notes, questions, translation
         Screen("4-hosted", 1060, 760, chrome: true) { HostedDemo(report: Samples.hosted) },
@@ -155,14 +157,17 @@ struct PreCallDemo: View {
 struct HistoryDemo: View {
     let calls: [PastCall]
     @State var search = ""
-    @State var selection: PastCall.ID?
+    @State var selection: Set<PastCall.ID>
+    var pointedAt: PastCall.ID?
 
     var body: some View {
-        LibraryView(calls: calls, search: $search, selection: $selection, delete: { _ in }) {
-            if selection == nil {
+        LibraryView(calls: calls, search: $search, selection: $selection, pointedAt: pointedAt, delete: { _ in }) {
+            if selection.count > 1 {
+                SelectedCallsView(count: selection.count, delete: {})
+            } else if selection.isEmpty {
                 PreCallDemo(model: PreCall(apps: Samples.apps, account: Samples.account), setup: CallSetup(appID: "chrome", userName: "Dana"))
             } else {
-                CallReportView(selection == Samples.reportHebrew.id ? Samples.reportHebrew : Samples.report,
+                CallReportView(selection == [Samples.reportHebrew.id] ? Samples.reportHebrew : Samples.report,
                                actions: Screens.reportActions)
                     .id(selection)
             }
@@ -174,11 +179,11 @@ struct HostedDemo: View {
     let report: CallReport
     var tab = CallReportView.Tab.notes
     @State private var search = ""
-    @State private var selection: PastCall.ID?
+    @State private var selection: Set<PastCall.ID>
 
     init(report: CallReport, tab: CallReportView.Tab = .notes) {
         (self.report, self.tab) = (report, tab)
-        _selection = State(initialValue: report.id)
+        _selection = State(initialValue: [report.id])
     }
 
     var body: some View {
@@ -199,7 +204,7 @@ struct HostedDemo: View {
 struct LiveWindowDemo: View {
     let call: LiveCall
     @State var search = ""
-    @State var selection: UUID?
+    @State var selection: Set<UUID>
     private let id = UUID()
 
     private let foldDelay: Double
@@ -207,13 +212,13 @@ struct LiveWindowDemo: View {
     init(call: LiveCall, selection: UUID? = nil, foldDelay: Double = 5) {
         self.call = call
         self.foldDelay = foldDelay
-        _selection = State(initialValue: selection ?? id)
+        _selection = State(initialValue: [selection ?? id])
     }
 
     var body: some View {
         LibraryView(calls: Samples.history, ongoing: OngoingCall(id: id, title: call.title, status: call.status, clock: call.clock),
                     search: $search, selection: $selection, delete: { _ in }) {
-            if selection == Samples.report.id {
+            if selection == [Samples.report.id] {
                 CallReportView(Samples.report, actions: Screens.reportActions)
             } else {
                 LivePanelView(call, levels: { Samples.levels }, foldDelay: foldDelay, actions: LiveCallActions(

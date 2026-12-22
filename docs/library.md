@@ -39,7 +39,7 @@ For people talking in one room, and for users who refuse the permission to recor
 - Give it to `AppModel`. It is the default then, until the user picks another ("provider" in the defaults, where it is "host"). It is offered as `AssistantProvider.host` when `Brand.current.assistantName` is set, so set both or neither.
 
 ## Calls
-- `CallStore` (`BaruchKit`) loads, saves and deletes `SavedCall`s. `FolderStore`, one JSON file each, is Baruch's own. A save must be done when it returns, and calls that can't be read are reported and left alone.
+- `CallStore` (`BaruchKit`) loads, saves and deletes `SavedCall`s. `FolderStore`, one JSON file each, is Baruch's own. Deleting moves a call to the Trash, as the user was told. A save must be done when it returns, and calls that can't be read are reported and left alone.
 - A host that knows the next meeting fills in the form with `AppModel.suggest(participants:background:)`, as often as that changes: each suggestion replaces the last one, and what the user typed stays. `suggest(moreBackground:)` adds what took longer to find, to the form or to the call that began.
 - The host may give background text late: `CallSession.addBackground(_:)`. It is saved with the call.
 
@@ -49,7 +49,8 @@ For people talking in one room, and for users who refuse the permission to recor
 ## A host's own calls
 For a host that keeps past calls in files of its own. Give `HostCalls` to `AppModel(store: nil, assistant:hostCalls:)`; nothing of a call is then kept by Baruch.
 - `AppModel.show(_:)` takes the list, newest first and without the call going on, whenever it changed. A `HostCall` has only what a row shows, so hundreds are quick. Use the ID that `events` gave for a call recorded here, and it stays on screen from the live panel to its notes.
-- `HostCalls.actions` are what the user asks for: `open` (send the text), `search` (titles are searched already), `ask`, `translate`, `writeNotes`, `showInFinder`, `openFolder`, `delete` (to the Trash, as the user was told). The host answers by setting `contents[id]` and `found`, as often as it likes: a half written answer or summary is shown as it is.
+- `HostCalls.actions` are what the user asks for: `open` (send the text), `search` (titles are searched already), `ask`, `translate`, `writeNotes`, `showInFinder`, `openFolder`, `delete` (one or several at once, to the Trash, as the user was told). The host answers by setting `contents[id]` and `found`, as often as it likes: a half written answer or summary is shown as it is.
+- After a `delete` the host takes the list again with `show(_:)`, which selects the next call, and says with `couldNotDelete(_:of:why:)` which ones are still there. A call whose notes are being written can be deleted too: the host stops the writing, and the notes must not come back. `HostCalls.deleteNote` adds a sentence to the question when deleting does more than move files to the Trash.
 - `HostCallContent.notes` is Markdown in any shape (`NotesMarkdown` lists what is understood). Links in it are never clickable: the words may be a stranger's. A transcript line with the speaker "" is shown without a name.
 - Emailing, copying, sharing and saving as a file are done here, with headings in the call's `language`.
 
