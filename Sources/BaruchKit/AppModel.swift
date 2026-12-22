@@ -86,6 +86,7 @@ public final class AppModel {
     init(session: CallSession, library: CallLibrary, hostCalls: HostCalls? = nil) {
         (self.session, self.library, self.hostCalls) = (session, library, hostCalls)
         let defaults = HostSettings.defaults
+        WindowPlace.defaults = defaults
         setup = CallSetup(language: defaults.string(forKey: Key.language).flatMap(LanguageSetting.init).flatMap { HostSettings.languages.contains($0) ? $0 : nil } ?? HostSettings.languages.first ?? .automatic,
                           userName: defaults.string(forKey: Key.userName) ?? NSFullUserName())
         setup.provider = Self.picked
@@ -346,9 +347,11 @@ public final class AppModel {
 
     private func callBegan() {
         if let id = session.callID { events.began(id) }
+        WindowPlace.callBegan()
     }
 
     private func callEnded() {
+        WindowPlace.callEnded()
         if let id = session.callID { events.ended(id) }
         guard library.call(session.callID) == nil else { return }
         notice = [session.error, String(localized: "Nothing was said, so there is nothing to keep from this call.")].compactMap { $0 }.joined(separator: " ")

@@ -211,6 +211,7 @@ private struct PlaceToolbar: ViewModifier {
             ToolbarItemGroup(placement: .primaryAction) {
                 // The screen's sides don't swap in a right-to-left toolbar, so left stays on the left.
                 if layoutDirection == .leftToRight { sendLeft; sendRight } else { sendRight; sendLeft }
+                if WindowPlace.float.isOnCall { pin }
                 if isNarrow {
                     Button("Back to full size", systemImage: "arrow.up.left.and.arrow.down.right") { WindowPlace.restore() }
                         .help("Back to the full window (⌃⌘↑)")
@@ -218,6 +219,13 @@ private struct PlaceToolbar: ViewModifier {
             }
         }
         .toolbar(removing: .title)
+    }
+
+    private var pin: some View {
+        let isPinned = WindowPlace.float.isPinned
+        return Button("Keep above other windows", systemImage: isPinned ? "pin.fill" : "pin") { WindowPlace.float.isPinned.toggle() }
+            .help(isPinned ? "Stays above other windows during a call. Click to let them cover it" : "Keep this above other windows during a call")
+            .accessibilityAddTraits(isPinned ? .isSelected : [])
     }
 
     private var sendLeft: some View {

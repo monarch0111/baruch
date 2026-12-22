@@ -27,7 +27,8 @@ public struct MainView: View {
             LiveContent(model: model)
         } else if let id = model.selection, let report = model.report(id) {
             CallReportView(report, actions: model.reportActions(id)).id(id)
-                .task(id: model.hostCalls?.call(id) != nil) { if let calls = model.hostCalls, calls.call(id) != nil { calls.actions.open(id) } }
+                // Each call as it is opened, one that was just recorded once it is in the host's list.
+                .task(id: model.hostCalls?.call(id)?.id) { if let calls = model.hostCalls, calls.call(id) != nil { calls.actions.open(id) } }
         } else {
             PreCallView(model.preCall, setup: $model.setup, actions: PreCallActions(
                 start: { Task { await model.pressStart() } }, refreshApps: { Task { await model.refresh() } },

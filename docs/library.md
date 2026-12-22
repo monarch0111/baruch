@@ -42,6 +42,9 @@ For people talking in one room, and for users who refuse the permission to recor
 - `CallStore` (`BaruchKit`) loads, saves and deletes `SavedCall`s. `FolderStore`, one JSON file each, is Baruch's own. A save must be done when it returns, and calls that can't be read are reported and left alone.
 - The host may give background text late: `CallSession.addBackground(_:)`. It is saved with the call.
 
+## The window during a call
+`WindowPlace.staysWithCalls = true` is for a host without a Dock icon, whose window would be lost under the meeting's. When a call begins, the window becomes the strip at the side of the screen and floats above other apps, full-screen ones too, without taking the keyboard from them. When it ends, the window is as it was. A pin in the toolbar turns the floating off; that choice and the side are remembered. A host that raises the window itself calls `WindowPlace.settle()` after, for its level. Baruch's own window doesn't do this.
+
 ## A host's own calls
 For a host that keeps past calls in files of its own. Give `HostCalls` to `AppModel(store: nil, assistant:hostCalls:)`; nothing of a call is then kept by Baruch.
 - `AppModel.show(_:)` takes the list, newest first and without the call going on, whenever it changed. A `HostCall` has only what a row shows, so hundreds are quick. Use the ID that `events` gave for a call recorded here, and it stays on screen from the live panel to its notes.
