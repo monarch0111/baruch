@@ -158,8 +158,10 @@ public struct LivePanelView: View {
 
     /// Always in sight, so it is plain whether answers will come by themselves. Off, they still come when asked for.
     private var answersSwitch: some View {
-        Toggle("Suggest answers automatically", isOn: Binding { call.answersAutomatically } set: { actions.answerAutomatically($0) })
+        Toggle("Proactive mode", isOn: Binding { call.answersAutomatically } set: { actions.answerAutomatically($0) })
             .toggleStyle(PillSwitchStyle())
+            .help("Suggests answers when someone asks you a question")
+            .accessibilityHint("Suggests answers when someone asks you a question")
             .padding(.horizontal, 16).padding(.bottom, 10)
     }
 
