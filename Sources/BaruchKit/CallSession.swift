@@ -221,6 +221,7 @@ public final class CallSession {
             appName = NSRunningApplication.runningApplications(withBundleIdentifier: appID).first?.localizedName ?? String(localized: "Meeting")
             guard CGPreflightScreenCaptureAccess() else { throw SessionError(Self.needsRecordingPermission) }
         }
+        if HostSettings.microphoneFile != nil { usesMicrophone = false }
         let hasMicrophone = usesMicrophone ? await AVCaptureDevice.requestAccess(for: .audio) : true
         guard hasMicrophone else {
             throw SessionError(String(localized: "\(productName) needs Microphone permission. Turn it on in System Settings > Privacy & Security."))
@@ -303,6 +304,7 @@ public final class CallSession {
         keepSaving()
         if takesNotes { startNotes() }
         onBegin()
+        if let file = HostSettings.microphoneFile { play(file, as: .me, at: Date()) }
     }
 
     /// Ends the call, or gives up one that is still getting ready. That one leaves nothing behind, and `state` is `idle` when

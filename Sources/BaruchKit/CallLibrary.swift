@@ -17,6 +17,9 @@ final class CallLibrary {
     /// Called when final notes are written, right after a call or days later.
     @ObservationIgnored var onNotes: (SavedCall) -> Void = { _ in }
 
+    /// Called when they couldn't be written.
+    @ObservationIgnored var onFailure: (SavedCall.ID, ClaudeError) -> Void = { _, _ in }
+
     /// Nil keeps calls in memory only, which is what test runs of the app do.
     @ObservationIgnored private let store: (any CallStore)?
     @ObservationIgnored let findAssistant: @Sendable () async throws -> any Assistant
@@ -99,7 +102,11 @@ final class CallLibrary {
             onNotes(latest)
             return summary
         } catch {
-            if self.call(id) != nil { failures[id] = error as? ClaudeError ?? .failed(error.localizedDescription) }
+            if self.call(id) != nil {
+                let failure = error as? ClaudeError ?? .failed(error.localizedDescription)
+                failures[id] = failure
+                onFailure(id, failure)
+            }
             return nil
         }
     }

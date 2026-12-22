@@ -3,18 +3,30 @@ import Foundation
 /// The AI of the app that shows Baruch, reached through a closure the app gives.
 public struct HostAssistant: Assistant {
     public typealias Answer = @Sendable (AssistantRequest) async throws -> AsyncThrowingStream<String, any Error>
-    private let isReady: @Sendable () async -> Bool
+    public enum Readiness: Sendable {
+        case ready
+        /// No AI is set up at all.
+        case notSetUp
+        /// There is one, but it can't help during a call. Why, as a sentence for the user.
+        case unavailable(String)
+    }
+    private let readiness: @Sendable () async -> Readiness
     private let answer: Answer
 
     /// `answer` gives the reply piece by piece, each piece only what is new. With a `jsonSchema` it should ask its model for
     /// JSON that follows the schema; words or a code fence around it are fine. Throw a `ClaudeError` to say what is wrong.
-    /// The prompt holds what others said on the call, so the model must get no tools with it. `isReady` is whether an AI is set up at all.
-    public init(isReady: @escaping @Sendable () async -> Bool = { true }, answer: @escaping Answer) {
-        (self.isReady, self.answer) = (isReady, answer)
+    /// The prompt holds what others said on the call, so the model must get no tools with it. Without a `readiness` of
+    /// `ready` there is only the transcript, and the screens say why.
+    public init(readiness: @escaping @Sendable () async -> Readiness = { .ready }, answer: @escaping Answer) {
+        (self.readiness, self.answer) = (readiness, answer)
     }
 
-    public func account() async -> ClaudeAccount {
-        ClaudeAccount(isLoggedIn: await isReady(), email: nil, organization: nil, plan: nil)
+    public func account() async throws -> ClaudeAccount {
+        let readiness = await readiness()
+        if case .unavailable(let reason) = readiness { throw ClaudeError.unavailable(reason) }
+        var isLoggedIn = false
+        if case .ready = readiness { isLoggedIn = true }
+        return ClaudeAccount(isLoggedIn: isLoggedIn, email: nil, organization: nil, plan: nil)
     }
 
     public func stream(_ request: AssistantRequest) -> AsyncThrowingStream<AssistantPart, any Error> {

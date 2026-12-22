@@ -16,6 +16,8 @@ public struct CallEvents {
     public var ended: @MainActor (_ call: UUID) -> Void = { _ in }
     /// The final notes are saved. They can also come days later, when the user asks again after a failure.
     public var notesReady: @MainActor (SavedCall) -> Void = { _ in }
+    /// They couldn't be written, and why. After `ended`, a saved call gets this or `notesReady`.
+    public var notesFailed: @MainActor (_ call: UUID, _ why: String) -> Void = { _, _ in }
 }
 
 /// What the windows show: the call in progress, the saved ones, and everything set up before a call.
@@ -89,6 +91,10 @@ public final class AppModel {
         }
         session.onEnd = { [weak self] in self?.callEnded() }
         library.onNotes = { [weak self] in self?.events.notesReady($0) }
+        library.onFailure = { [weak self] id, error in
+            guard let self else { return }
+            events.notesFailed(id, error.message(for: command))
+        }
     }
 
     /// Who writes the notes: the user's choice, or else the first one offered.
@@ -106,7 +112,7 @@ public final class AppModel {
     }
 
     func open() async {
-        showsHebrewSetup = !defaults.bool(forKey: Key.setupDone)
+        showsHebrewSetup = HostSettings.offersHebrewAtFirst && !defaults.bool(forKey: Key.setupDone)
         await library.load()
     }
 
@@ -161,6 +167,8 @@ public final class AppModel {
                 ? .signedIn(name: found.email ?? found.organization ?? String(localized: "Logged in"), detail: found.plan?.capitalized) : .notLoggedIn
         } catch ClaudeError.notInstalled {
             result = .notInstalled
+        } catch ClaudeError.unavailable(let reason) {
+            result = .unavailable(reason)
         } catch {
             result = .notLoggedIn
         }
@@ -171,6 +179,7 @@ public final class AppModel {
         var problems = permissionProblems
         if account == .notInstalled { problems.append(Problem(.notInstalled, from: command)) }
         if account == .notLoggedIn { problems.append(Problem(.notLoggedIn, from: command)) }
+        if case .unavailable(let reason) = account { problems.append(.transcriptOnly(reason)) }
         // With the permission missing, the list fails too and the banner above already says why.
         if !permissionProblems.contains(.screenRecordingPermission), let error = session.appListError { problems.append(.other(error)) }
         if session.callID == nil, let error = session.error { problems.append(.other(error)) }
@@ -180,6 +189,14 @@ public final class AppModel {
             MeetingApp(id: app.bundleIdentifier, name: app.applicationName,
                        icon: NSRunningApplication(processIdentifier: app.processID)?.icon)
         }, automaticApp: automaticApp, account: account, problems: problems, hebrewModelReady: hebrew.hasWhisper && hebrew.download == .done, offersAutomaticLanguage: true, isStarting: session.state == .preparing, isWaiting: isWaiting)
+    }
+
+    /// Whether anything goes on that would be lost if the host let go of this now: a call or the wait for one, notes being
+    /// written, or the Hebrew model on its way.
+    public var isBusy: Bool {
+        var isDownloading = false
+        if case .running = hebrew.download { isDownloading = true }
+        return session.state != .idle || isWaiting || !library.writing.isEmpty || isDownloading
     }
 
     /// Starts a call as if the user filled in the form and pressed Start. What is nil stays as the user has it; an `app`
@@ -445,6 +462,7 @@ public final class AppModel {
                     Task { @MainActor in if case .running = self.hebrew.download { self.hebrew.download = .running(progress) } }
                 }
                 hebrew.download = .done
+                await HebrewModel.warmUp()
             } catch { if !Task.isCancelled { hebrew.download = .failed(error.localizedDescription) } }
         }
     }
@@ -457,6 +475,7 @@ extension Problem {
         case .notInstalled: .claudeNotInstalled
         case .notLoggedIn: .claudeNotLoggedIn
         case .usageLimit(let resets): .usageLimit(resets: resets)
+        case .unavailable(let reason): .transcriptOnly(reason)
         default: .other(error.localizedDescription)
         }
     }

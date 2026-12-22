@@ -10,7 +10,6 @@ public struct LibraryView<Detail: View>: View {
     let delete: @MainActor (PastCall.ID) -> Void
     let detail: Detail
     @FocusState private var searching: Bool
-    @Environment(\.layoutDirection) private var layoutDirection
     @State private var isNarrow = false
     @State private var columns = NavigationSplitViewVisibility.all
 
@@ -36,35 +35,14 @@ public struct LibraryView<Detail: View>: View {
             .toolbar(removing: isNarrow ? .sidebarToggle : nil)
             .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 340)
         } detail: {
-            detail.toolbar {
-                if isNarrow { ToolbarItem(placement: .navigation) { callsMenu } }
-                ToolbarSpacer(.flexible)
-                ToolbarItemGroup(placement: .primaryAction) {
-                    // The screen's sides don't swap in a right-to-left toolbar, so left stays on the left.
-                    if layoutDirection == .leftToRight { sendLeft; sendRight } else { sendRight; sendLeft }
-                    if isNarrow {
-                        Button("Back to full size", systemImage: "arrow.up.left.and.arrow.down.right") { WindowPlace.restore() }
-                            .help("Back to the full window (⌃⌘↑)")
-                    }
-                }
-            }
-            .toolbar(removing: .title)
+            detail.toolbar { if isNarrow { ToolbarItem(placement: .navigation) { callsMenu } } }
+                .placeToolbar(isNarrow: isNarrow)
         }
         .onGeometryChange(for: Bool.self) { $0.size.width < WindowPlace.narrow } action: {
             isNarrow = $0
             columns = $0 ? .detailOnly : .all
         }
         .tint(Theme.accent)
-    }
-
-    private var sendLeft: some View {
-        Button("Send to the left side", systemImage: "rectangle.lefthalf.inset.filled") { WindowPlace.send(to: .left) }
-            .help("Make this a strip at the left edge of the screen (⌃⌘←)")
-    }
-
-    private var sendRight: some View {
-        Button("Send to the right side", systemImage: "rectangle.righthalf.inset.filled") { WindowPlace.send(to: .right) }
-            .help("Make this a strip at the right edge of the screen (⌃⌘→)")
     }
 
     /// Stands in for the list when there is no room for it.
@@ -215,5 +193,54 @@ public struct LibraryView<Detail: View>: View {
     private func when(_ date: Date) -> String {
         Calendar.current.isDateInToday(date) || Calendar.current.isDateInYesterday(date)
             ? date.formatted(date: .omitted, time: .shortened) : date.formatted(.dateTime.day().month(.abbreviated))
+    }
+}
+
+/// One call at a time without the list, for a host that keeps past calls elsewhere.
+public struct SingleCallView<Detail: View>: View {
+    let detail: Detail
+    @State private var isNarrow = false
+
+    public init(@ViewBuilder detail: () -> Detail) { self.detail = detail() }
+
+    public var body: some View {
+        NavigationStack { detail.frame(maxWidth: .infinity, maxHeight: .infinity).placeToolbar(isNarrow: isNarrow) }
+            .onGeometryChange(for: Bool.self) { $0.size.width < WindowPlace.narrow } action: { isNarrow = $0 }
+            .tint(Theme.accent)
+    }
+}
+
+private extension View {
+    /// The buttons that send the window to a side of the screen, and back.
+    func placeToolbar(isNarrow: Bool) -> some View { modifier(PlaceToolbar(isNarrow: isNarrow)) }
+}
+
+private struct PlaceToolbar: ViewModifier {
+    let isNarrow: Bool
+    @Environment(\.layoutDirection) private var layoutDirection
+
+    func body(content: Content) -> some View {
+        content.toolbar {
+            ToolbarSpacer(.flexible)
+            ToolbarItemGroup(placement: .primaryAction) {
+                // The screen's sides don't swap in a right-to-left toolbar, so left stays on the left.
+                if layoutDirection == .leftToRight { sendLeft; sendRight } else { sendRight; sendLeft }
+                if isNarrow {
+                    Button("Back to full size", systemImage: "arrow.up.left.and.arrow.down.right") { WindowPlace.restore() }
+                        .help("Back to the full window (⌃⌘↑)")
+                }
+            }
+        }
+        .toolbar(removing: .title)
+    }
+
+    private var sendLeft: some View {
+        Button("Send to the left side", systemImage: "rectangle.lefthalf.inset.filled") { WindowPlace.send(to: .left) }
+            .help("Make this a strip at the left edge of the screen (⌃⌘←)")
+    }
+
+    private var sendRight: some View {
+        Button("Send to the right side", systemImage: "rectangle.righthalf.inset.filled") { WindowPlace.send(to: .right) }
+            .help("Make this a strip at the right edge of the screen (⌃⌘→)")
     }
 }

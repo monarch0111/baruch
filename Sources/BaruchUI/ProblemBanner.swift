@@ -68,13 +68,14 @@ public struct ProblemBanner: View {
     private var foreground: Color { isWarning ? Theme.amberText : Theme.redText }
     private var isWarning: Bool {
         switch problem {
-        case .usageLimit, .noSound, .noMicrophone: true
+        case .usageLimit, .transcriptOnly, .noSound, .noMicrophone: true
         default: false
         }
     }
     private var icon: String {
         switch problem {
         case .usageLimit: "clock.badge.exclamationmark"
+        case .transcriptOnly: "text.alignleft"
         case .noSound: "speaker.slash.fill"
         case .noMicrophone: "mic.slash.fill"
         default: "exclamationmark.triangle.fill"
@@ -89,6 +90,7 @@ public struct ProblemBanner: View {
         case .claudeNotInstalled: String(localized: "\(provider.label) isn't installed")
         case .claudeNotLoggedIn: String(localized: "\(provider.label) isn't logged in")
         case .usageLimit: String(localized: "Assistant usage limit reached")
+        case .transcriptOnly: String(localized: "Only a transcript during the call")
         case .noSound(let app): String(localized: "No sound from \(app) yet")
         case .noMicrophone: String(localized: "No microphone")
         case .other: String(localized: "Something went wrong")
@@ -114,11 +116,11 @@ public struct ProblemBanner: View {
             return String(localized: "Install Antigravity CLI, then run “agy login” in Terminal to enable notes and answers.")
         case .claudeNotLoggedIn where provider == .agy:
             return String(localized: "Run “agy login” in Terminal to enable notes and answers.")
-        case .claudeNotInstalled where callEnded: return String(localized: "To write the notes, install Claude Code by pasting this in Terminal:")
+        case .claudeNotInstalled where callEnded: return String(localized: "To write the notes, install \(provider.label) by pasting this in Terminal:")
         case .claudeNotLoggedIn where callEnded: return String(localized: "To write the notes, paste this in Terminal and log in:")
         case .claudeNotInstalled:
-            return compact ? String(localized: "Still transcribing. Notes and answers need Claude Code.")
-                : String(localized: "You can still get a transcript. Notes and answers need Claude Code; paste this in Terminal:")
+            return compact ? String(localized: "Still transcribing. Notes and answers need \(provider.label), which isn't installed.")
+                : String(localized: "You can still get a transcript. Notes and answers need \(provider.label); paste this in Terminal:")
         case .claudeNotLoggedIn:
             return compact ? String(localized: "Still transcribing. For notes, run “claude auth login” in Terminal.")
                 : String(localized: "You can still get a transcript. For notes and answers, paste this in Terminal and log in:")
@@ -127,6 +129,7 @@ public struct ProblemBanner: View {
             return callEnded ? String(localized: "The notes can be written after \(time).") : String(localized: "Still transcribing. Notes catch up after \(time).")
         case .usageLimit(nil):
             return callEnded ? String(localized: "The notes can be written when it resets.") : String(localized: "Still transcribing. Notes catch up when it resets.")
+        case .transcriptOnly(let reason): return reason
         case .noSound: return String(localized: "If someone is talking, check that the call or its browser tab isn't muted.")
         case .noMicrophone: return String(localized: "Connect one, and \(name) goes on listening.")
         case .other(let text): return text
@@ -149,7 +152,7 @@ public struct ProblemBanner: View {
         switch problem {
         case .microphonePermission, .screenRecordingPermission: "Open Settings"
         case .claudeNotInstalled, .claudeNotLoggedIn: "Check again"
-        case .usageLimit, .noSound, .noMicrophone, .other: nil
+        case .usageLimit, .transcriptOnly, .noSound, .noMicrophone, .other: nil
         }
     }
 }

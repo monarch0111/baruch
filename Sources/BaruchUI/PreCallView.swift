@@ -229,7 +229,12 @@ public struct PreCallView: View {
     }
 
     private var selectedApp: MeetingApp? { setup.microphoneOnly ? nil : model.apps.first { $0.id == setup.appID ?? model.automaticApp?.id } }
-    private var hasClaude: Bool { model.account != .notInstalled && model.account != .notLoggedIn }
+    private var hasClaude: Bool {
+        switch model.account {
+        case .notInstalled, .notLoggedIn, .unavailable: false
+        case .checking, .signedIn: true
+        }
+    }
     private var canStart: Bool {
         canStartMicrophoneOnly && !problems.contains(.screenRecordingPermission)
     }

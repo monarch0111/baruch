@@ -57,6 +57,8 @@ public enum Problem: Hashable, Sendable {
     case claudeNotLoggedIn
     /// Transcription carries on; notes and answers wait.
     case usageLimit(resets: Date?)
+    /// The AI doesn't help during calls, so there is only a transcript until the call ends. Why, as a sentence.
+    case transcriptOnly(String)
     /// The meeting app has been silent since the call began, which usually means it's muted there.
     case noSound(String)
     /// In a call that hears nothing else.
@@ -70,6 +72,8 @@ public enum ClaudeAccount: Equatable, Sendable {
     case signedIn(name: String, detail: String?)
     case notInstalled
     case notLoggedIn
+    /// Set up, but no help during a call. Why, as a sentence.
+    case unavailable(String)
 }
 
 /// Why a call hears only the microphone.

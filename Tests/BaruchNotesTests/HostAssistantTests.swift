@@ -88,7 +88,7 @@ struct HostAssistantTests {
     }
 
     @Test func saysWhetherAnAIIsSetUp() async {
-        let missing = HostAssistant(isReady: { false }) { _ in AsyncThrowingStream { $0.finish() } }
+        let missing = HostAssistant(readiness: { .notSetUp }) { _ in AsyncThrowingStream { $0.finish() } }
         #expect(await !missing.account().isLoggedIn)
         #expect(await says().account().isLoggedIn)
         #expect(!ClaudeError.notLoggedIn.message(for: nil).contains("Claude"))

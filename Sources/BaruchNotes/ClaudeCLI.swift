@@ -6,6 +6,8 @@ public enum ClaudeError: LocalizedError, Equatable, Sendable {
     case notLoggedIn
     case usageLimit(resetsAt: Date?)
     case timedOut
+    /// The host's AI doesn't help during calls. The reason is a whole sentence for the user.
+    case unavailable(String)
     case failed(String)
 
     static var wrongFormat: ClaudeError { .failed(String(localized: "its answer had the wrong format.")) }
@@ -22,6 +24,7 @@ public enum ClaudeError: LocalizedError, Equatable, Sendable {
             String(localized: "Your Claude usage limit is reached.")
         case .timedOut:
             String(localized: "The assistant took too long to reply. Check your internet connection.")
+        case .unavailable(let reason): reason
         case .failed(let message):
             String(localized: "The assistant couldn't reply: \(message)")
         }

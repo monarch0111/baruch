@@ -33,6 +33,13 @@ public enum HebrewModel {
         try FileManager.default.moveItem(at: temporary, to: fileURL)
     }
 
+    /// Runs the model once and lets it go. macOS prepares it for the graphics chip on its first start, which takes some ten
+    /// seconds and would otherwise hold up the first call.
+    public static func warmUp() async {
+        guard isReady else { return }
+        try? await WhisperServer.start(language: "he", model: fileURL).stop()
+    }
+
     private static func checksum(of url: URL) throws -> String {
         let file = try FileHandle(forReadingFrom: url)
         defer { try? file.close() }

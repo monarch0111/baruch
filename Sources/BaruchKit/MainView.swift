@@ -2,14 +2,15 @@ import BaruchUI
 import SwiftUI
 
 /// The whole window: the saved calls beside a new call, the one in progress or a finished one. A host puts it in its own window.
+/// Without `showsCalls` there is no list: one call at a time, for a host that keeps past calls elsewhere.
 public struct MainView: View {
     @Bindable private var model: AppModel
+    private let showsCalls: Bool
 
-    public init(model: AppModel) { self.model = model }
+    public init(model: AppModel, showsCalls: Bool = true) { (self.model, self.showsCalls) = (model, showsCalls) }
 
     public var body: some View {
-        LibraryView(calls: model.pastCalls, ongoing: model.ongoing, search: $model.search, selection: $model.selection,
-                    delete: { model.deleting = model.library.call($0) }) { detail }
+        content
             .sheet(isPresented: $model.showsHebrewSetup) { HebrewSetupView(model.hebrew, actions: model.hebrewActions) }
             .alert("Delete “\(model.deleting?.title ?? "")”?", isPresented: Binding { model.deleting != nil } set: { if !$0 { model.deleting = nil } },
                    presenting: model.deleting) { call in
@@ -18,6 +19,15 @@ public struct MainView: View {
             } message: { _ in Text("Its transcript and notes will be gone for good.") }
             .task { if !model.isUnattended { await model.open() } }
             .defaultAppStorage(HostSettings.defaults)
+    }
+
+    @ViewBuilder private var content: some View {
+        if showsCalls {
+            LibraryView(calls: model.pastCalls, ongoing: model.ongoing, search: $model.search, selection: $model.selection,
+                        delete: { model.deleting = model.library.call($0) }) { detail }
+        } else {
+            SingleCallView { detail }
+        }
     }
 
     @ViewBuilder private var detail: some View {
