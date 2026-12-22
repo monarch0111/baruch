@@ -150,7 +150,7 @@ struct SpeakerLabels {
         let tiles = tileNames, rooms = rooms, room = roomVoices
         let manyThem = Set(lines.filter { $0.side == .them }.compactMap(\.voice)).count > 1
         let all = allNumbers
-        func numbered(_ key: Key) -> String { "Speaker \(all[key] ?? 0)" }
+        func numbered(_ key: Key) -> String { String(localized: "Speaker \(all[key] ?? 0)") }
         var shown: [UUID: String] = [:]
         for line in lines {
             let key = line.voice.map { Key(side: line.side, voice: $0) }

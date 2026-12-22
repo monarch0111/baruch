@@ -40,33 +40,33 @@ final class SpokenNames {
 
     /// Asks in the background when it could help: some voice has no name, and the new lines may say one.
     func update(_ lines: [Labeled], unnamed: Set<Key>, participants: [String], userName: String,
-                language: NotesLanguage, using cli: ClaudeCLI) {
+                language: NotesLanguage, using assistant: any Assistant) {
         guard run == nil, !unnamed.isEmpty, lastRun.map({ .now - $0 >= interval }) ?? true else { return }
         let new = lines.filter { covered == nil || $0.line.time > covered! }
         guard new.count >= 4, Self.mayName(new.map(\.line.text), participants: participants) else { return }
         run = Task { [weak self] in
-            await self?.ask(lines, participants: participants, userName: userName, language: language, using: cli)
+            await self?.ask(lines, participants: participants, userName: userName, language: language, using: assistant)
             self?.run = nil
         }
     }
 
     /// One last look, once the call is over. Waits for the answer.
     func finish(_ lines: [Labeled], unnamed: Set<Key>, participants: [String], userName: String,
-                language: NotesLanguage, using cli: ClaudeCLI) async {
+                language: NotesLanguage, using assistant: any Assistant) async {
         await run?.value
         let new = lines.filter { covered == nil || $0.line.time > covered! }
         guard !unnamed.isEmpty, Self.mayName(new.map(\.line.text), participants: participants) else { return }
-        await ask(lines, participants: participants, userName: userName, language: language, using: cli)
+        await ask(lines, participants: participants, userName: userName, language: language, using: assistant)
     }
 
     func cancel() { run?.cancel() }
 
     private func ask(_ lines: [Labeled], participants: [String], userName: String, language: NotesLanguage,
-                     using cli: ClaudeCLI) async {
+                     using assistant: any Assistant) async {
         lastRun = .now
         let recent = Array(lines.suffix(Self.mostLines))
         do {
-            let found = try await SpeakerNamer(assistant: cli).names(for: recent.map(\.line), participants: participants,
+            let found = try await SpeakerNamer(assistant: assistant).names(for: recent.map(\.line), participants: participants,
                                                                userName: userName, language: language).names
             covered = recent.last?.line.time ?? covered
             let keys = Dictionary(recent.compactMap { line in line.key.map { (line.line.speaker, $0) } }, uniquingKeysWith: { a, _ in a })
@@ -74,7 +74,7 @@ final class SpokenNames {
             for name in found { if let key = keys[name.label] { tally[key, default: [:]][name.name, default: 0] += 1 } }
             interval = names == before ? min(interval * 2, Self.longest) : Self.shortest
         } catch {
-            Logger(subsystem: "local.baruch.app", category: "voices").error("No names from the talk: \(error.localizedDescription, privacy: .public)")
+            Logger.kit("voices").error("No names from the talk: \(error.localizedDescription, privacy: .public)")
         }
     }
 

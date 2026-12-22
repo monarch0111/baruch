@@ -7,13 +7,29 @@ import CoreGraphics
 import Observation
 import UniformTypeIdentifiers
 
+/// What a host may want to hear about. All called on the main thread.
+public struct CallEvents {
+    public var began: @MainActor (_ call: UUID) -> Void = { _ in }
+    /// The user's own lines come some 3 seconds late, when it is sure they aren't the other side heard from the speakers.
+    public var lineFinished: @MainActor (_ call: UUID, BaruchUI.TranscriptLine) -> Void = { _, _ in }
+    /// Before the final notes. Nothing is saved of a call in which nobody spoke.
+    public var ended: @MainActor (_ call: UUID) -> Void = { _ in }
+    /// The final notes are saved. They can also come days later, when the user asks again after a failure.
+    public var notesReady: @MainActor (SavedCall) -> Void = { _ in }
+}
+
 /// What the windows show: the call in progress, the saved ones, and everything set up before a call.
 @MainActor @Observable
-final class AppModel {
-    let session: CallSession
+public final class AppModel {
+    public let session: CallSession
     let library: CallLibrary
+    /// What the host wants to hear about.
+    @ObservationIgnored public var events = CallEvents()
+    /// A test run of the app: nothing is asked, listed or loaded by itself.
+    package var isUnattended = false
 
-    var setup: CallSetup {
+    /// What the form before a call shows. Fill it in to prepare a call that the user starts.
+    public var setup: CallSetup {
         didSet {
             remember()
             if setup.provider != oldValue.provider {
@@ -24,7 +40,7 @@ final class AppModel {
         }
     }
     /// The call on screen: a saved one, the one in progress, or nil for a new one.
-    var selection: UUID?
+    public var selection: UUID?
     var search = ""
     var deleting: SavedCall?
     var showsHebrewSetup = false
@@ -35,7 +51,7 @@ final class AppModel {
     /// The app that seems to have the call, kept up to date by `watchApps`.
     private(set) var automaticApp: AutomaticApp?
     /// The user pressed Start before there was a call.
-    private(set) var isWaiting = false
+    public private(set) var isWaiting = false
     /// Apps that use sound but can't be recorded, so the list isn't read again for them every time.
     @ObservationIgnored private var unlisted: Set<String> = []
     /// Why the last call left nothing behind.
@@ -45,17 +61,45 @@ final class AppModel {
     private enum Key {
         static let app = "meetingApp", language = "language", userName = "userName", setupDone = "setupDone"
     }
-    private var defaults: UserDefaults { .standard }
+    private var defaults: UserDefaults { HostSettings.defaults }
 
-    init(session: CallSession, library: CallLibrary) {
+    /// `store` nil keeps calls in memory only. `assistant` is the host's own AI. It is asked unless the user chose another.
+    public convenience init(store: (any CallStore)?, assistant: HostAssistant? = nil) {
+        let library = CallLibrary(store: store) {
+            let provider = Self.provider(hasHost: assistant != nil)
+            if let command = ClaudeCLI.Provider(rawValue: provider) { return try await ClaudeCLI.find(provider: command) }
+            guard let assistant else { throw ClaudeError.notInstalled }
+            return assistant
+        }
+        self.init(session: CallSession(library: library), library: library, hasHostAssistant: assistant != nil)
+    }
+
+    init(session: CallSession, library: CallLibrary, hasHostAssistant: Bool = false) {
         (self.session, self.library) = (session, library)
-        let defaults = UserDefaults.standard
+        let defaults = HostSettings.defaults
         setup = CallSetup(language: defaults.string(forKey: Key.language).flatMap(LanguageSetting.init) ?? .automatic,
                           userName: defaults.string(forKey: Key.userName) ?? NSFullUserName())
-        setup.provider = defaults.string(forKey: "provider").flatMap(AssistantProvider.init)
-            ?? (defaults.bool(forKey: "useCodex") ? .codex : .claude)
+        // MERGE: until `AssistantProvider.host` exists, the form shows Claude Code while the host's assistant is asked.
+        setup.provider = AssistantProvider(rawValue: Self.provider(hasHost: hasHostAssistant)) ?? .claude
+        session.onBegin = { [weak self] in self?.callBegan() }
+        session.onLine = { [weak self] line in
+            guard let self, let id = self.session.callID else { return }
+            events.lineFinished(id, self.session.shown(line))
+        }
         session.onEnd = { [weak self] in self?.callEnded() }
+        library.onNotes = { [weak self] in self?.events.notesReady($0) }
     }
+
+    nonisolated private static let hostProvider = "host"
+
+    /// Who writes the notes: the user's choice, or else the host's assistant if there is one.
+    nonisolated static func provider(hasHost: Bool, defaults: UserDefaults = HostSettings.defaults) -> String {
+        if let chosen = defaults.string(forKey: "provider"), chosen == hostProvider || ClaudeCLI.Provider(rawValue: chosen) != nil { return chosen }
+        return hasHost ? hostProvider : (defaults.bool(forKey: "useCodex") ? ClaudeCLI.Provider.codex : .claude).rawValue
+    }
+
+    /// The command in use. Nil is the host's assistant.
+    private var command: ClaudeCLI.Provider? { .init(rawValue: setup.provider.rawValue) }
 
     private func remember() {
         defaults.set(setup.language.rawValue, forKey: Key.language)
@@ -81,7 +125,7 @@ final class AppModel {
     }
 
     /// Runs while the choice of app is on screen.
-    func watchApps() async {
+    package func watchApps() async {
         while !Task.isCancelled {
             if session.state == .idle { await findApp() }
             try? await Task.sleep(for: .seconds(3))
@@ -100,7 +144,7 @@ final class AppModel {
     }
 
     /// For the menu bar: only an app that has the microphone is likely to be on a call.
-    var appOnCall: MeetingApp? {
+    package var appOnCall: MeetingApp? {
         guard let automaticApp, automaticApp.reason == .microphone else { return nil }
         return preCall.apps.first { $0.id == automaticApp.id }
     }
@@ -110,9 +154,9 @@ final class AppModel {
         let provider = setup.provider
         let result: BaruchUI.ClaudeAccount
         do {
-            let found = try await library.findClaude().account()
+            let found = try await library.findAssistant().account()
             result = found.isLoggedIn
-                ? .signedIn(name: found.email ?? found.organization ?? "Logged in", detail: found.plan?.capitalized) : .notLoggedIn
+                ? .signedIn(name: found.email ?? found.organization ?? String(localized: "Logged in"), detail: found.plan?.capitalized) : .notLoggedIn
         } catch ClaudeError.notInstalled {
             result = .notInstalled
         } catch {
@@ -123,8 +167,8 @@ final class AppModel {
 
     var preCall: PreCall {
         var problems = permissionProblems
-        if account == .notInstalled { problems.append(.claudeNotInstalled) }
-        if account == .notLoggedIn { problems.append(.claudeNotLoggedIn) }
+        if account == .notInstalled { problems.append(Problem(.notInstalled, from: command)) }
+        if account == .notLoggedIn { problems.append(Problem(.notLoggedIn, from: command)) }
         // With the permission missing, the list fails too and the banner above already says why.
         if !permissionProblems.contains(.screenRecordingPermission), let error = session.appListError { problems.append(.other(error)) }
         if session.callID == nil, let error = session.error { problems.append(.other(error)) }
@@ -136,7 +180,35 @@ final class AppModel {
         }, automaticApp: automaticApp, account: account, problems: problems, hebrewModelReady: hebrew.hasWhisper && hebrew.download == .done, offersAutomaticLanguage: true, isStarting: session.state == .preparing, isWaiting: isWaiting)
     }
 
-    func start() async {
+    /// Starts a call as if the user filled in the form and pressed Start. What is nil stays as the user has it; an `app`
+    /// (bundle ID) of nil is the one that seems to be on a call, and waits for one if there is none. Returns once the call
+    /// runs, failed (`session.error`) or was given up. Does nothing during a call.
+    public func start(app: String? = nil, language: LanguageSetting? = nil, participants: [String] = [], background: String = "",
+                      userName: String? = nil) async {
+        guard session.state == .idle else { return }
+        fill(app: app, language: language, participants: participants, background: background, userName: userName)
+        if !isWaiting { await pressStart() }  // Otherwise the wait goes on with this setup.
+    }
+
+    func fill(app: String?, language: LanguageSetting?, participants: [String], background: String, userName: String?) {
+        var setup = setup
+        setup.appID = app
+        if let language { setup.language = language }
+        if let userName { setup.userName = userName }
+        // "Levi, Dana" is one person.
+        setup.participants = participants.map { Self.names(in: $0).joined(separator: " ") }.joined(separator: ", ")
+        setup.background = background
+        self.setup = setup
+    }
+
+    /// Ends the call, or the wait for one. Returns when the final notes are written or failed. A call that is still getting
+    /// ready can't be stopped yet.
+    public func stop() async {
+        isWaiting = false
+        await session.stop()
+    }
+
+    package func pressStart() async {
         guard session.state == .idle else { return }
         if isWaiting {  // The same button cancels.
             isWaiting = false
@@ -169,7 +241,7 @@ final class AppModel {
             let isCall = setup.appID != nil || automaticApp?.reason == .microphone || automaticApp != nil && automaticApp == heard
             if isWaiting, isCall {
                 isWaiting = false
-                return await start()
+                return await pressStart()
             }
             heard = automaticApp
             try? await Task.sleep(for: .seconds(2))
@@ -193,31 +265,29 @@ final class AppModel {
         }
     }
 
-    private var title: String { library.call(session.callID)?.title ?? (session.participants.isEmpty ? session.appName : "Call with \(session.participants.formatted())") }
+    private var title: String { library.call(session.callID)?.title ?? (session.participants.isEmpty ? session.appName : String(localized: "Call with \(session.participants.formatted())")) }
     private var clock: CallClock { CallClock(runningSince: session.began) }
 
-    var ongoing: OngoingCall? {
+    package var ongoing: OngoingCall? {
         guard isLive, let id = session.callID else { return nil }
         return OngoingCall(id: id, title: title, status: status, clock: clock)
     }
 
-    var liveCall: LiveCall? {
+    package var liveCall: LiveCall? {
         guard isLive else { return nil }
         var problems: [Problem] = []
         if session.silenceWarning != nil { problems.append(.noSound(session.appName)) }
         if let error = session.error { problems.append(.other(error)) }
-        if let error = session.notesError { problems.append(Problem(error)) }
+        if let error = session.notesError { problems.append(Problem(error, from: command)) }
         if let problem = library.problem { problems.append(.other(problem)) }
         let notes = session.notes
         return LiveCall(
             title: title, language: LanguageSetting(rawValue: session.languageChoice.rawValue) ?? .automatic,
             detectedLanguage: session.language == .hebrew ? .hebrew : .english, status: status, clock: clock,
-            answers: notes?.answers.map { SuggestedAnswer($0, provider: .init(rawValue: setup.provider.rawValue) ?? .claude) } ?? [], currentAnswerID: notes?.currentAnswerID, answersAutomatically: session.answersAutomatically,
+            answers: notes?.answers.map { SuggestedAnswer($0, from: command) } ?? [], currentAnswerID: notes?.currentAnswerID, answersAutomatically: session.answersAutomatically,
             notes: notes.map { .init(followUps: $0.notes.followUps, summary: $0.notes.summary, decisions: $0.notes.decisions) } ?? .init(),
             notesUpdatedAt: session.notesUpdatedAt, isUpdatingNotes: notes?.isUpdatingNotes ?? false, hasClaude: notes != nil,
-            transcript: { let names = session.speakerNames
-                return session.lines.map { .init(id: $0.id, side: $0.speaker == .me ? .me : .them, time: $0.time, text: $0.text,
-                                                 isFinal: $0.isFinal, speaker: names[$0.id]) } }(),
+            transcript: session.transcript,
             problems: problems, endsAt: session.endsAt,
             catchingUp: CatchingUp(sound: session.backlog.sound, timeLeft: session.backlog.timeLeft, isOver: session.state == .stopping))
     }
@@ -226,7 +296,7 @@ final class AppModel {
 
     var liveActions: LiveCallActions {
         LiveCallActions(
-            stop: { [self] in Task { await session.stop() } },
+            stop: { [self] in Task { await stop() } },
             answerNow: { [self] in session.notes?.answerNow() },
             updateNotes: { [self] in Task { await session.notes?.updateNotes() } },
             answerAutomatically: { [self] in session.answersAutomatically = $0 },
@@ -235,9 +305,14 @@ final class AppModel {
             keepListening: { [self] in session.keepListening() })
     }
 
+    private func callBegan() {
+        if let id = session.callID { events.began(id) }
+    }
+
     private func callEnded() {
+        if let id = session.callID { events.ended(id) }
         guard library.call(session.callID) == nil else { return }
-        notice = [session.error, "Nothing was said, so there is nothing to keep from this call."].compactMap { $0 }.joined(separator: " ")
+        notice = [session.error, String(localized: "Nothing was said, so there is nothing to keep from this call.")].compactMap { $0 }.joined(separator: " ")
         if selection == session.callID { selection = nil }
     }
 
@@ -246,14 +321,14 @@ final class AppModel {
     /// Every saved call that matches the search, newest first, without the one in progress.
     var pastCalls: [PastCall] { pastCalls(matching: search) }
 
-    func pastCalls(matching search: String) -> [PastCall] {
+    package func pastCalls(matching search: String) -> [PastCall] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         let liveID = isLive ? session.callID : nil
         return library.calls.compactMap { call in
             guard call.id != liveID, let found = query.isEmpty ? "" : call.match(query) else { return nil }
             return PastCall(id: call.id, title: call.title, appName: call.appName, date: call.began, duration: call.duration,
                             snippet: found.isEmpty ? nil : found,
-                            status: library.writing.contains(call.id) ? "Writing the notes…" : call.final == nil ? "Final notes not written" : nil)
+                            status: library.writing.contains(call.id) ? String(localized: "Writing the notes…") : call.final == nil ? String(localized: "Final notes not written") : nil)
         }
     }
 
@@ -261,7 +336,7 @@ final class AppModel {
         guard let call = library.call(id) else { return nil }
         let state: CallReport.State = if library.writing.contains(id) { .writing }
             else if call.final != nil { .ready }
-            else if let failure = library.failures[id] { .failed(Problem(failure)) }
+            else if let failure = library.failures[id] { .failed(Problem(failure, from: command)) }
             else { .notWritten }
         return CallReport(
             id: id, title: call.title, appName: call.appName, date: call.began, duration: call.duration, state: state,
@@ -359,8 +434,10 @@ final class AppModel {
 }
 
 extension Problem {
-    init(_ error: ClaudeError) {
+    /// The banners for a command say how to install or log in to it. The host's assistant has none of that.
+    init(_ error: ClaudeError, from command: ClaudeCLI.Provider?) {
         self = switch error {
+        case .notInstalled where command == nil, .notLoggedIn where command == nil: .other(error.message(for: nil))
         case .notInstalled: .claudeNotInstalled
         case .notLoggedIn: .claudeNotLoggedIn
         case .usageLimit(let resets): .usageLimit(resets: resets)
@@ -370,11 +447,11 @@ extension Problem {
 }
 
 extension SuggestedAnswer {
-    init(_ answer: Answer, provider: ClaudeCLI.Provider) {
+    init(_ answer: Answer, from command: ClaudeCLI.Provider?) {
         let state: State = switch answer.state {
         case .writing: ["", "-"].contains(answer.text) ? .thinking : .streaming
         case .done: .done
-        case .failed(let error): .failed(error.message(for: provider))
+        case .failed(let error): .failed(error.message(for: command))
         }
         self.init(id: answer.id, question: answer.question, text: answer.text, state: state,
                   hints: answer.hints.map { Hint($0.text, isCovered: $0.isCovered) }, isSpent: answer.repliedAt != nil)

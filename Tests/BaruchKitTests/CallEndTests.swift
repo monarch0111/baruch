@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import Baruch
+@testable import BaruchKit
 
 struct CallEndTests {
     private let start = Date(timeIntervalSince1970: 1000)

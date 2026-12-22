@@ -5,53 +5,53 @@ import Foundation
 ///
 /// These types are separate from the ones in BaruchNotes on purpose, so changing those never makes old files unreadable.
 /// Anything added here later has to be optional for the same reason.
-struct SavedCall: Codable, Equatable, Identifiable, Sendable {
-    struct Line: Codable, Equatable, Identifiable, Sendable {
-        var id: UUID
-        var isMe: Bool
-        var time: Date
-        var text: String
+public struct SavedCall: Codable, Equatable, Identifiable, Sendable {
+    public struct Line: Codable, Equatable, Identifiable, Sendable {
+        public var id: UUID
+        public var isMe: Bool
+        public var time: Date
+        public var text: String
         /// Who on the other side said it, when Baruch could tell. Missing in calls saved before it could.
-        var name: String?
+        public var name: String?
     }
 
-    struct Item: Codable, Equatable, Sendable {
-        var task: String
-        var owner: String?
-        var due: String?
+    public struct Item: Codable, Equatable, Sendable {
+        public var task: String
+        public var owner: String?
+        public var due: String?
     }
 
     /// The latest notes from during the call.
-    struct Notes: Codable, Equatable, Sendable {
-        var summary = ""
-        var decisions: [String] = []
-        var followUps: [String] = []
+    public struct Notes: Codable, Equatable, Sendable {
+        public var summary = ""
+        public var decisions: [String] = []
+        public var followUps: [String] = []
     }
 
     /// Written from the whole transcript after the call.
-    struct Final: Codable, Equatable, Sendable {
-        var summary: String
-        var decisions: [String]
-        var actionItems: [Item]
+    public struct Final: Codable, Equatable, Sendable {
+        public var summary: String
+        public var decisions: [String]
+        public var actionItems: [Item]
         /// Words that were misheard. The transcript keeps what was heard; these are applied when it's shown.
-        var corrections: [Fix]?
+        public var corrections: [Fix]?
     }
 
-    struct Fix: Codable, Equatable, Sendable { var heard, meant: String }
+    public struct Fix: Codable, Equatable, Sendable { public var heard, meant: String }
 
-    var id: UUID
-    var title: String
-    var appName: String
-    var began: Date
-    var duration: TimeInterval
-    var isHebrew: Bool
-    var userName = ""
-    var participants: [String] = []
-    var background = ""
-    var transcript: [Line] = []
-    var notes = Notes()
+    public var id: UUID
+    public var title: String
+    public var appName: String
+    public var began: Date
+    public var duration: TimeInterval
+    public var isHebrew: Bool
+    public var userName = ""
+    public var participants: [String] = []
+    public var background = ""
+    public var transcript: [Line] = []
+    public var notes = Notes()
     /// Nil until the final notes are written, which can also happen long after the call.
-    var final: Final?
+    public var final: Final?
 }
 
 // MARK: From and to BaruchNotes
@@ -70,7 +70,7 @@ extension SavedCall.Final {
 
 extension SavedCall {
     static func title(app: String, participants: [String]) -> String {
-        participants.isEmpty ? "\(app) call" : "Call with \(participants.formatted())"
+        participants.isEmpty ? String(localized: "\(app) call") : String(localized: "Call with \(participants.formatted())")
     }
 
     /// The transcript as it is shown: misheard words put right, and one side's lines joined until it pauses.
@@ -119,7 +119,8 @@ extension SavedCall {
 
     // MARK: Markdown
 
-    var markdown: String {
+    /// Everything about the call as one document, in the language of the call.
+    public var markdown: String {
         let locale = Locale(identifier: isHebrew ? "he_IL" : "en_US")
         func said(_ english: String, _ hebrew: String) -> String { isHebrew ? hebrew : english }
         func list(_ items: [String], none: String) -> String { items.isEmpty ? none : items.map { "- \($0)" }.joined(separator: "\n") }

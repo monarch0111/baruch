@@ -1,7 +1,7 @@
 import BaruchNotes
 import Foundation
 import Testing
-@testable import Baruch
+@testable import BaruchKit
 
 struct SpeakerLabelsTests {
     typealias Key = SpeakerLabels.Key

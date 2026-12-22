@@ -2,7 +2,7 @@ import BaruchNotes
 import Foundation
 import Observation
 
-/// Every saved call, one file each, plus the writing of final notes. Files stay until the user deletes the call.
+/// Every saved call, plus the writing of final notes. Calls stay until the user deletes the call.
 @MainActor @Observable
 final class CallLibrary {
     /// Newest first.
@@ -14,41 +14,28 @@ final class CallLibrary {
     /// Saving or reading went wrong. Cleared by the next save that works.
     private(set) var problem: String?
 
+    /// Called when final notes are written, right after a call or days later.
+    @ObservationIgnored var onNotes: (SavedCall) -> Void = { _ in }
+
     /// Nil keeps calls in memory only, which is what test runs of the app do.
-    @ObservationIgnored private let folder: URL?
-    @ObservationIgnored let findClaude: @Sendable () async throws -> ClaudeCLI
+    @ObservationIgnored private let store: (any CallStore)?
+    @ObservationIgnored let findAssistant: @Sendable () async throws -> any Assistant
 
-    static let defaultFolder = URL.applicationSupportDirectory.appending(path: "Baruch/Calls")
-
-    init(folder: URL?, findClaude: @escaping @Sendable () async throws -> ClaudeCLI = {
-        let defaults = UserDefaults.standard
-        let provider = defaults.string(forKey: "provider").flatMap(ClaudeCLI.Provider.init)
-            ?? (defaults.bool(forKey: "useCodex") ? .codex : .claude)
-        return try await ClaudeCLI.find(provider: provider)
-    }) {
-        (self.folder, self.findClaude) = (folder, findClaude)
+    init(store: (any CallStore)?, findAssistant: @escaping @Sendable () async throws -> any Assistant) {
+        (self.store, self.findAssistant) = (store, findAssistant)
     }
 
     func call(_ id: SavedCall.ID?) -> SavedCall? { calls.first { $0.id == id } }
 
-    // MARK: Files
+    // MARK: Saving
 
-    /// Reads the saved calls, away from the main thread. Files that can't be read are left alone.
+    /// Reads the saved calls, away from the main thread.
     func load() async {
-        guard let folder else { return }
-        let (loaded, unreadable) = await Task.detached { Self.read(folder) }.value
+        guard let store else { return }
+        let loaded = await store.load()
         let known = Set(calls.map(\.id))  // A call may have begun in the meantime.
-        calls = (calls + loaded.filter { !known.contains($0.id) }).sorted { $0.began > $1.began }
-        if unreadable > 0 {
-            problem = "\(unreadable) saved \(unreadable == 1 ? "call" : "calls") couldn't be read. Nothing was deleted: the files are in \(folder.path)."
-        }
-    }
-
-    nonisolated private static func read(_ folder: URL) -> (calls: [SavedCall], unreadable: Int) {
-        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
-        let saved = files.filter { $0.pathExtension == "json" }
-        let calls = saved.compactMap { file in (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(SavedCall.self, from: $0) } }
-        return (calls, saved.count - calls.count)
+        calls = (calls + loaded.calls.filter { !known.contains($0.id) }).sorted { $0.began > $1.began }
+        if let unreadable = loaded.problem { problem = unreadable }
     }
 
     /// Adds the call or replaces its earlier version, and writes it before returning, so it also works while quitting.
@@ -58,28 +45,19 @@ final class CallLibrary {
         } else {
             calls.insert(call, at: calls.firstIndex { $0.began <= call.began } ?? calls.endIndex)
         }
-        guard let folder else { return }
+        guard let store else { return }
         do {
-            let file = file(call.id, in: folder)
-            // Only this user may read what was said.
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-            try JSONEncoder().encode(call).write(to: file, options: .atomic)
-            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+            try store.save(call)
             problem = nil
         } catch {
-            problem = "This call couldn't be saved: \(error.localizedDescription)"
+            problem = String(localized: "This call couldn't be saved: \(error.localizedDescription)")
         }
     }
 
     func delete(_ id: SavedCall.ID) {
-        if let folder {
-            let file = file(id, in: folder)
-            do { try FileManager.default.removeItem(at: file) } catch {
-                if FileManager.default.fileExists(atPath: file.path) {
-                    problem = "The call couldn't be deleted: \(error.localizedDescription)"
-                    return
-                }
-            }
+        do { try store?.delete(id) } catch {
+            problem = String(localized: "The call couldn't be deleted: \(error.localizedDescription)")
+            return
         }
         calls.removeAll { $0.id == id }
         failures[id] = nil
@@ -90,8 +68,6 @@ final class CallLibrary {
         call.title = title
         save(call)
     }
-
-    private func file(_ id: SavedCall.ID, in folder: URL) -> URL { folder.appending(path: "\(id.uuidString).json") }
 
     // MARK: Final notes
 
@@ -110,7 +86,7 @@ final class CallLibrary {
             if let live { notes = live } else {
                 var configuration = call.notesConfiguration
                 configuration.answersAutomatically = false  // The questions in it were asked long ago.
-                notes = CallNotes(assistant: try await findClaude(), configuration: configuration)
+                notes = CallNotes(assistant: try await findAssistant(), configuration: configuration)
                 call.linesForNotes.forEach(notes.add)
             }
             let summary = try await notes.finish()
@@ -120,6 +96,7 @@ final class CallLibrary {
             // Only over the name Baruch gave it, not one the user typed.
             if let title = summary.title, latest.title == SavedCall.title(app: latest.appName, participants: latest.participants) { latest.title = title }
             save(latest)
+            onNotes(latest)
             return summary
         } catch {
             if self.call(id) != nil { failures[id] = error as? ClaudeError ?? .failed(error.localizedDescription) }

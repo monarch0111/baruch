@@ -12,22 +12,22 @@ actor TileWatcher {
 
     private let appID: String
     private let ignoring: Set<String>
+    private let anyTab: Bool
     private let source = LiveScreenSource(maxEdge: 1600)
     private let reader = TextReader()
     private var readings: [Reading] = []
     private var target: ScreenTarget?
     private var lastLookForTarget = Date.distantPast
 
-    init(appID: String, userName: String) {
-        self.appID = appID
+    /// `anyTab` is for tests, which play recorded meetings in a browser tab that isn't one.
+    init(appID: String, userName: String, anyTab: Bool = false) {
+        (self.appID, self.anyTab) = (appID, anyTab)
         ignoring = userName.isEmpty ? [] : [userName]
     }
 
     /// Looks once, now. The caller paces it.
     func look() async {
         guard let target = await meetingWindow() else { return }
-        // Tests play recorded meetings in a browser tab that isn't one: -test-tiles-any-tab YES.
-        let anyTab = UserDefaults.standard.bool(forKey: "test-tiles-any-tab")
         // No picture of a tab that isn't a meeting. Its title is checked again after, since it may have changed since.
         if target.isBrowser, !anyTab, !Self.isMeetingTab(target.title) {
             self.target = nil

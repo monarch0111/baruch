@@ -2,6 +2,7 @@ import AVFoundation
 import ScreenCaptureKit
 import BaruchCore
 import BaruchNotes
+import BaruchUI
 import AppKit
 import Observation
 
@@ -25,24 +26,26 @@ struct Line: Identifiable {
     /// Which of the voices on its side said it, when there was enough sound to tell.
     var voice: Int?
 
-    func forNotes(name: String?) -> TranscriptLine {
-        TranscriptLine(id: id, speaker: speaker == .me ? .me : .them, time: time, text: text, name: name)
+    func forNotes(name: String?) -> BaruchNotes.TranscriptLine {
+        .init(id: id, speaker: speaker == .me ? .me : .them, time: time, text: text, name: name)
     }
 }
 
+/// One call at a time, from the first sound to the final notes. `AppModel` starts and stops it.
 @MainActor @Observable
-final class CallSession {
-    enum State: Equatable { case idle, preparing, listening, stopping }
+public final class CallSession {
+    public enum State: Equatable { case idle, preparing, listening, stopping }
 
-    private(set) var state = State.idle
+    public private(set) var state = State.idle
     private(set) var apps: [SCRunningApplication] = []
     private(set) var lines: [Line] = []
     private(set) var level: [Speaker: Float] = [:]
-    var error: String?
+    /// What went wrong: the start failed, or the recording stopped.
+    public internal(set) var error: String?
     /// Why the list of apps couldn't be read.
     private(set) var appListError: String?
     /// Set while the meeting app has been silent since the call began, which usually means it's muted there.
-    private(set) var silenceWarning: String?
+    package private(set) var silenceWarning: String?
     private var heardThem = false
     private var lastSound: Date?
     private var callEnd = CallEnd()
@@ -52,19 +55,23 @@ final class CallSession {
     /// What the user picked.
     var languageChoice = LanguageChoice.automatic
     /// What is spoken. Set by `start()` and, in an automatic call, whenever the language changes.
-    var language = CallLanguage.english { didSet { notes?.language = language == .hebrew ? .hebrew : .english } }
-    var appID: String?
+    package var language = CallLanguage.english { didSet { notes?.language = language == .hebrew ? .hebrew : .english } }
+    package var appID: String?
 
     /// Told to Claude along with the call. Set before `start()`.
-    var userName = ""
-    var participants: [String] = []
-    var background = ""
+    package var userName = ""
+    package var participants: [String] = []
+    package var background = ""
 
     private let library: CallLibrary
     /// The current or last call. Nil before the first one and after a start that failed.
-    private(set) var callID: SavedCall.ID?
+    public private(set) var callID: SavedCall.ID?
     private(set) var began: Date?
     private(set) var appName = ""
+    /// Called once a call runs.
+    @ObservationIgnored var onBegin: () -> Void = {}
+    /// Called for each finished line, once it is sure not to be an echo.
+    @ObservationIgnored var onLine: (Line) -> Void = { _ in }
     /// Called when listening ends, whether the user stopped it or it ended by itself.
     @ObservationIgnored var onEnd: () -> Void = {}
     private var saving: Task<Void, Never>?
@@ -72,22 +79,22 @@ final class CallSession {
     /// Live notes from Claude. Nil until Claude is ready.
     private(set) var notes: CallNotes?
     /// Written from the whole transcript once the call is over.
-    private(set) var finalNotes: CallSummary?
-    var isWritingFinalNotes: Bool { callID.map(library.writing.contains) ?? false }
+    package private(set) var finalNotes: CallSummary?
+    package var isWritingFinalNotes: Bool { callID.map(library.writing.contains) ?? false }
     private(set) var notesUpdatedAt: Date?
     /// Claude couldn't be started for this call.
     private(set) var setupError: ClaudeError?
     /// Why there are no notes. The transcript carries on without them.
     var notesError: ClaudeError? { callID.flatMap { library.failures[$0] } ?? setupError ?? notes?.notesError }
-    var notesProblem: String? { notesError?.localizedDescription }
+    package var notesProblem: String? { notesError?.localizedDescription }
     /// Off in most tests, because every summary uses the Claude plan.
-    var takesNotes = true
+    package var takesNotes = true
     /// Whether questions from the other side get a suggested answer. Can be changed during the call.
-    var answersAutomatically = true { didSet { notes?.answersAutomatically = answersAutomatically } }
+    public var answersAutomatically = true { didSet { notes?.answersAutomatically = answersAutomatically } }
     private var notesSetup: Task<Void, Never>?
     /// Whether Claude looks up a briefing in the user's calendar, email and files when the call starts, read-only.
-    /// On unless the user turned it off.
-    var writesBriefing = UserDefaults.standard.object(forKey: CallSession.briefingKey) as? Bool ?? true
+    /// On unless the user turned it off. Set before the call; a host that gives its own background turns it off.
+    public var writesBriefing = HostSettings.defaults.object(forKey: CallSession.briefingKey) as? Bool ?? true
     static let briefingKey = "briefsBeforeCall"
     /// What was looked up for this call. It is added to what Claude knows once it is ready; answers don't wait for it.
     private(set) var briefing: String?
@@ -96,7 +103,7 @@ final class CallSession {
     private var heldBack: Set<Line.ID> = []
 
     /// Off in tests, which play a file as "me" instead.
-    var usesMicrophone = true
+    package var usesMicrophone = true
     private var microphonePlayback: Task<Void, any Error>?
 
     private var quitWatch: Task<Void, Never>?
@@ -106,7 +113,7 @@ final class CallSession {
     /// Tells the other side's speakers apart. Nil when turned off.
     private var voices: VoiceTracker?
     /// Whether the other side's lines are sorted by voice. On unless the user turned it off.
-    var tellsVoicesApart = UserDefaults.standard.object(forKey: CallSession.voicesKey) as? Bool ?? true
+    var tellsVoicesApart = HostSettings.defaults.object(forKey: CallSession.voicesKey) as? Bool ?? true
     static let voicesKey = "tellsVoicesApart"
     /// Reads the speaker's name off Meet and Zoom tiles.
     private var tiles: TileWatcher?
@@ -122,18 +129,24 @@ final class CallSession {
     private var voiceNumbers: [SpeakerLabels.Key: Int] = [:]
     private var myVoice: MyVoice?
     /// Where the user's voice is kept. Tests use their own, or none.
-    var myVoiceFile: URL? = MyVoice.file
+    package var myVoiceFile: URL? = HostSettings.myVoiceFile
+    /// For tests. See `TileWatcher`.
+    package var readsAnyTab = false
     /// Names said aloud.
     private var spoken = SpokenNames()
     private var spokenNames: [SpeakerLabels.Key: String] = [:]
     /// Set once Claude is ready.
-    private var cli: ClaudeCLI?
+    private var assistant: any Assistant?
     /// Speech that isn't text yet. It exists only in memory, so quitting now would lose it.
-    private(set) var backlog = Backlog()
+    package private(set) var backlog = Backlog()
+    /// About how many seconds until everything heard is written down. Ask before quitting.
+    public var secondsBehind: Double { backlog.timeLeft }
 
     init(library: CallLibrary) { self.library = library }
 
-    private static let needsRecordingPermission = "Baruch needs Screen & System Audio Recording permission. Turn it on in System Settings > Privacy & Security, then reopen the app."
+    private static var needsRecordingPermission: String {
+        String(localized: "\(productName) needs Screen & System Audio Recording permission. Turn it on in System Settings > Privacy & Security, then reopen the app.")
+    }
 
     func refreshApps() async {
         do {
@@ -153,7 +166,7 @@ final class CallSession {
         }
     }
 
-    func start() async {
+    package func start() async {
         guard state == .idle, let appID else { return }
         state = .preparing
         error = nil
@@ -170,7 +183,7 @@ final class CallSession {
         spokenNames = [:]
         voiceNumbers = [:]
         speakerNames = [:]
-        cli = nil
+        assistant = nil
         setupError = nil
         notesUpdatedAt = nil
         callID = nil
@@ -178,12 +191,12 @@ final class CallSession {
         heardThem = false
         lastSound = nil
         callEnd = CallEnd()
-        appName = NSRunningApplication.runningApplications(withBundleIdentifier: appID).first?.localizedName ?? "Meeting"
+        appName = NSRunningApplication.runningApplications(withBundleIdentifier: appID).first?.localizedName ?? String(localized: "Meeting")
         do {
             guard CGPreflightScreenCaptureAccess() else { throw SessionError(Self.needsRecordingPermission) }
             let hasMicrophone = usesMicrophone ? await AVCaptureDevice.requestAccess(for: .audio) : true
             guard hasMicrophone else {
-                throw SessionError("Baruch needs Microphone permission. Turn it on in System Settings > Privacy & Security.")
+                throw SessionError(String(localized: "\(productName) needs Microphone permission. Turn it on in System Settings > Privacy & Security."))
             }
             language = languageChoice.fixed ?? .english
             let engine = try await TranscriptionEngine(choice: languageChoice) { [weak self] spoken in
@@ -214,7 +227,7 @@ final class CallSession {
                     }
                     do { try sinks[speaker]?.feed(buffer) } catch {
                         let message = error.localizedDescription
-                        Task { @MainActor in self?.error = "Transcription problem: \(message)" }
+                        Task { @MainActor in self?.error = String(localized: "Transcription problem: \(message)") }
                     }
                     Task { @MainActor in
                         self?.level[speaker] = level
@@ -227,7 +240,7 @@ final class CallSession {
                 onStop: { [weak self] error in
                     let message = error.localizedDescription
                     Task { @MainActor in
-                        self?.error = "Recording stopped: \(message)"
+                        self?.error = String(localized: "Recording stopped: \(message)")
                         await self?.stop()
                     }
                 })
@@ -251,9 +264,10 @@ final class CallSession {
         state = .listening
         keepSaving()
         if takesNotes { startNotes() }
+        onBegin()
     }
 
-    func stop() async {
+    package func stop() async {
         guard state == .listening else { return }
         state = .stopping
         let awake = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Writing down the rest of a call")
@@ -289,6 +303,24 @@ final class CallSession {
         startNotes()
     }
 
+    // MARK: For the host
+
+    /// Every line so far, in the order they were said. Who said a line can become known, or change, later in the call.
+    public var transcript: [BaruchUI.TranscriptLine] { lines.map(shown) }
+
+    func shown(_ line: Line) -> BaruchUI.TranscriptLine {
+        .init(id: line.id, side: line.speaker == .me ? .me : .them, time: line.time, text: line.text, isFinal: line.isFinal,
+              speaker: speakerNames[line.id])
+    }
+
+    /// Background that wasn't ready when the call began. Answers and notes use it from now on, and it is saved with the
+    /// call. Does nothing without a call: before one, it goes in `AppModel.setup`.
+    public func addBackground(_ text: String) {
+        guard state != .idle else { return }
+        background = CallNotes.join(background, text)
+        notes?.addBackground(text)
+    }
+
     // MARK: Saving
 
     /// Every two seconds, so a crash loses almost nothing.
@@ -315,13 +347,14 @@ final class CallSession {
     }
 
     /// Writes the call to disk if there is anything new. Nothing is kept of a call in which nobody spoke.
-    func save() {
+    public func save() {
         guard state != .idle, let callID, let began, !lines.isEmpty else { return }
         let old = library.call(callID)
         var call = old ?? SavedCall(
             id: callID, title: SavedCall.title(app: appName, participants: participants), appName: appName, began: began,
             duration: 0, isHebrew: language == .hebrew, userName: userName, participants: participants, background: background)
         call.isHebrew = language == .hebrew
+        call.background = background
         let names = speakerNames
         call.transcript = lines.map { .init(id: $0.id, isMe: $0.speaker == .me, time: $0.time, text: $0.text, name: names[$0.id]) }
         if let notes { call.notes = .init(notes.notes) }
@@ -335,19 +368,19 @@ final class CallSession {
         let language: NotesLanguage = language == .hebrew ? .hebrew : .english
         notesSetup = Task { [weak self] in
             do {
-                guard let cli = try await self?.library.findClaude() else { return }
-                guard try await cli.account().isLoggedIn else { throw ClaudeError.notLoggedIn }
+                guard let assistant = try await self?.library.findAssistant() else { return }
+                guard try await assistant.account().isLoggedIn else { throw ClaudeError.notLoggedIn }
                 guard let self, !Task.isCancelled else { return }
-                let call = CallNotes(assistant: cli, configuration: .init(
+                let call = CallNotes(assistant: assistant, configuration: .init(
                     language: language, background: background, userName: userName, participants: participants,
                     interval: .seconds(60), answersAutomatically: answersAutomatically, keepsClaudeReady: true,
                     answersWithin: 60))
-                self.cli = cli
+                self.assistant = assistant
                 watchNotes(of: call)
                 for line in lines where line.isFinal { call.add(line.forNotes(name: speakerNames[line.id])) }
                 notes = call
                 call.start()
-                if writesBriefing, cli.provider == .claude { startBriefing(using: cli, for: call, language: language) }
+                if writesBriefing, assistant.canLookUp { startBriefing(using: assistant, for: call, language: language) }
                 // The first summary shouldn't take the whole interval.
                 try await Task.sleep(for: .seconds(45))
                 await call.updateNotes()
@@ -358,13 +391,13 @@ final class CallSession {
     }
 
     /// Runs beside the notes and answers, which work without it.
-    private func startBriefing(using cli: ClaudeCLI, for call: CallNotes, language: NotesLanguage) {
+    private func startBriefing(using assistant: any Assistant, for call: CallNotes, language: NotesLanguage) {
         let briefing = Briefing(language: language, background: background, userName: userName, participants: participants,
                                 meetingApp: appName)
         briefingRun?.cancel()
         briefingRun = Task { [weak self] in
             // A briefing that fails or finds nothing just isn't there.
-            guard let text = try? await briefing.write(using: cli).text, !Task.isCancelled,
+            guard let text = try? await briefing.write(using: assistant).text, !Task.isCancelled,
                   let self, self.notes === call else { return }
             self.briefing = text
             call.addBriefing(text)
@@ -382,7 +415,7 @@ final class CallSession {
         }
     }
 
-    var plainText: String {
+    package var plainText: String {
         let shown = speakerNames
         return lines.map { line in
             let who = shown[line.id].map { line.speaker == .me ? "\($0) (in the room)" : $0 } ?? line.speaker.rawValue
@@ -421,7 +454,7 @@ final class CallSession {
 
     private func watchTiles(of appID: String?) {
         guard let appID else { return }
-        let tiles = TileWatcher(appID: appID, userName: userName)
+        let tiles = TileWatcher(appID: appID, userName: userName, anyTab: readsAnyTab)
         self.tiles = tiles
         tileLooks = Task { [weak self] in
             while !Task.isCancelled {
@@ -471,21 +504,21 @@ final class CallSession {
     }
 
     private func listenForNames() {
-        guard tellsVoicesApart, let cli, state == .listening else { return }
+        guard tellsVoicesApart, let assistant, state == .listening else { return }
         let labels = labels
         spoken.update(labeledLines(room: labels.roomVoices), unnamed: labels.unnamed, participants: participants, userName: userName,
-                      language: language == .hebrew ? .hebrew : .english, using: cli)
+                      language: language == .hebrew ? .hebrew : .english, using: assistant)
         spokenNames = spoken.names
     }
 
     /// A last look for names once the call is over, before the final notes. Gives up soon, so they aren't held up.
     private func finishNames() async {
-        guard tellsVoicesApart, let cli, let id = callID else { return spoken.cancel() }
+        guard tellsVoicesApart, let assistant, let id = callID else { return spoken.cancel() }
         let spoken = spoken, labels = labels
         let lines = labeledLines(room: labels.roomVoices)
         let work = Task {
             await spoken.finish(lines, unnamed: labels.unnamed, participants: participants,
-                                userName: userName, language: language == .hebrew ? .hebrew : .english, using: cli)
+                                userName: userName, language: language == .hebrew ? .hebrew : .english, using: assistant)
         }
         let limit = Task {
             try await Task.sleep(for: .seconds(20))
@@ -528,7 +561,7 @@ final class CallSession {
             }
             guard let self, state == .listening else { return }
             quitWatch = nil
-            error = "The meeting app quit, so Baruch stopped listening."
+            error = String(localized: "The meeting app quit, so \(productName) stopped listening.")
             await stop()
         }
     }
@@ -554,7 +587,7 @@ final class CallSession {
 
     private func warnIfSilent() {
         guard !heardThem, silenceWarning == nil, state == .listening else { return }
-        silenceWarning = "No sound from \(appName) yet. If someone is talking, check that the call or its browser tab isn't muted."
+        silenceWarning = String(localized: "No sound from \(appName) yet. If someone is talking, check that the call or its browser tab isn't muted.")
     }
 
     private func tearDown() async {
@@ -623,10 +656,10 @@ final class CallSession {
         lines.insert(line, at: lines.lastIndex { $0.time <= line.time }.map { $0 + 1 } ?? 0)
     }
 
-    /// Gives a finished line to Claude. The microphone can hear the other side from the speakers, a moment before or after
+    /// Hands on a finished line. The microphone can hear the other side from the speakers, a moment before or after
     /// their own recording does, so the user's lines wait a little: an echo must not look like the user answering.
     private func share(_ line: Line) {
-        guard line.speaker == .me else { return notes?.add(line.forNotes(name: speakerNames[line.id])) ?? () }
+        guard line.speaker == .me else { return handOn(line) }
         guard !isEcho(line) else { return lines.removeAll { $0.id == line.id } }
         heldBack.insert(line.id)
         Task { [weak self] in
@@ -637,7 +670,13 @@ final class CallSession {
 
     private func release(_ id: Line.ID) {
         guard heldBack.remove(id) != nil, let line = lines.first(where: { $0.id == id }) else { return }
-        if isEcho(line) { lines.removeAll { $0.id == id } } else { notes?.add(line.forNotes(name: speakerNames[line.id])) }
+        if isEcho(line) { lines.removeAll { $0.id == id } } else { handOn(line) }
+    }
+
+    /// To Claude and the host.
+    private func handOn(_ line: Line) {
+        notes?.add(line.forNotes(name: speakerNames[line.id]))
+        onLine(line)
     }
 
     private func isEcho(_ line: Line) -> Bool {
@@ -661,7 +700,7 @@ final class CallSession {
     }
 
     /// Test mode: feeds a file in real time.
-    func play(_ url: URL, as speaker: Speaker, at begin: Date) {
+    package func play(_ url: URL, as speaker: Speaker, at begin: Date) {
         guard let transcriber = transcribers[speaker] else { return }
         let tracker = speaker == .me ? myVoices : voices
         microphonePlayback = Task.detached {

@@ -1,5 +1,6 @@
 import AppKit
 import BaruchCore
+import BaruchKit
 import BaruchUI
 
 /// Unattended run for tests:
@@ -14,6 +15,8 @@ import BaruchUI
 @MainActor
 enum AutomatedRun {
     static var side: WindowPlace.Edge? { UserDefaults.standard.string(forKey: "test-side").flatMap(WindowPlace.Edge.init) }
+    /// -test-tiles-any-tab YES reads names off recorded meetings played in any browser tab.
+    static var readsAnyTab: Bool { UserDefaults.standard.bool(forKey: "test-tiles-any-tab") }
     static var isRequested: Bool { UserDefaults.standard.string(forKey: "test-app") != nil }
 
     static func runIfRequested(_ session: CallSession) async {
@@ -61,7 +64,7 @@ enum AutomatedRun {
 
     private static func exitWhileStarting(_ way: String, delay: Int) {
         Thread.detachNewThread {  // Not a task, so nothing else can hold it up.
-            while !CallCapture.isActive { usleep(500) }
+            while !Recordings.isActive { usleep(500) }
             usleep(UInt32(delay) * 1_000)
             switch way {
             case "quit": CleanExit.onMain { NSApplication.shared.terminate(nil) }

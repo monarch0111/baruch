@@ -18,7 +18,6 @@ final class VoiceTracker: @unchecked Sendable {
     private var spans: [Span] = []
     private var groups = VoiceGroups()
     private var work: Task<Void, Never>?
-    private let log = Logger(subsystem: "local.baruch.app", category: "voices")
 
     /// Set from the loading task; read under `lock`.
     private var model: (any VoiceModel)?
@@ -34,7 +33,7 @@ final class VoiceTracker: @unchecked Sendable {
                 let model = try await VoiceModels.load()
                 self?.lock.withLock { self?.model = model }
             } catch {
-                Logger(subsystem: "local.baruch.app", category: "voices").error("No voice model: \(error.localizedDescription, privacy: .public)")
+                Logger.kit("voices").error("No voice model: \(error.localizedDescription, privacy: .public)")
             }
         }
         work = Task.detached(priority: .utility) { [weak self] in

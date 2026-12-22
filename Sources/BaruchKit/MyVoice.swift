@@ -10,13 +10,11 @@ struct MyVoice: Codable, Equatable {
     /// How like the stored voice a voice must be to be learned from. Other people measured up to 0.79.
     static let isSurelyUser: Float = 0.85
 
-    static let file = URL.applicationSupportDirectory.appending(path: "Baruch/my-voice.json")
-
-    static func load(from file: URL = file) -> MyVoice? {
+    static func load(from file: URL) -> MyVoice? {
         (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(MyVoice.self, from: $0) }
     }
 
-    func save(to file: URL = file) throws {
+    func save(to file: URL) throws {
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try JSONEncoder().encode(self).write(to: file, options: .atomic)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
