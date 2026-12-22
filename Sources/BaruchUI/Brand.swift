@@ -11,6 +11,8 @@ public struct Brand: Sendable {
     }
 
     public var name: String
+    /// What System Settings calls the program that records, if that isn't `name`: a host may record in a helper of its own.
+    public var permissionName: String?
     /// What the host calls its own AI. Nil means it has none to offer.
     public var assistantName: String?
     /// Any colour will do: the shades made from it are moved until words on them can be read.

@@ -152,7 +152,7 @@ public final class CallSession {
     init(library: CallLibrary) { self.library = library }
 
     private static var needsRecordingPermission: String {
-        String(localized: "\(productName) needs Screen & System Audio Recording permission. Turn it on in System Settings > Privacy & Security, then reopen the app.")
+        String(localized: "\(permissionName) needs Screen & System Audio Recording permission. Turn it on in System Settings > Privacy & Security, then reopen the app.")
     }
 
     func refreshApps() async {
@@ -224,7 +224,7 @@ public final class CallSession {
         if HostSettings.microphoneFile != nil { usesMicrophone = false }
         let hasMicrophone = usesMicrophone ? await AVCaptureDevice.requestAccess(for: .audio) : true
         guard hasMicrophone else {
-            throw SessionError(String(localized: "\(productName) needs Microphone permission. Turn it on in System Settings > Privacy & Security."))
+            throw SessionError(String(localized: "\(permissionName) needs Microphone permission. Turn it on in System Settings > Privacy & Security."))
         }
         try Task.checkCancellation()
         language = languageChoice.fixed ?? .english

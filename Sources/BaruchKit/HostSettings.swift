@@ -17,6 +17,8 @@ public enum HostSettings {
 
 /// The name in every sentence that says who is listening.
 package var productName: String { Brand.current.name }
+/// As System Settings lists it.
+package var permissionName: String { Brand.current.permissionName ?? productName }
 
 extension Logger {
     static func kit(_ category: String) -> Logger { Logger(subsystem: HostSettings.logSubsystem, category: category) }

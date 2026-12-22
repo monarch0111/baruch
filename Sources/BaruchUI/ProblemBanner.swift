@@ -98,12 +98,12 @@ public struct ProblemBanner: View {
     }
 
     private var message: String {
-        let name = Brand.current.name
+        let name = Brand.current.name, listed = Brand.current.permissionName ?? name
         switch problem {
         case .microphonePermission:
-            return String(localized: "Without it, your side of the call is missing. Turn on \(name) under Microphone in System Settings.")
+            return String(localized: "Without it, your side of the call is missing. Turn on \(listed) under Microphone in System Settings.")
         case .screenRecordingPermission:
-            return String(localized: "Meeting sound comes through Screen & System Audio Recording. Turn on \(name) there, then reopen the app.")
+            return String(localized: "Meeting sound comes through Screen & System Audio Recording. Turn on \(listed) there, then reopen the app.")
         case .claudeNotInstalled where provider == .host, .claudeNotLoggedIn where provider == .host:
             if callEnded { return String(localized: "To write the notes, choose an AI in \(name)'s settings.") }
             return compact ? String(localized: "Still transcribing. For notes, choose an AI in \(name)'s settings.")
