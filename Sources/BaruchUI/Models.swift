@@ -59,6 +59,8 @@ public enum Problem: Hashable, Sendable {
     case usageLimit(resets: Date?)
     /// The meeting app has been silent since the call began, which usually means it's muted there.
     case noSound(String)
+    /// In a call that hears nothing else.
+    case noMicrophone
     case other(String)
 }
 
@@ -68,6 +70,14 @@ public enum ClaudeAccount: Equatable, Sendable {
     case signedIn(name: String, detail: String?)
     case notInstalled
     case notLoggedIn
+}
+
+/// Why a call hears only the microphone.
+public enum MicrophoneOnly: Sendable {
+    /// The user picked it, for people in one room.
+    case chosen
+    /// macOS doesn't let the app record other apps' sound, so there was nothing else to pick.
+    case noPermission
 }
 
 // MARK: Before a call
@@ -126,6 +136,8 @@ public struct CallSetup: Equatable, Sendable {
     public var provider = AssistantProvider.available[0]
     /// Nil leaves it to Baruch.
     public var appID: MeetingApp.ID?
+    /// Hears the microphone and no app, whatever `appID` is. Baruch never picks this by itself.
+    public var microphoneOnly: Bool
     /// Nil follows the app's front window.
     public var windowID: MeetingApp.Window.ID?
     public var language: LanguageSetting
@@ -135,9 +147,9 @@ public struct CallSetup: Equatable, Sendable {
     public var participants: String
     public var background: String
 
-    public init(appID: String? = nil, windowID: String? = nil, language: LanguageSetting = .english, userName: String = "",
+    public init(appID: String? = nil, microphoneOnly: Bool = false, windowID: String? = nil, language: LanguageSetting = .english, userName: String = "",
                 participants: String = "", background: String = "") {
-        (self.appID, self.windowID, self.language) = (appID, windowID, language)
+        (self.appID, self.microphoneOnly, self.windowID, self.language) = (appID, microphoneOnly, windowID, language)
         (self.userName, self.participants, self.background) = (userName, participants, background)
     }
 }
@@ -288,6 +300,10 @@ public struct LiveCall: Equatable, Sendable {
     public var shareSources: [ShareSource]
     public var sharingID: ShareSource.ID?
     public var problems: [Problem]
+    /// Set when only the microphone is heard. The lines of anyone but the user are `them` then.
+    public var microphoneOnly: MicrophoneOnly?
+    /// Whether the user can be told from others by voice. Only matters with `microphoneOnly`.
+    public var knowsUserVoice: Bool
     /// The call seems to be over, and listening stops then.
     public var endsAt: Date?
     public var catchingUp: CatchingUp?
@@ -295,7 +311,9 @@ public struct LiveCall: Equatable, Sendable {
     public init(title: String, language: LanguageSetting = .automatic, detectedLanguage: SpokenLanguage? = nil, status: CallStatus = .listening, clock: CallClock = CallClock(),
                 answers: [SuggestedAnswer] = [], currentAnswerID: SuggestedAnswer.ID? = nil, answersAutomatically: Bool = true, notes: LiveNotes = LiveNotes(), notesUpdatedAt: Date? = nil,
                 isUpdatingNotes: Bool = false, hasClaude: Bool = true, transcript: [TranscriptLine] = [],
-                shareSources: [ShareSource] = [], sharingID: String? = nil, problems: [Problem] = [], endsAt: Date? = nil, catchingUp: CatchingUp? = nil) {
+                shareSources: [ShareSource] = [], sharingID: String? = nil, problems: [Problem] = [], microphoneOnly: MicrophoneOnly? = nil, knowsUserVoice: Bool = true,
+                endsAt: Date? = nil, catchingUp: CatchingUp? = nil) {
+        (self.microphoneOnly, self.knowsUserVoice) = (microphoneOnly, knowsUserVoice)
         self.catchingUp = catchingUp
         self.endsAt = endsAt
         self.title = title

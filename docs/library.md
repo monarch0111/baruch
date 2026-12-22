@@ -18,10 +18,19 @@ macOS 26 is the oldest version supported.
 
 ## The window and the call
 - `AppModel(store:assistant:)` holds everything. `MainView(model:)` is the whole window; put it in an `NSHostingView`.
-- `AppModel.start(app:language:participants:background:userName:)` starts a call as if the user filled in the form, and `stop()` ends it. `setup` fills in the form without starting. Without an app, a start waits until some app is on a call (`isWaiting`).
+- `AppModel.start(app:microphoneOnly:language:participants:background:userName:)` starts a call as if the user filled in the form, and `stop()` ends it. During `.preparing`, `stop()` gives the call up: nothing is recorded or saved, no event is sent, and `state` is `.idle` when it returns, which can take a few seconds. `setup` fills in the form without starting. Without an app, a start waits until some app is on a call (`isWaiting`).
+- `start(microphoneOnly: true)` hears the microphone and no app. It never needs or asks for Screen & System Audio Recording. Without that permission no app can be found, so a host has to ask for this mode itself; a plain `start()` would wait. See below.
 - `AppModel.events` tells when a call began, a line was finished, the call ended and its final notes are saved. A line's speaker can become known later: `CallSession.transcript` always has the latest.
 - `AppModel.session` has the `state`, `callID`, `transcript` and `error`, and turns live answers (`answersAutomatically`) and Baruch's own briefing (`writesBriefing`) on or off.
 - Before quitting: `CallSession.save()`, then `Recordings.stopAllForQuit()` if `Recordings.isActive`. macOS can keep recording for an app that skips this. `CallSession.secondsBehind` is how long the text still needs.
+
+## With only the microphone
+For people talking in one room, and for users who refuse the permission to record apps.
+- `CallSession.microphoneOnly` is nil when an app is recorded, and otherwise says why not: `.chosen`, or `.noPermission` when macOS doesn't allow it. It stays after the call. The saved call has `SavedCall.microphoneOnly`.
+- The call goes on until it is stopped. It follows the Mac's input device, and waits for one when there is none.
+- Everyone is on one microphone, so sides are told by voice. A line is the user's (`side == .me`, `isMe`) only when its voice is like the stored one. Every other line is `.them` and has a name: "Speaker 2", a name that was said, or "Someone" when its voice isn't known. That can change later in the call, as names do.
+- Without a stored voice (`HostSettings.myVoiceFile`) nobody is "Me", and the notes are told that any line may be the user's. Suggesting answers to the user's own questions would be worse than none, so answers come by themselves only for a voice that surely isn't the user's, after 20 seconds of it. `answerNow` always works.
+- A voice is never learned for the first time in this mode, because the one heard most may be anyone. It is learned in a call with an app.
 
 ## The assistant
 - `Assistant` (`BaruchNotes`) is what `CallNotes`, `Briefing` and `SpeakerNames` talk to: `account()`, `stream(_:)`, `run(_:)`, `prepare(_:)`, `stopWaiting()`, and `canLookUp` with `lookUpTools(timeout:)` for the briefing. `ClaudeCLI` is one.

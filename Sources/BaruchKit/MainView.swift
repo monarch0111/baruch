@@ -28,8 +28,9 @@ public struct MainView: View {
         } else {
             PreCallView(model.preCall, setup: $model.setup, actions: PreCallActions(
                 start: { Task { await model.pressStart() } }, refreshApps: { Task { await model.refresh() } },
-                improveHebrew: { model.showsHebrewSetup = true }, fix: { model.fix($0) }))
-                .task { if !model.isUnattended { await model.refresh() } }
+                improveHebrew: { model.showsHebrewSetup = true }, fix: { model.fix($0) },
+                startMicrophoneOnly: { Task { await model.startMicrophoneOnly() } }))
+                .task { if !model.isUnattended { await model.openSetup() } }
                 .task { if !model.isUnattended { await model.watchApps() } }
                 // Coming back from System Settings or Terminal, where things get fixed.
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in

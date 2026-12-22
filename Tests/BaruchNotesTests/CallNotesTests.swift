@@ -116,6 +116,33 @@ struct CallNotesTests {
         #expect(fake.runs == 1)
     }
 
+    @Test func aQuestionThatMayBeTheUsersOwnGetsNoAnswer() async throws {
+        let fake = try FakeClaude(FakeClaude.result("In May."))
+        let call = CallNotes(assistant: fake.cli, configuration: .init(language: .english, microphoneOnly: true))
+        func room(_ text: String, _ name: String, at second: Double) -> TranscriptLine {
+            .init(speaker: .them, time: Date(timeIntervalSince1970: second), text: text, name: name)
+        }
+        call.add(room("When do you ship?", TranscriptLine.someone, at: 1), mayBeUser: true)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(call.answers.isEmpty && fake.runs == 0)
+        call.add(room("What does it cost to run?", "Dana", at: 2))
+        #expect(await eventually { call.answers.last?.state == .done })
+        #expect(call.answers.map(\.question) == ["What does it cost to run?"])
+        #expect(fake.saved("input").contains("Them (Dana): What does it cost to run?"))
+    }
+
+    @Test func aVoiceRecognizedLaterBecomesTheUsers() async throws {
+        let fake = try FakeClaude(notesReply)
+        let call = CallNotes(assistant: fake.cli, configuration: .init(language: .english, microphoneOnly: true))
+        let mine = TranscriptLine(speaker: .them, time: Date(timeIntervalSince1970: 1), text: "I will send it", name: TranscriptLine.someone)
+        let other = TranscriptLine(speaker: .them, time: Date(timeIntervalSince1970: 2), text: "Thanks", name: TranscriptLine.someone)
+        call.add(mine, mayBeUser: true)
+        call.add(other, mayBeUser: true)
+        call.name([other.id: "Dana"])
+        await call.updateNotes()
+        #expect(fake.saved("input").contains("] Me: I will send it") && fake.saved("input").contains("] Them (Dana): Thanks"))
+    }
+
     @Test func falseAlarmNeverShows() async throws {
         let fake = try FakeClaude("\(FakeClaude.delta("[sk"))\n\(FakeClaude.delta("ip]"))\nsleep 0.2\n\(FakeClaude.result("[skip]"))")
         let call = call(fake)

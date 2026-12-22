@@ -5,8 +5,9 @@ import BaruchUI
 
 /// Unattended run for tests:
 /// Baruch -test-app <bundle id> -test-language hebrew -test-mic me.wav -test-start-file start.txt -test-seconds 30 -test-output out.txt
-/// -test-restart YES makes a short first call. -test-exit quit|term|kill ends Baruch while its recording is starting,
-/// -test-exit-delay <ms> after that began.
+/// -test-app microphone hears -test-mic and no app, as with "Microphone only".
+/// -test-restart YES makes a short first call. -test-cancel <ms> first starts a call and gives it up that long after.
+/// -test-exit quit|term|kill ends Baruch while its recording is starting, -test-exit-delay <ms> after that began.
 /// -test-name, -test-participants "A, B" and -test-background are what the user would fill in before the call.
 /// -test-my-voice <file> is the user's stored voice, to test telling people in the room apart (see MyVoice).
 /// -test-side left|right sends the window to that side of the screen.
@@ -24,6 +25,7 @@ enum AutomatedRun {
         guard let app = options.string(forKey: "test-app"), let output = options.string(forKey: "test-output"),
               let microphone = options.string(forKey: "test-mic") else { return }
         session.appID = app
+        session.usesOnlyMicrophone = app == "microphone"
         session.language = CallLanguage(rawValue: options.string(forKey: "test-language") ?? "") ?? .english
         session.usesMicrophone = false
         session.myVoiceFile = options.string(forKey: "test-my-voice").map { URL(fileURLWithPath: $0) }
@@ -32,12 +34,19 @@ enum AutomatedRun {
         session.participants = (options.string(forKey: "test-participants") ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
         session.background = options.string(forKey: "test-background") ?? ""
         if let way = options.string(forKey: "test-exit") { exitWhileStarting(way, delay: options.integer(forKey: "test-exit-delay")) }
+        var warnings: [String] = []
+        if options.object(forKey: "test-cancel") != nil {
+            async let start: Void = session.start()
+            try? await Task.sleep(for: .milliseconds(options.integer(forKey: "test-cancel")))
+            await session.stop()
+            await start
+            if Recordings.isActive || session.state != .idle { warnings.append("The cancelled call left something running.") }
+        }
         if options.bool(forKey: "test-restart") {  // A short first call, to prove a second one works.
             await session.start()
             try? await Task.sleep(for: .seconds(3))
             await session.stop()
         }
-        var warnings: [String] = []
         await session.start()
         if session.state == .listening {
             let begin = Date().addingTimeInterval(2)

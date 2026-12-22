@@ -52,6 +52,9 @@ public struct SavedCall: Codable, Equatable, Identifiable, Sendable {
     public var notes = Notes()
     /// Nil until the final notes are written, which can also happen long after the call.
     public var final: Final?
+    /// Only the microphone was heard. Then `isMe` is true only for lines in the user's own voice, and every other line has a
+    /// name. Missing in calls that recorded an app.
+    public var microphoneOnly: Bool?
 }
 
 // MARK: From and to BaruchNotes
@@ -69,8 +72,14 @@ extension SavedCall.Final {
 }
 
 extension SavedCall {
-    static func title(app: String, participants: [String]) -> String {
-        participants.isEmpty ? String(localized: "\(app) call") : String(localized: "Call with \(participants.formatted())")
+    /// What a call is called until its notes name it.
+    var firstTitle: String { Self.title(app: appName, participants: participants, microphoneOnly: microphoneOnly == true) }
+
+    static func title(app: String, participants: [String], microphoneOnly: Bool = false) -> String {
+        if microphoneOnly {
+            return participants.isEmpty ? String(localized: "Conversation") : String(localized: "Conversation with \(participants.formatted())")
+        }
+        return participants.isEmpty ? String(localized: "\(app) call") : String(localized: "Call with \(participants.formatted())")
     }
 
     /// The transcript as it is shown: misheard words put right, and one side's lines joined until it pauses.
@@ -88,7 +97,8 @@ extension SavedCall {
     }
 
     var notesConfiguration: CallNotes.Configuration {
-        .init(language: isHebrew ? .hebrew : .english, background: background, userName: userName, participants: participants)
+        .init(language: isHebrew ? .hebrew : .english, background: background, userName: userName, participants: participants,
+              microphoneOnly: microphoneOnly == true)
     }
 
     var linesForNotes: [TranscriptLine] {

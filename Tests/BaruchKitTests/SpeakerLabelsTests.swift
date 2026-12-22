@@ -155,4 +155,33 @@ struct SpeakerLabelsTests {
         #expect(label(.them, nil).key == nil)
         #expect(TranscriptLine(speaker: .me, time: Date(), text: "", name: "Dana").label == "In the room (Dana)")
     }
+
+    @Test func withOnlyTheMicrophoneNobodyIsMeByDefault() {
+        let someone = TranscriptLine.someone
+        // The user's voice isn't known: one voice may be anybody, two get numbers.
+        var labels = SpeakerLabels(lines: [line(.me, 1), line(.me, nil)], mine: [voice(1, [1, 0, 0], 90)], microphoneOnly: true)
+        #expect(shown(labels) == [someone, someone])
+        labels.lines.append(line(.me, 2))
+        #expect(shown(labels) == ["Speaker 2", someone, "Speaker 3"])
+        #expect(labels.roomVoices.isEmpty)  // Either may be the user.
+        labels.spoken = [Key(side: .me, voice: 2): "Dana"]
+        #expect(shown(labels) == ["Speaker 2", someone, "Dana"])
+    }
+
+    @Test func withOnlyTheMicrophoneTheStoredVoiceIsMe() {
+        let someone = TranscriptLine.someone
+        var labels = SpeakerLabels(lines: [line(.me, 1), line(.me, 2), line(.me, 3), line(.me, nil)],
+                                   mine: [voice(1, [1, 0, 0], 40), voice(2, [0, 1, 0], 30), voice(3, [0, 0, 1], 5)],
+                                   myVoice: [1, 0, 0], microphoneOnly: true)
+        #expect(shown(labels) == [nil, "Speaker 2", "Speaker 3", someone])
+        #expect(labels.roomVoices == [2])  // Voice 3 is too short to be sure it isn't the user.
+
+        // Someone else is known not to be the user before the user has said a word.
+        labels = SpeakerLabels(lines: [line(.me, 2)], mine: [voice(2, [0, 1, 0], 30)], myVoice: [1, 0, 0], microphoneOnly: true)
+        #expect(shown(labels) == ["Speaker 2"] && labels.roomVoices == [2])
+
+        // Not alike enough to be sure, so neither the user nor someone else.
+        labels.mine = [voice(2, [0.55, 0.835, 0], 40)]
+        #expect(shown(labels) == [someone] && labels.roomVoices.isEmpty)
+    }
 }

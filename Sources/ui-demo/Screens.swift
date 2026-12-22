@@ -26,6 +26,8 @@ struct Screen: Identifiable {
         Screen("1-before-call-waiting", 360, 720) { pre(PreCall(apps: Samples.apps, account: Samples.account, isWaiting: true), CallSetup(userName: "Dana")) },
         Screen("1-before-call-starting", 620, 720) { pre(PreCall(apps: Samples.apps, account: Samples.account, isStarting: true), CallSetup(appID: "chrome", userName: "Dana")) },
 
+        Screen("1-before-call-microphone", 620, 720) { pre(PreCall(apps: Samples.apps, automaticApp: .init(id: "chrome", reason: .microphone), account: Samples.account, problems: [.screenRecordingPermission]), CallSetup(microphoneOnly: true, userName: "Dana")) },
+
         // 2. During a call
         live("2-live-answer", Samples.live(sharing: "s1")),
         live("2-live-waiting", Samples.live(answers: [], notes: LiveNotes())),
@@ -46,6 +48,10 @@ struct Screen: Identifiable {
         live("2-live-answers-off", Samples.edited(Samples.live()) { $0.answersAutomatically = false }),
         live("2-live-updating", Samples.edited(Samples.live()) { $0.isUpdatingNotes = true }),
         live("2-live-no-sound", Samples.live(answers: [], notes: LiveNotes(), problems: [.noSound("Google Chrome")], transcript: [])),
+        live("2-live-microphone", Samples.room(.chosen)),
+        live("2-live-microphone-transcript", Samples.room(.chosen), tab: .transcript),
+        live("2-live-microphone-no-permission", Samples.edited(Samples.room(.noPermission)) { $0.knowsUserVoice = false; $0.answers = [] }),
+        live("2-live-microphone-gone", Samples.edited(Samples.room(.chosen)) { $0.problems = [.noMicrophone] }),
         Screen("2-window-live", 1120, 760, chrome: true) { LiveWindowDemo(call: Samples.live()) },
         Screen("2-window-live-hebrew", 1120, 760, chrome: true) { LiveWindowDemo(call: Samples.live(.hebrew, setting: .hebrew)) },
         Screen("2-window-side", 360, 820, chrome: true) { LiveWindowDemo(call: Samples.live()) },
@@ -93,6 +99,7 @@ struct Screen: Identifiable {
 
         // 7. Problems
         Screen("7-problem-permissions", 620, 960) { pre(PreCall(apps: [], account: Samples.account, problems: [.screenRecordingPermission, .microphonePermission]), CallSetup()) },
+        Screen("7-problem-no-screen-permission", 620, 900) { pre(PreCall(apps: [], account: Samples.account, problems: [.screenRecordingPermission]), CallSetup(userName: "Dana")) },
         Screen("7-problem-claude-missing", 620, 840) { pre(PreCall(apps: Samples.apps, account: .notInstalled, problems: [.claudeNotInstalled]), CallSetup(appID: "chrome", userName: "Dana")) },
         Screen("7-problem-claude-logged-out", 620, 840) { pre(PreCall(apps: Samples.apps, account: .notLoggedIn, problems: [.claudeNotLoggedIn]), CallSetup(appID: "chrome", userName: "Dana")) },
         live("7-problem-usage-limit-live", Samples.live(problems: [.usageLimit(resets: Samples.day(0, 15, 0))])),
@@ -132,7 +139,7 @@ struct PreCallDemo: View {
     @State var setup: CallSetup
 
     var body: some View {
-        PreCallView(model, setup: $setup, actions: PreCallActions(start: {}, refreshApps: {}, improveHebrew: {}, fix: { _ in }))
+        PreCallView(model, setup: $setup, actions: PreCallActions(start: {}, refreshApps: {}, improveHebrew: {}, fix: { _ in }, startMicrophoneOnly: {}))
     }
 }
 

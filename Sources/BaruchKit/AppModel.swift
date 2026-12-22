@@ -59,6 +59,8 @@ public final class AppModel {
     @ObservationIgnored private var download: Task<Void, Never>?
 
     private enum Key {
+        /// Set once the user started without the permission to record apps, so opening the window doesn't ask for it again.
+        static let goesWithoutApps = "goesWithoutApps"
         static let app = "meetingApp", language = "language", userName = "userName", setupDone = "setupDone"
     }
     private var defaults: UserDefaults { HostSettings.defaults }
@@ -109,6 +111,9 @@ public final class AppModel {
     }
 
     // MARK: Before a call
+
+    /// When a new call comes on screen.
+    func openSetup() async { await refresh(mayAsk: !defaults.bool(forKey: Key.goesWithoutApps)) }
 
     /// Looks again at everything that can change outside the app. Without permission, listing the apps makes macOS ask for it,
     /// so `mayAsk` is false when nobody clicked anything; closing that question would otherwise bring it right back.
@@ -179,17 +184,19 @@ public final class AppModel {
 
     /// Starts a call as if the user filled in the form and pressed Start. What is nil stays as the user has it; an `app`
     /// (bundle ID) of nil is the one that seems to be on a call, and waits for one if there is none. Returns once the call
-    /// runs, failed (`session.error`) or was given up. Does nothing during a call.
-    public func start(app: String? = nil, language: LanguageSetting? = nil, participants: [String] = [], background: String = "",
+    /// runs, failed (`session.error`) or was given up. Does nothing during a call. With `microphoneOnly` it hears the
+    /// microphone and no app, for people in a room or a user who refused the permission to record apps, and doesn't wait.
+    public func start(app: String? = nil, microphoneOnly: Bool = false, language: LanguageSetting? = nil, participants: [String] = [], background: String = "",
                       userName: String? = nil) async {
         guard session.state == .idle else { return }
-        fill(app: app, language: language, participants: participants, background: background, userName: userName)
+        fill(app: app, microphoneOnly: microphoneOnly, language: language, participants: participants, background: background, userName: userName)
         if !isWaiting { await pressStart() }  // Otherwise the wait goes on with this setup.
     }
 
-    func fill(app: String?, language: LanguageSetting?, participants: [String], background: String, userName: String?) {
+    func fill(app: String?, microphoneOnly: Bool = false, language: LanguageSetting?, participants: [String], background: String, userName: String?) {
         var setup = setup
         setup.appID = app
+        setup.microphoneOnly = microphoneOnly
         if let language { setup.language = language }
         if let userName { setup.userName = userName }
         // "Levi, Dana" is one person.
@@ -199,7 +206,7 @@ public final class AppModel {
     }
 
     /// Ends the call, or the wait for one. Returns when the final notes are written or failed. A call that is still getting
-    /// ready can't be stopped yet.
+    /// ready is given up without a trace, which can take a few seconds.
     public func stop() async {
         isWaiting = false
         await session.stop()
@@ -211,21 +218,32 @@ public final class AppModel {
             isWaiting = false
             return
         }
-        guard let appID = setup.appID ?? automaticApp?.id else { return await startWithCall() }
+        let appID = setup.appID ?? automaticApp?.id
+        guard setup.microphoneOnly || appID != nil else { return await startWithCall() }
         notice = nil
         session.appID = appID
+        session.usesOnlyMicrophone = setup.microphoneOnly
         session.languageChoice = LanguageChoice(rawValue: setup.language.rawValue) ?? .automatic
         session.userName = setup.userName.trimmingCharacters(in: .whitespacesAndNewlines)
         session.participants = Self.names(in: setup.participants)
         session.background = setup.background.trimmingCharacters(in: .whitespacesAndNewlines)
         await session.start()
-        guard session.state == .listening, let id = session.callID else { return await refresh() }
+        guard session.state == .listening, let id = session.callID else { return await refresh(mayAsk: !setup.microphoneOnly) }
         selection = id
-        defaults.set(appID, forKey: Key.app)
+        if let reason = session.microphoneOnly { if reason == .noPermission { defaults.set(true, forKey: Key.goesWithoutApps) } }
+        else { defaults.set(appID, forKey: Key.app) }
         // The next call is about something else, maybe in another app.
         setup.appID = nil
+        setup.microphoneOnly = false
         setup.participants = ""
         setup.background = ""
+    }
+
+    /// The way on without the permission to record apps.
+    func startMicrophoneOnly() async {
+        isWaiting = false
+        setup.microphoneOnly = true
+        await pressStart()
     }
 
     /// Waits for an app to be on a call, then starts. Goes on when the window is closed.
@@ -235,7 +253,7 @@ public final class AppModel {
         while isWaiting, session.state == .idle {
             await findApp()
             // A single sound may be a notification, so that has to last until the next look.
-            let isCall = setup.appID != nil || automaticApp?.reason == .microphone || automaticApp != nil && automaticApp == heard
+            let isCall = setup.appID != nil || setup.microphoneOnly || automaticApp?.reason == .microphone || automaticApp != nil && automaticApp == heard
             if isWaiting, isCall {
                 isWaiting = false
                 return await pressStart()
@@ -262,7 +280,8 @@ public final class AppModel {
         }
     }
 
-    private var title: String { library.call(session.callID)?.title ?? (session.participants.isEmpty ? session.appName : String(localized: "Call with \(session.participants.formatted())")) }
+    private var title: String { library.call(session.callID)?.title ?? (session.participants.isEmpty ? session.appName
+        : SavedCall.title(app: session.appName, participants: session.participants, microphoneOnly: session.microphoneOnly != nil)) }
     private var clock: CallClock { CallClock(runningSince: session.began) }
 
     package var ongoing: OngoingCall? {
@@ -274,6 +293,7 @@ public final class AppModel {
         guard isLive else { return nil }
         var problems: [Problem] = []
         if session.silenceWarning != nil { problems.append(.noSound(session.appName)) }
+        if session.isMicrophoneMissing { problems.append(.noMicrophone) }
         if let error = session.error { problems.append(.other(error)) }
         if let error = session.notesError { problems.append(Problem(error, from: command)) }
         if let problem = library.problem { problems.append(.other(problem)) }
@@ -285,7 +305,7 @@ public final class AppModel {
             notes: notes.map { .init(followUps: $0.notes.followUps, summary: $0.notes.summary, decisions: $0.notes.decisions) } ?? .init(),
             notesUpdatedAt: session.notesUpdatedAt, isUpdatingNotes: notes?.isUpdatingNotes ?? false, hasClaude: notes != nil,
             transcript: session.transcript,
-            problems: problems, endsAt: session.endsAt,
+            problems: problems, microphoneOnly: session.microphoneOnly, knowsUserVoice: session.knowsUserVoice, endsAt: session.endsAt,
             catchingUp: CatchingUp(sound: session.backlog.sound, timeLeft: session.backlog.timeLeft, isOver: session.state == .stopping))
     }
 

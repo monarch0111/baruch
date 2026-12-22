@@ -12,10 +12,18 @@ public struct ProblemBanner: View {
     /// After the call there is nothing left to transcribe.
     var callEnded = false
     let onFix: @MainActor (Problem) -> Void
+    /// Goes on without the meeting's sound. Nil hides the button.
+    private var onMicrophoneOnly: (@MainActor () -> Void)?
 
     /// `onFix` should open the right System Settings page for permissions, and check again for everything else.
     public init(_ problem: Problem, compact: Bool = false, onFix: @escaping @MainActor (Problem) -> Void) {
         (self.problem, self.compact, self.onFix) = (problem, compact, onFix)
+    }
+
+    /// Before a call. `onMicrophoneOnly` is offered when only the meeting's sound is refused.
+    init(_ problem: Problem, onFix: @escaping @MainActor (Problem) -> Void, onMicrophoneOnly: (@MainActor () -> Void)?) {
+        self.init(problem, onFix: onFix)
+        if problem == .screenRecordingPermission { self.onMicrophoneOnly = onMicrophoneOnly }
     }
 
     init(afterCall problem: Problem, onFix: @escaping @MainActor (Problem) -> Void) {
@@ -35,7 +43,17 @@ public struct ProblemBanner: View {
                     .foregroundStyle(Theme.body)
                     .fixedSize(horizontal: false, vertical: true)
                 if let command, !compact { CommandRow(command: command).padding(.top, 2) }
-                if let fix, !compact { Button(fix) { onFix(problem) }.buttonStyle(PillButtonStyle()).padding(.top, 4) }
+                if onMicrophoneOnly != nil {
+                    Text("Or go on without it: the microphone alone hears you and the people in this room.")
+                        .font(.system(size: 12)).foregroundStyle(Theme.body).fixedSize(horizontal: false, vertical: true)
+                }
+                if !compact, fix != nil || onMicrophoneOnly != nil {
+                    HStack(spacing: 8) {
+                        if let fix { Button(fix) { onFix(problem) }.buttonStyle(PillButtonStyle()) }
+                        if let onMicrophoneOnly { Button("Start with the microphone only", action: onMicrophoneOnly).buttonStyle(PillButtonStyle()) }
+                    }
+                    .padding(.top, 4)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if let fix, compact { Button(fix) { onFix(problem) }.buttonStyle(PillButtonStyle()) }
@@ -50,7 +68,7 @@ public struct ProblemBanner: View {
     private var foreground: Color { isWarning ? Theme.amberText : Theme.redText }
     private var isWarning: Bool {
         switch problem {
-        case .usageLimit, .noSound: true
+        case .usageLimit, .noSound, .noMicrophone: true
         default: false
         }
     }
@@ -58,6 +76,7 @@ public struct ProblemBanner: View {
         switch problem {
         case .usageLimit: "clock.badge.exclamationmark"
         case .noSound: "speaker.slash.fill"
+        case .noMicrophone: "mic.slash.fill"
         default: "exclamationmark.triangle.fill"
         }
     }
@@ -71,6 +90,7 @@ public struct ProblemBanner: View {
         case .claudeNotLoggedIn: String(localized: "\(provider.label) isn't logged in")
         case .usageLimit: String(localized: "Assistant usage limit reached")
         case .noSound(let app): String(localized: "No sound from \(app) yet")
+        case .noMicrophone: String(localized: "No microphone")
         case .other: String(localized: "Something went wrong")
         }
     }
@@ -108,6 +128,7 @@ public struct ProblemBanner: View {
         case .usageLimit(nil):
             return callEnded ? String(localized: "The notes can be written when it resets.") : String(localized: "Still transcribing. Notes catch up when it resets.")
         case .noSound: return String(localized: "If someone is talking, check that the call or its browser tab isn't muted.")
+        case .noMicrophone: return String(localized: "Connect one, and \(name) goes on listening.")
         case .other(let text): return text
         }
     }
@@ -128,7 +149,7 @@ public struct ProblemBanner: View {
         switch problem {
         case .microphonePermission, .screenRecordingPermission: "Open Settings"
         case .claudeNotInstalled, .claudeNotLoggedIn: "Check again"
-        case .usageLimit, .noSound, .other: nil
+        case .usageLimit, .noSound, .noMicrophone, .other: nil
         }
     }
 }

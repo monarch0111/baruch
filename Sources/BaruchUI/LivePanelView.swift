@@ -58,6 +58,7 @@ public struct LivePanelView: View {
             header
             VStack(spacing: 0) {
                 answersSwitch
+                if let reason = call.microphoneOnly { microphoneOnly(reason).padding(.horizontal, 16).padding(.bottom, 10) }
                 ForEach(call.problems, id: \.self) {
                     ProblemBanner($0, compact: true, onFix: actions.fix).padding(.horizontal, 12).padding(.bottom, 10)
                 }
@@ -162,6 +163,28 @@ public struct LivePanelView: View {
             .padding(.horizontal, 16).padding(.bottom, 10)
     }
 
+    /// Stays all through the call, or it would look as if the others on a call said nothing.
+    private func microphoneOnly(_ reason: MicrophoneOnly) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: "mic.fill").font(.system(size: 11)).foregroundStyle(Theme.muted).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Only the microphone is heard").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.text)
+                Group {
+                    switch reason {
+                    case .chosen: Text("You chose this for people in one room. No app is recorded.")
+                    case .noPermission: Text("\(Brand.current.name) isn't allowed to record the sound of apps, so others on a call may be missing.")
+                    }
+                    if !call.knowsUserVoice, call.answersAutomatically, call.hasClaude {
+                        Text("\(Brand.current.name) doesn't know your voice yet, so answers only come when you ask for one.")
+                    }
+                }
+                .font(.system(size: 11)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
     private var menu: some View {
         Menu {
             Button("Answer what was just said", action: actions.answerNow).disabled(!canAsk)
@@ -223,7 +246,7 @@ public struct LivePanelView: View {
                 if tab == .transcript {
                     Text("Back to the summary").foregroundStyle(Theme.brandText)
                     Spacer()
-                    LevelMeters(active: call.status == .listening, levels: levels)
+                    LevelMeters(active: call.status == .listening, microphoneOnly: call.microphoneOnly != nil, levels: levels)
                 } else {
                     Text(line?.text ?? String(localized: "Nothing heard yet")).foregroundStyle(Theme.muted).lineLimit(1).truncationMode(.head)
                 }
@@ -244,12 +267,13 @@ public struct LivePanelView: View {
 
 private struct LevelMeters: View {
     let active: Bool
+    let microphoneOnly: Bool
     let levels: @MainActor () -> AudioLevels
 
     var body: some View {
         let now = active ? levels() : AudioLevels()
-        LevelMeter(side: .me, level: now.me)
-        LevelMeter(side: .them, level: now.them)
+        LevelMeter(side: .me, label: microphoneOnly ? String(localized: "Microphone") : Side.me.label, level: now.me)
+        if !microphoneOnly { LevelMeter(side: .them, label: Side.them.label, level: now.them) }
     }
 }
 

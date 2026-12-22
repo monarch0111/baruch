@@ -166,4 +166,48 @@ final class CallSessionTests {
         #expect(session.callID != first)
         await session.stop()
     }
+
+    @Test func withOnlyTheMicrophoneNothingIsCreditedToTheUserUnheard() async throws {
+        let (session, library) = try make()
+        let model = AppModel(session: session, library: library)
+        session.takesNotes = false
+        session.microphoneOnly = .noPermission
+        session.beginCall()
+        say("I will send the plan on Monday.", .me, in: session)
+        #expect(session.transcript.map(\.side) == [.them] && session.transcript.first?.speaker == TranscriptLine.someone)
+        #expect(model.liveCall?.microphoneOnly == .noPermission && model.liveCall?.knowsUserVoice == false)
+        #expect(session.silenceWarning == nil && session.endsAt == nil)
+        await session.stop()
+        #expect(session.microphoneOnly == .noPermission)  // A host can still see it afterwards.
+
+        let saved = try #require(await onDisk().first)
+        #expect(saved.microphoneOnly == true && saved.title == "Conversation" && saved.firstTitle == saved.title)
+        #expect(saved.transcript.map(\.isMe) == [false] && saved.markdown.contains("**\(TranscriptLine.someone)**"))
+        #expect(saved.linesForNotes.map(\.label) == ["Them (\(TranscriptLine.someone))"] && saved.notesConfiguration.microphoneOnly)
+    }
+
+    @Test func callsSavedBeforeMicrophoneOnlyStillLoad() throws {
+        let call = SavedCall(id: UUID(), title: "Zoom call", appName: "Zoom", began: Date(timeIntervalSince1970: 1), duration: 60, isHebrew: false)
+        let data = try JSONEncoder().encode(call)
+        #expect(!String(decoding: data, as: UTF8.self).contains("microphoneOnly"))
+        let loaded = try JSONDecoder().decode(SavedCall.self, from: data)
+        #expect(loaded == call && loaded.firstTitle == "Zoom call" && !loaded.notesConfiguration.microphoneOnly)
+    }
+
+    @Test func aCallThatIsGettingReadyCanBeGivenUp() async throws {
+        let (session, library) = try make()
+        let model = AppModel(session: session, library: library)
+        session.usesMicrophone = false
+        session.tellsVoicesApart = false
+        session.takesNotes = false
+        var began = false
+        model.events.began = { _ in began = true }
+        let start = Task { await model.start(microphoneOnly: true, language: .english) }
+        #expect(await eventually { session.state == .preparing })
+        await model.stop()
+        #expect(session.state == .idle && session.error == nil && session.callID == nil && !began)
+        await start.value
+        #expect(session.state == .idle && !Recordings.isActive && library.calls.isEmpty)
+        #expect(model.setup.microphoneOnly)  // What was filled in is still there.
+    }
 }

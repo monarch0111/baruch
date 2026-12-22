@@ -87,14 +87,14 @@ final class CallLibrary {
                 var configuration = call.notesConfiguration
                 configuration.answersAutomatically = false  // The questions in it were asked long ago.
                 notes = CallNotes(assistant: try await findAssistant(), configuration: configuration)
-                call.linesForNotes.forEach(notes.add)
+                call.linesForNotes.forEach { notes.add($0) }
             }
             let summary = try await notes.finish()
             // It may have been renamed or deleted in the meantime.
             guard var latest = self.call(id) else { return nil }
             latest.final = .init(summary)
             // Only over the name Baruch gave it, not one the user typed.
-            if let title = summary.title, latest.title == SavedCall.title(app: latest.appName, participants: latest.participants) { latest.title = title }
+            if let title = summary.title, latest.title == latest.firstTitle { latest.title = title }
             save(latest)
             onNotes(latest)
             return summary

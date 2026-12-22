@@ -138,6 +138,17 @@ import SwiftUI
                         shareSources: shareSources, sharingID: sharing, problems: problems)
     }
 
+    /// The same talk around a table: everyone is on the microphone.
+    static func room(_ reason: MicrophoneOnly) -> LiveCall {
+        edited(live()) {
+            $0.title = "Conversation with Maya and Tom"
+            $0.microphoneOnly = reason
+            for i in $0.transcript.indices where $0.transcript[i].side == .them {
+                $0.transcript[i].speaker = i == 3 ? "Someone" : i > 4 ? "Maya" : "Speaker 2"
+            }
+        }
+    }
+
     static let levels = AudioLevels(me: 0.002, them: 0.09)
 
     // MARK: After a call

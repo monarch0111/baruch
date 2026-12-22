@@ -54,12 +54,13 @@ struct ElapsedTime: View {
 /// Shows that sound is arriving from each side, so a muted mic or a wrong app is noticed early.
 struct LevelMeter: View {
     let side: Side
+    let label: String
     let level: Float
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: 5) {
-            Text(side.label).font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.muted)
+            Text(label).font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.muted)
             HStack(spacing: 2) {
                 ForEach(0..<4) { i in
                     Capsule()

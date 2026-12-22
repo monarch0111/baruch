@@ -9,7 +9,8 @@ public struct TranscriptLine: Identifiable, Equatable, Sendable, Codable {
     public enum Speaker: String, Sendable, Codable { case me = "Me", them = "Them" }
 
     public let id: UUID
-    public let speaker: Speaker
+    /// Can change during a call with only a microphone, once the voice is recognized.
+    public internal(set) var speaker: Speaker
     public let time: Date
     public let text: String
     /// Who said it, when Baruch could tell: on the other side, a name, or "Speaker 2" for a voice with no name yet. On
@@ -23,6 +24,9 @@ public struct TranscriptLine: Identifiable, Equatable, Sendable, Codable {
         self.text = text
         self.name = name
     }
+
+    /// The name of a line heard by the microphone alone when its voice isn't known. It may be the user's.
+    public static var someone: String { String(localized: "Someone") }
 
     /// "Me", "Them", "Them (Dana)", or "In the room (Dana)" for someone with the user.
     public var label: String {

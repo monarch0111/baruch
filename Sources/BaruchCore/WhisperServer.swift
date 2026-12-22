@@ -23,6 +23,7 @@ final class LazyWhisper: @unchecked Sendable {
 
     func stop() {
         let task = lock.withLock { stopped = true; return starting }
+        task?.cancel()  // It may still be waiting for the server.
         Task { (try? await task?.value)?.stop() }
     }
 }
@@ -44,9 +45,10 @@ final class WhisperServer: @unchecked Sendable {
         endpoint = URL(string: "http://127.0.0.1:\(port)")!
         process = Process()
         lifeline = Pipe()
-        // The shell ends the server when our end of the pipe closes, even if the app crashes.
+        // The shell ends the server when our end of the pipe closes, even if the app crashes, and ends itself when the
+        // server does, which is how `waitUntilReady` notices.
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
-        process.arguments = ["-c", "\"$@\" & server=$!; read _; kill $server", "sh",
+        process.arguments = ["-c", "exec 3<&0; \"$@\" 3<&- & server=$!; { read _ <&3; kill $server; } & wait $server; kill $!", "sh",
                              binary, "-m", model.path, "-l", language,
                              "--host", "127.0.0.1", "--port", String(port), "-sns"]
         // Another program the host starts must not keep the pipe open.
@@ -143,7 +145,7 @@ final class WhisperServer: @unchecked Sendable {
 
     private func waitUntilReady() async throws {
         let deadline = ContinuousClock.now + .seconds(60)
-        while ContinuousClock.now < deadline {
+        while process.isRunning, ContinuousClock.now < deadline {
             if let (_, response) = try? await URLSession.shared.data(from: endpoint),
                (response as? HTTPURLResponse)?.statusCode == 200 { return }
             try await Task.sleep(for: .milliseconds(200))

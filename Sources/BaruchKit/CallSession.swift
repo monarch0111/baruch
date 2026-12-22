@@ -25,10 +25,6 @@ struct Line: Identifiable {
     }
     /// Which of the voices on its side said it, when there was enough sound to tell.
     var voice: Int?
-
-    func forNotes(name: String?) -> BaruchNotes.TranscriptLine {
-        .init(id: id, speaker: speaker == .me ? .me : .them, time: time, text: text, name: name)
-    }
 }
 
 /// One call at a time, from the first sound to the final notes. `AppModel` starts and stops it.
@@ -57,6 +53,14 @@ public final class CallSession {
     /// What is spoken. Set by `start()` and, in an automatic call, whenever the language changes.
     package var language = CallLanguage.english { didSet { notes?.language = language == .hebrew ? .hebrew : .english } }
     package var appID: String?
+    /// Hears the microphone alone, whatever `appID` is. Set before `start()`.
+    package var usesOnlyMicrophone = false
+    /// Set when this call, or the last one, hears only the microphone, and says why. Nil when it records an app.
+    public internal(set) var microphoneOnly: MicrophoneOnly?
+    /// Whether the user can be told from others by voice, so with only the microphone their questions can be left alone.
+    var knowsUserVoice: Bool { myVoice != nil }
+    /// The Mac has no microphone right now, in a call that hears nothing else.
+    private(set) var isMicrophoneMissing = false
 
     /// Told to Claude along with the call. Set before `start()`.
     package var userName = ""
@@ -108,6 +112,9 @@ public final class CallSession {
 
     private var quitWatch: Task<Void, Never>?
     private var capture: CallCapture?
+    private var microphone: MicrophoneCapture?
+    /// A call that is getting ready: the work, which can be cancelled, and all of it with the tidying up after a failure.
+    private var starting: (work: Task<Void, any Error>, whole: Task<Void, Never>)?
     private var transcribers: [Speaker: any Transcriber] = [:]
     private var engine: TranscriptionEngine?
     /// Tells the other side's speakers apart. Nil when turned off.
@@ -167,7 +174,7 @@ public final class CallSession {
     }
 
     package func start() async {
-        guard state == .idle, let appID else { return }
+        guard state == .idle, usesOnlyMicrophone || appID != nil else { return }
         state = .preparing
         error = nil
         lines = []
@@ -191,70 +198,101 @@ public final class CallSession {
         heardThem = false
         lastSound = nil
         callEnd = CallEnd()
-        appName = NSRunningApplication.runningApplications(withBundleIdentifier: appID).first?.localizedName ?? String(localized: "Meeting")
-        do {
+        isMicrophoneMissing = false
+        microphoneOnly = usesOnlyMicrophone ? CGPreflightScreenCaptureAccess() ? .chosen : .noPermission : nil
+        let work = Task { try await prepare() }
+        let whole = Task {
+            do { try await work.value } catch {
+                await tearDown()
+                self.error = work.isCancelled ? nil : error.localizedDescription
+                state = .idle
+            }
+            starting = nil
+        }
+        starting = (work, whole)
+        await whole.value
+    }
+
+    /// Everything up to the first sound. A step that can't be interrupted is finished first when the call is cancelled.
+    private func prepare() async throws {
+        if microphoneOnly != nil {
+            appName = String(localized: "Microphone only")
+        } else if let appID {
+            appName = NSRunningApplication.runningApplications(withBundleIdentifier: appID).first?.localizedName ?? String(localized: "Meeting")
             guard CGPreflightScreenCaptureAccess() else { throw SessionError(Self.needsRecordingPermission) }
-            let hasMicrophone = usesMicrophone ? await AVCaptureDevice.requestAccess(for: .audio) : true
-            guard hasMicrophone else {
-                throw SessionError(String(localized: "\(productName) needs Microphone permission. Turn it on in System Settings > Privacy & Security."))
+        }
+        let hasMicrophone = usesMicrophone ? await AVCaptureDevice.requestAccess(for: .audio) : true
+        guard hasMicrophone else {
+            throw SessionError(String(localized: "\(productName) needs Microphone permission. Turn it on in System Settings > Privacy & Security."))
+        }
+        try Task.checkCancellation()
+        language = languageChoice.fixed ?? .english
+        let engine = try await TranscriptionEngine(choice: languageChoice) { [weak self] spoken in
+            Task { @MainActor in self?.language = spoken }
+        }
+        self.engine = engine
+        for speaker in microphoneOnly == nil ? [Speaker.me, .them] : [.me] {
+            try Task.checkCancellation()
+            transcribers[speaker] = try await engine.makeTranscriber { [weak self] update in
+                Task { @MainActor in self?.apply(update, from: speaker) }
             }
-            language = languageChoice.fixed ?? .english
-            let engine = try await TranscriptionEngine(choice: languageChoice) { [weak self] spoken in
-                Task { @MainActor in self?.language = spoken }
+        }
+        try Task.checkCancellation()
+        let sinks = transcribers
+        let voices = tellsVoicesApart && microphoneOnly == nil ? VoiceTracker() : nil
+        self.voices = voices
+        // From the speakers, the microphone hears the other side too. Clips it heard while they were loud are left out.
+        let theirSound = SoundTimeline()
+        let myVoices = tellsVoicesApart ? VoiceTracker { theirSound.share(from: $0, to: $1) > 0.5 } : nil
+        self.myVoices = myVoices
+        myVoice = tellsVoicesApart ? myVoiceFile.flatMap { MyVoice.load(from: $0) } : nil
+        let onAudio: @Sendable (Speaker, AVAudioPCMBuffer) -> Void = { [weak self] speaker, buffer in
+            let level = Self.rms(buffer)
+            if speaker == .them {
+                voices?.feed(buffer)
+                if level > 0.002 { theirSound.mark(Double(buffer.frameLength) / buffer.format.sampleRate) }
+            } else {
+                myVoices?.feed(buffer)
             }
-            self.engine = engine
-            for speaker in [Speaker.me, .them] {
-                transcribers[speaker] = try await engine.makeTranscriber { [weak self] update in
-                    Task { @MainActor in self?.apply(update, from: speaker) }
+            do { try sinks[speaker]?.feed(buffer) } catch {
+                let message = error.localizedDescription
+                Task { @MainActor in self?.error = String(localized: "Transcription problem: \(message)") }
+            }
+            Task { @MainActor in
+                self?.level[speaker] = level
+                if speaker == .them, level > 0.0005 {
+                    self?.lastSound = Date()
+                    self?.heardSound()
                 }
             }
-            let sinks = transcribers
-            let voices = tellsVoicesApart ? VoiceTracker() : nil
-            self.voices = voices
-            // From the speakers, the microphone hears the other side too. Clips it heard while they were loud are left out.
-            let theirSound = SoundTimeline()
-            let myVoices = tellsVoicesApart ? VoiceTracker { theirSound.share(from: $0, to: $1) > 0.5 } : nil
-            self.myVoices = myVoices
-            myVoice = tellsVoicesApart ? myVoiceFile.flatMap { MyVoice.load(from: $0) } : nil
-            let capture = CallCapture(
-                onAudio: { [weak self] speaker, buffer in
-                    let level = Self.rms(buffer)
-                    if speaker == .them {
-                        voices?.feed(buffer)
-                        if level > 0.002 { theirSound.mark(Double(buffer.frameLength) / buffer.format.sampleRate) }
-                    } else {
-                        myVoices?.feed(buffer)
-                    }
-                    do { try sinks[speaker]?.feed(buffer) } catch {
-                        let message = error.localizedDescription
-                        Task { @MainActor in self?.error = String(localized: "Transcription problem: \(message)") }
-                    }
-                    Task { @MainActor in
-                        self?.level[speaker] = level
-                        if speaker == .them, level > 0.0005 {
-                            self?.lastSound = Date()
-                            self?.heardSound()
-                        }
-                    }
-                },
-                onStop: { [weak self] error in
-                    let message = error.localizedDescription
-                    Task { @MainActor in
-                        self?.error = String(localized: "Recording stopped: \(message)")
-                        await self?.stop()
-                    }
-                })
-            self.capture = capture
-            let recorded = try await capture.start(appID: appID, useMicrophone: usesMicrophone)
-            if !recorded.appName.isEmpty { appName = recorded.appName }
-            beginCall()
-            watchForEnd(of: recorded.processes)
-            if tellsVoicesApart { watchTiles(of: appID) }
-        } catch {
-            await tearDown()
-            self.error = error.localizedDescription
-            state = .idle
         }
+        if microphoneOnly != nil {
+            if usesMicrophone {
+                let microphone = MicrophoneCapture(onAudio: { onAudio(.me, $0) }, onMissing: { [weak self] isMissing in
+                    Task { @MainActor in self?.isMicrophoneMissing = isMissing }
+                })
+                self.microphone = microphone
+                try await microphone.start()
+                try Task.checkCancellation()
+            }
+            return beginCall()
+        }
+        guard let appID else { return }
+        let capture = CallCapture(onAudio: onAudio, onStop: { [weak self] error in
+            let message = error.localizedDescription
+            Task { @MainActor in
+                guard let self, self.state == .listening else { return }  // Before that, starting fails by itself.
+                self.error = String(localized: "Recording stopped: \(message)")
+                await self.stop()
+            }
+        })
+        self.capture = capture
+        let recorded = try await capture.start(appID: appID, useMicrophone: usesMicrophone)
+        try Task.checkCancellation()
+        if !recorded.appName.isEmpty { appName = recorded.appName }
+        beginCall()
+        watchForEnd(of: recorded.processes)
+        if tellsVoicesApart { watchTiles(of: appID) }
     }
 
     /// Everything that follows once sound is coming in. Tests call it directly, to run a call without recording.
@@ -267,7 +305,14 @@ public final class CallSession {
         onBegin()
     }
 
+    /// Ends the call, or gives up one that is still getting ready. That one leaves nothing behind, and `state` is `idle` when
+    /// this returns. macOS has to finish starting a recording before it can end it, so it can take a few seconds.
     package func stop() async {
+        if state == .preparing, let starting {
+            starting.work.cancel()
+            await capture?.stop()
+            return await starting.whole.value
+        }
         guard state == .listening else { return }
         state = .stopping
         let awake = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Writing down the rest of a call")
@@ -309,8 +354,13 @@ public final class CallSession {
     public var transcript: [BaruchUI.TranscriptLine] { lines.map(shown) }
 
     func shown(_ line: Line) -> BaruchUI.TranscriptLine {
-        .init(id: line.id, side: line.speaker == .me ? .me : .them, time: line.time, text: line.text, isFinal: line.isFinal,
+        .init(id: line.id, side: side(of: line) == .me ? .me : .them, time: line.time, text: line.text, isFinal: line.isFinal,
               speaker: speakerNames[line.id])
+    }
+
+    /// Whose line it is. With only the microphone, that is told by voice: lines without a name are the user's.
+    private func side(of line: Line) -> Speaker {
+        microphoneOnly == nil ? line.speaker : speakerNames[line.id] == nil ? .me : .them
     }
 
     /// Background that wasn't ready when the call began. Answers and notes use it from now on, and it is saved with the
@@ -351,12 +401,13 @@ public final class CallSession {
         guard state != .idle, let callID, let began, !lines.isEmpty else { return }
         let old = library.call(callID)
         var call = old ?? SavedCall(
-            id: callID, title: SavedCall.title(app: appName, participants: participants), appName: appName, began: began,
-            duration: 0, isHebrew: language == .hebrew, userName: userName, participants: participants, background: background)
+            id: callID, title: SavedCall.title(app: appName, participants: participants, microphoneOnly: microphoneOnly != nil), appName: appName, began: began,
+            duration: 0, isHebrew: language == .hebrew, userName: userName, participants: participants, background: background,
+            microphoneOnly: microphoneOnly == nil ? nil : true)
         call.isHebrew = language == .hebrew
         call.background = background
         let names = speakerNames
-        call.transcript = lines.map { .init(id: $0.id, isMe: $0.speaker == .me, time: $0.time, text: $0.text, name: names[$0.id]) }
+        call.transcript = lines.map { .init(id: $0.id, isMe: side(of: $0) == .me, time: $0.time, text: $0.text, name: names[$0.id]) }
         if let notes { call.notes = .init(notes.notes) }
         guard call != old || state == .stopping else { return }
         call.duration = Date().timeIntervalSince(began)
@@ -374,11 +425,11 @@ public final class CallSession {
                 let call = CallNotes(assistant: assistant, configuration: .init(
                     language: language, background: background, userName: userName, participants: participants,
                     interval: .seconds(60), answersAutomatically: answersAutomatically, keepsClaudeReady: true,
-                    answersWithin: 60))
+                    answersWithin: 60, microphoneOnly: microphoneOnly != nil))
                 self.assistant = assistant
                 watchNotes(of: call)
-                for line in lines where line.isFinal { call.add(line.forNotes(name: speakerNames[line.id])) }
                 notes = call
+                for line in lines where line.isFinal && !heldBack.contains(line.id) { note(line) }
                 call.start()
                 if writesBriefing, assistant.canLookUp { startBriefing(using: assistant, for: call, language: language) }
                 // The first summary shouldn't take the whole interval.
@@ -418,7 +469,7 @@ public final class CallSession {
     package var plainText: String {
         let shown = speakerNames
         return lines.map { line in
-            let who = shown[line.id].map { line.speaker == .me ? "\($0) (in the room)" : $0 } ?? line.speaker.rawValue
+            let who = shown[line.id].map { side(of: line) == .me ? "\($0) (in the room)" : $0 } ?? side(of: line).rawValue
             return "[\(line.time.formatted(date: .omitted, time: .standard))] \(who): \(line.text)"
         }
             .joined(separator: "\n")
@@ -480,7 +531,8 @@ public final class CallSession {
     private var labels: SpeakerLabels {
         SpeakerLabels(
             lines: lines.map { .init(id: $0.id, side: $0.speaker == .me ? .me : .them, voice: $0.voice, seen: seenNames[$0.id] ?? [:]) },
-            them: heardVoices[.them] ?? [], mine: heardVoices[.me] ?? [], myVoice: myVoice?.voice, spoken: spokenNames, numbers: voiceNumbers)
+            them: heardVoices[.them] ?? [], mine: heardVoices[.me] ?? [], myVoice: myVoice?.voice, spoken: spokenNames, numbers: voiceNumbers,
+            microphoneOnly: microphoneOnly != nil)
     }
 
     /// Who said each line, for lines that aren't plain "Me" or "Them". Worked out every two seconds, not on every redraw.
@@ -496,8 +548,8 @@ public final class CallSession {
     /// The finished lines with a label per voice, for finding names in what was said.
     private func labeledLines(room: Set<Int>) -> [SpokenNames.Labeled] {
         lines.filter(\.isFinal).map { line in
-            let side: SpeakerLabels.Side = line.speaker == .me ? .me : .them
-            return .init(key: line.voice.map { .init(side: side, voice: $0) },
+            let side: SpeakerLabels.Side = side(of: line) == .me ? .me : .them
+            return .init(key: line.voice.map { .init(side: line.speaker == .me ? .me : .them, voice: $0) },
                          isInRoom: side == .me && line.voice.map(room.contains) == true,
                          time: line.time, text: line.text, side: side)
         }
@@ -533,7 +585,10 @@ public final class CallSession {
         updateNames()
         shareNames()
         guard var call = library.call(id) else { return }
-        for i in call.transcript.indices { call.transcript[i].name = speakerNames[call.transcript[i].id] }
+        for i in call.transcript.indices {
+            call.transcript[i].name = speakerNames[call.transcript[i].id]
+            if microphoneOnly != nil { call.transcript[i].isMe = call.transcript[i].name == nil }
+        }
         library.save(call)
     }
 
@@ -600,6 +655,8 @@ public final class CallSession {
         microphonePlayback = nil
         await capture?.stop()
         capture = nil
+        await microphone?.stop()
+        microphone = nil
         for transcriber in transcribers.values {
             // Apple's engine never finishes if it got no audio at all, for example when the recording failed to start.
             if let silence = Self.silence { try? transcriber.feed(silence) }
@@ -617,7 +674,8 @@ public final class CallSession {
         tiles = nil
         updateNames()
         // Tests play a file as the user, which must not be learned as their voice.
-        if usesMicrophone, tellsVoicesApart, let myVoiceFile, let mine = heardVoices[.me],
+        // Nor is a voice learned from the microphone alone, where the one heard most may be anyone. What is known gets better.
+        if usesMicrophone, tellsVoicesApart, microphoneOnly == nil || myVoice != nil, let myVoiceFile, let mine = heardVoices[.me],
            let learned = MyVoice.learned(from: mine, known: myVoice), learned != myVoice {
             try? learned.save(to: myVoiceFile)
         }
@@ -654,6 +712,7 @@ public final class CallSession {
     /// Puts a line after those that began before it.
     private func insert(_ line: Line) {
         lines.insert(line, at: lines.lastIndex { $0.time <= line.time }.map { $0 + 1 } ?? 0)
+        if microphoneOnly != nil, speakerNames[line.id] == nil { speakerNames[line.id] = TranscriptLine.someone }  // Until its voice is known.
     }
 
     /// Hands on a finished line. The microphone can hear the other side from the speakers, a moment before or after
@@ -663,9 +722,19 @@ public final class CallSession {
         guard !isEcho(line) else { return lines.removeAll { $0.id == line.id } }
         heldBack.insert(line.id)
         Task { [weak self] in
-            try? await Task.sleep(for: .seconds(3))
+            let end = ContinuousClock.now + .seconds(3)
+            // With only the microphone there are no echoes, and the line waits for its voice instead.
+            while ContinuousClock.now < end, self?.isVoiceKnown(line.id) != true { try? await Task.sleep(for: .milliseconds(300)) }
             self?.release(line.id)
         }
+    }
+
+    private func isVoiceKnown(_ id: Line.ID) -> Bool {
+        guard microphoneOnly != nil else { return false }
+        nameVoices()
+        guard lines.first(where: { $0.id == id })?.voice != nil else { return false }
+        updateNames()
+        return true
     }
 
     private func release(_ id: Line.ID) {
@@ -675,8 +744,16 @@ public final class CallSession {
 
     /// To Claude and the host.
     private func handOn(_ line: Line) {
-        notes?.add(line.forNotes(name: speakerNames[line.id]))
+        note(line)
         onLine(line)
+    }
+
+    private func note(_ line: Line) {
+        let side = side(of: line)
+        // Nobody needs an answer to their own question, so with only the microphone it takes a voice that isn't the user's.
+        let mayBeUser = microphoneOnly != nil && side == .them && !(line.voice.map(labels.roomVoices.contains) ?? false)
+        notes?.add(.init(id: line.id, speaker: side == .me ? .me : .them, time: line.time, text: line.text, name: speakerNames[line.id]),
+                   mayBeUser: mayBeUser)
     }
 
     private func isEcho(_ line: Line) -> Bool {

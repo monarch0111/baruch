@@ -1,12 +1,14 @@
 import SwiftUI
 
 public struct PreCallActions {
-    var start, refreshApps, improveHebrew: @MainActor () -> Void
+    var start, refreshApps, improveHebrew, startMicrophoneOnly: @MainActor () -> Void
     var fix: @MainActor (Problem) -> Void
 
     public init(start: @escaping @MainActor () -> Void, refreshApps: @escaping @MainActor () -> Void,
-                improveHebrew: @escaping @MainActor () -> Void, fix: @escaping @MainActor (Problem) -> Void) {
+                improveHebrew: @escaping @MainActor () -> Void, fix: @escaping @MainActor (Problem) -> Void,
+                startMicrophoneOnly: @escaping @MainActor () -> Void) {
         (self.start, self.refreshApps, self.improveHebrew, self.fix) = (start, refreshApps, improveHebrew, fix)
+        self.startMicrophoneOnly = startMicrophoneOnly
     }
 }
 
@@ -27,7 +29,7 @@ public struct PreCallView: View {
         ScrollView {
             VStack(spacing: 16) {
                 header.padding(.bottom, 4)
-                ForEach(model.problems, id: \.self) { ProblemBanner($0, onFix: actions.fix) }
+                ForEach(problems, id: \.self) { ProblemBanner($0, onFix: actions.fix, onMicrophoneOnly: canStartMicrophoneOnly ? actions.startMicrophoneOnly : nil) }
                 form
                 startButton
             }
@@ -124,30 +126,38 @@ public struct PreCallView: View {
             .accessibilityHidden(true)
             Spacer(minLength: 0)
             Menu {
-                Picker("Meeting app", selection: appSelection) {
-                    Text("Automatic").tag(MeetingApp.ID?.none)
+                Picker("Meeting app", selection: source) {
+                    Text("Automatic").tag(Source.automatic)
+                    Label("Microphone only", systemImage: "mic").labelStyle(.titleAndIcon).tag(Source.microphone)
                     Divider()
                     ForEach(model.apps) { app in
                         Label { Text(app.name) } icon: { app.icon.map { Image(nsImage: $0.resized(to: 16)) } }
                             .labelStyle(.titleAndIcon)
-                            .tag(Optional(app.id))
+                            .tag(Source.app(app.id))
                     }
                 }
                 .pickerStyle(.inline).labelsHidden()
                 Divider()
                 Button("Refresh This List", action: actions.refreshApps)
             } label: {
-                Label { Text(selectedApp?.name ?? String(localized: "Automatic")) } icon: { selectedApp?.icon.map { Image(nsImage: $0.resized(to: 16)) } }
+                Label { Text(sourceName) } icon: {
+                    if setup.microphoneOnly { Image(systemName: "mic") } else { selectedApp?.icon.map { Image(nsImage: $0.resized(to: 16)) } }
+                }
                     .labelStyle(.titleAndIcon)
             }
             .fixedSize()
-            .accessibilityLabel("Meeting app").accessibilityValue(Text(verbatim: "\(selectedApp?.name ?? String(localized: "Automatic")). \(appReason)"))
+            .accessibilityLabel("Meeting app").accessibilityValue(Text(verbatim: "\(sourceName). \(appReason)"))
         }
         .padding(.horizontal, 16).padding(.vertical, 8)
         .frame(minHeight: 46)
     }
 
+    private var sourceName: String {
+        setup.microphoneOnly ? String(localized: "Microphone only") : selectedApp?.name ?? String(localized: "Automatic")
+    }
+
     private var appReason: String {
+        if setup.microphoneOnly { return String(localized: "People in this room") }
         if setup.appID != nil, selectedApp != nil { return String(localized: "Your choice") }
         return switch selectedApp == nil ? nil : model.automaticApp?.reason {
         case .microphone: String(localized: "Using the microphone now")
@@ -218,16 +228,23 @@ public struct PreCallView: View {
         .disabled(!canStart)
     }
 
-    private var selectedApp: MeetingApp? { model.apps.first { $0.id == setup.appID ?? model.automaticApp?.id } }
+    private var selectedApp: MeetingApp? { setup.microphoneOnly ? nil : model.apps.first { $0.id == setup.appID ?? model.automaticApp?.id } }
     private var hasClaude: Bool { model.account != .notInstalled && model.account != .notLoggedIn }
     private var canStart: Bool {
-        !model.isStarting && !model.problems.contains(.microphonePermission) && !model.problems.contains(.screenRecordingPermission)
+        canStartMicrophoneOnly && !problems.contains(.screenRecordingPermission)
     }
+    private var canStartMicrophoneOnly: Bool { !model.isStarting && !model.problems.contains(.microphonePermission) }
+
+    /// The microphone alone needs no permission to record apps.
+    private var problems: [Problem] { setup.microphoneOnly ? model.problems.filter { $0 != .screenRecordingPermission } : model.problems }
+
+    private enum Source: Hashable { case automatic, microphone, app(MeetingApp.ID) }
 
     /// A window belongs to its app, so changing the app clears it.
-    private var appSelection: Binding<MeetingApp.ID?> {
-        Binding { setup.appID } set: {
-            setup.appID = $0
+    private var source: Binding<Source> {
+        Binding { setup.microphoneOnly ? .microphone : setup.appID.map(Source.app) ?? .automatic } set: {
+            setup.microphoneOnly = $0 == .microphone
+            setup.appID = if case .app(let id) = $0 { id } else { nil }
             setup.windowID = nil
         }
     }

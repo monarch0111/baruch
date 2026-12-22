@@ -68,4 +68,31 @@ import Testing
             }
         }
     }
+
+    @Test func aServerThatExitsAtOnceIsReportedAtOnce() async throws {
+        defer { Engines.files = .init(); try? FileManager.default.removeItem(at: folder) }
+        Engines.configure(modelFolder: folder, whisperServer: try program("whisper-server", "exit 1"))
+        let start = ContinuousClock.now
+        await #expect(throws: TranscriberError.self) { _ = try await WhisperServer.start(language: "he", model: HebrewModel.fileURL) }
+        #expect(ContinuousClock.now - start < .seconds(10))
+    }
+
+    @Test func givingUpEndsAServerThatIsStillStarting() async throws {
+        defer { Engines.files = .init(); try? FileManager.default.removeItem(at: folder) }
+        let pidFile = folder.appending(path: "pid")
+        Engines.configure(modelFolder: folder, whisperServer: try program("whisper-server", #"echo $$ > "${0%/*}/pid"; exec sleep 50"#))
+        try Data().write(to: HebrewModel.fileURL)
+        let engine = Task { try await TranscriptionEngine(choice: .hebrew) }
+        var pid: pid_t?
+        for _ in 0..<100 where pid == nil {
+            try await Task.sleep(for: .milliseconds(50))
+            pid = (try? String(contentsOf: pidFile, encoding: .utf8)).flatMap { pid_t($0.trimmingCharacters(in: .newlines)) }
+        }
+        let server = try #require(pid), start = ContinuousClock.now
+        engine.cancel()
+        await #expect(throws: (any Error).self) { _ = try await engine.value }
+        for _ in 0..<50 where kill(server, 0) == 0 { try await Task.sleep(for: .milliseconds(100)) }
+        #expect(kill(server, 0) != 0)
+        #expect(ContinuousClock.now - start < .seconds(10))
+    }
 }

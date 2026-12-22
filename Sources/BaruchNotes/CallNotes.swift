@@ -20,10 +20,14 @@ public final class CallNotes {
         public var keepsClaudeReady: Bool
         /// Questions asked longer ago get no answer, because the talk has moved on. Nil answers them all.
         public var answersWithin: TimeInterval?
+        /// Only the microphone is heard: everyone but the user is "Them", with a name, which is `TranscriptLine.someone` for
+        /// a voice that may be the user's.
+        public var microphoneOnly: Bool
 
         public init(language: NotesLanguage, background: String = "", userName: String = "",
                     participants: [String] = [], interval: Duration = .seconds(120), answersAutomatically: Bool = true, keepsClaudeReady: Bool = false,
-                    answersWithin: TimeInterval? = nil) {
+                    answersWithin: TimeInterval? = nil, microphoneOnly: Bool = false) {
+            self.microphoneOnly = microphoneOnly
             self.answersWithin = answersWithin
             self.language = language
             self.background = background
@@ -71,6 +75,7 @@ public final class CallNotes {
         for i in lines.indices {
             let name = names[lines[i].id]
             if lines[i].name != name { lines[i].name = name }
+            if configuration.microphoneOnly { lines[i].speaker = name == nil ? .me : .them }
         }
     }
     private var linesInNotes: Set<UUID> = []
@@ -104,12 +109,13 @@ public final class CallNotes {
 
     private func getReady() {
         guard configuration.keepsClaudeReady, !isOver else { return }
-        if answersAutomatically { assistant.prepare(.init(instructions: Prompts.answerInstructions(configuration.language), prompt: "")) }
-        if followed != nil { assistant.prepare(.init(instructions: Prompts.hintsInstructions(configuration.language), prompt: "")) }
+        if answersAutomatically { assistant.prepare(.init(instructions: Prompts.answerInstructions(configuration.language, microphoneOnly: configuration.microphoneOnly), prompt: "")) }
+        if followed != nil { assistant.prepare(.init(instructions: Prompts.hintsInstructions(configuration.language, microphoneOnly: configuration.microphoneOnly), prompt: "")) }
     }
 
-    /// Adds a finished line. Lines may arrive slightly out of order.
-    public func add(_ line: TranscriptLine) {
+    /// Adds a finished line. Lines may arrive slightly out of order. A line that may be the user's own gets no answer by
+    /// itself, and doesn't count as a reply either.
+    public func add(_ line: TranscriptLine, mayBeUser: Bool = false) {
         guard !isOver, !line.text.isEmpty else { return }
         let index = lines.lastIndex { $0.time <= line.time }.map { $0 + 1 } ?? 0
         lines.insert(line, at: index)
@@ -117,7 +123,7 @@ public final class CallNotes {
         if line.speaker == .me {
             // Someone else in the room isn't the user replying.
             if line.name == nil { heardMe(line) }
-        } else {
+        } else if !mayBeUser {
             stepBack(after: line)
             if answersAutomatically { heardThem(line) }
         }
@@ -173,7 +179,7 @@ public final class CallNotes {
         let context = lines[..<start].suffix(4)
         let slide = slideIsInNotes ? nil : self.slide
         let request = AssistantRequest(
-            instructions: Prompts.notesInstructions(configuration.language),
+            instructions: Prompts.notesInstructions(configuration.language, microphoneOnly: configuration.microphoneOnly),
             prompt: Prompts.notesPrompt(background: configuration.background, userName: configuration.userName,
                                         participants: configuration.participants, previous: notes,
                                         context: Array(context), new: new, slide: slide),
@@ -205,7 +211,7 @@ public final class CallNotes {
         cancel()
         guard !lines.isEmpty else { return CallSummary() }
         var summary = try await decode(CallSummary.self, from: AssistantRequest(
-            instructions: Prompts.summaryInstructions(configuration.language),
+            instructions: Prompts.summaryInstructions(configuration.language, microphoneOnly: configuration.microphoneOnly),
             prompt: Prompts.summaryPrompt(background: configuration.background, userName: configuration.userName,
                                           participants: configuration.participants, transcript: lines, slides: slideTexts),
             jsonSchema: Prompts.summarySchema, effort: .high, timeout: .seconds(240)))
@@ -332,7 +338,7 @@ public final class CallNotes {
         var entry = start
         let id = entry.id
         let request = AssistantRequest(
-            instructions: Prompts.answerInstructions(configuration.language),
+            instructions: Prompts.answerInstructions(configuration.language, microphoneOnly: configuration.microphoneOnly),
             prompt: Prompts.answerPrompt(background: configuration.background, notes: notes, recent: recentLines(),
                                          slide: slide, question: entry.question, userName: configuration.userName,
                                          participants: configuration.participants,
@@ -460,7 +466,7 @@ public final class CallNotes {
         followed?.newWords = 0
         let asked = Date()
         let reply = try await assistant.run(AssistantRequest(
-            instructions: Prompts.hintsInstructions(configuration.language),
+            instructions: Prompts.hintsInstructions(configuration.language, microphoneOnly: configuration.microphoneOnly),
             prompt: Prompts.hintsPrompt(background: configuration.background, notes: notes, recent: recentLines(), slide: slide,
                                         question: answer.question, userName: configuration.userName,
                                         participants: configuration.participants, hints: answer.text),

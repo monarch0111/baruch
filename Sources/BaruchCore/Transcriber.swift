@@ -75,7 +75,8 @@ public final class TranscriptionEngine: Sendable {
         modelName = nil
         whisper = choice != .english && HebrewModel.isReady ? LazyWhisper(language: "he", model: HebrewModel.fileURL) : nil
         // An automatic call may never need Whisper, so it only takes the memory once someone speaks Hebrew.
-        if choice == .hebrew { _ = try await whisper?.server() }
+        guard choice == .hebrew, let whisper else { return }
+        _ = try await withTaskCancellationHandler { try await whisper.server() } onCancel: { whisper.stop() }
     }
 
     public convenience init(language: CallLanguage) async throws {

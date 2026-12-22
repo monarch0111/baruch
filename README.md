@@ -26,6 +26,12 @@ The first time, macOS asks for permission to use the microphone and to record th
 
 The build uses your Apple Development certificate if you have one, so macOS remembers those permissions between builds. Set `SIGN_IDENTITY` to choose another.
 
+## With only the microphone
+
+For people talking in one room, choose **Microphone only** under **Meeting app**. If you don't want to allow recording the screen and system audio, **Start with the microphone only** works without it, but on a call with headphones the others aren't heard. Listening goes on until you stop it.
+
+Baruch then tells people apart by voice alone. A line is "Me" only if Baruch knows your voice (see [Who is speaking](#who-is-speaking)); the rest are "Speaker 2", a name that was said, or "Someone". If it doesn't know your voice, nothing is credited to you by voice, and answers come only when you ask for one, because the question may have been yours.
+
 ## Notes and answers
 
 Choose **Claude Code** (default), **Codex CLI** or **Antigravity CLI** under **Notes and answers** before starting a call. Baruch remembers your choice. For Codex, use a recent CLI and run `codex login` in Terminal. Baruch also checks for the CLI bundled with ChatGPT or Codex on macOS. For Antigravity CLI, install `agy` and run `agy login` in Terminal.
@@ -69,7 +75,7 @@ The meeting app's sound arrives as one mix, so Baruch tells people apart in thre
 
 Two kinds of shared rooms are handled:
 
-- **People in the room with you** are heard on your microphone. Once Baruch knows your voice, it shows their lines as "Dana (in the room)" instead of "Me", and the notes don't take their words for yours. It learns your voice from the first call in which yours is nearly the only one on the microphone for a minute or more, so take one call alone first.
+- **People in the room with you** are heard on your microphone. Once Baruch knows your voice, it shows their lines as "Dana (in the room)" instead of "Me", and the notes don't take their words for yours. It learns your voice from the first call in which yours is nearly the only one on the microphone for a minute or more, so take one call alone first, with a meeting app: with only the microphone it can't know whose voice it hears.
 - **A meeting room on the other side** has one tile for everyone in it. When the tile is named like a room, or its voices are clearly different people, lines are shown as "Dana · Board Room" or "Speaker 3 · Board Room".
 
 On a podcast from YouTube (clean audio), voices were split correctly: Jason's 6 lines as one voice, and Sacks's 21 lines as another, starting right after Jason handed over to him. On a council meeting recorded in Zoom gallery view, the presenter was named on all 22 of his lines, and the chair on hers. One line was labelled wrong, where speech recognition joined one person's question to the other's answer. When the tile readings disagreed, a speaker stayed "Them". On 8 recordings of 5 [AMI](https://groups.inf.ed.ac.uk/ami/corpus/) meetings, from headsets and from a microphone on the table, 88% of the lines given a voice got the right one; 40% of lines, mostly very short, got none. (An earlier version of this page said about 60%; that test cut the audio at the wrong times.) With three people sharing one microphone, about half of the others' lines were marked as someone in the room and the rest stayed "Me"; 3 to 5% of the user's own lines were marked as someone else. This scores the voice sorting on cut-out lines, not the live app, and the settings were chosen on the same recordings, so expect somewhat less on your calls. Turn it off with `defaults write local.baruch.app tellsVoicesApart -bool false`.

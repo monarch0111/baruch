@@ -53,6 +53,7 @@ final class CallCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked 
         config.height = 2
         config.minimumFrameInterval = CMTime(value: 1, timescale: 1)
 
+        try Task.checkCancellation()  // From here on it runs until `stop`.
         nonisolated(unsafe) let filter = SCContentFilter(display: display, including: apps, exceptingWindows: [])
         let starting = try Self.recordings.withLock { recordings in
             guard !recordings.quitting else { throw CancellationError() }
@@ -144,7 +145,7 @@ final class CallCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked 
     }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
-        guard type != .screen, let buffer = Self.pcmBuffer(from: sample) else { return }
+        guard type != .screen, let buffer = AVAudioPCMBuffer(sample) else { return }
         let speaker = type == .microphone ? Speaker.me : .them
         received[speaker, default: (0, 0)].buffers += 1
         if buffer.firstChannel.contains(where: { abs($0) > 0.0005 }) {
@@ -154,20 +155,21 @@ final class CallCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked 
     }
 
     func stream(_ stream: SCStream, didStopWithError error: any Error) { onStop(error) }
+}
 
-    private static func pcmBuffer(from sample: CMSampleBuffer) -> AVAudioPCMBuffer? {
+extension AVAudioPCMBuffer {
+    convenience init?(_ sample: CMSampleBuffer) {
         guard sample.isValid, sample.numSamples > 0, let description = sample.formatDescription else { return nil }
-        let format = AVAudioFormat(cmAudioFormatDescription: description)
         let frames = AVAudioFrameCount(sample.numSamples)
-        guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames) else { return nil }
-        buffer.frameLength = frames
-        let status = CMSampleBufferCopyPCMDataIntoAudioBufferList(
-            sample, at: 0, frameCount: Int32(frames), into: buffer.mutableAudioBufferList)
-        return status == noErr ? buffer : nil
+        self.init(pcmFormat: AVAudioFormat(cmAudioFormatDescription: description), frameCapacity: frames)
+        frameLength = frames
+        let status = CMSampleBufferCopyPCMDataIntoAudioBufferList(sample, at: 0, frameCount: Int32(frames), into: mutableAudioBufferList)
+        guard status == noErr else { return nil }
     }
 }
 
-/// Every recording of this app, for when it quits. Can be asked from any thread.
+/// Every recording of another app's sound, for when this one quits. Can be asked from any thread. A call with only the
+/// microphone isn't among them, since it ends with the app by itself.
 public enum Recordings {
     /// Whether any is starting, running or stopping. macOS keeps recording for an app that quits while one is starting.
     public static var isActive: Bool { CallCapture.isActive }
