@@ -1,4 +1,5 @@
 import BaruchNotes
+import struct BaruchUI.NotesMarkdown
 import Foundation
 
 /// One call as it is kept on this Mac: words only, never sound.
@@ -133,8 +134,7 @@ extension SavedCall {
 
     /// Everything about the call as one document, in the language of the call.
     public var markdown: String {
-        let locale = Locale(identifier: isHebrew ? "he_IL" : "en_US")
-        func said(_ english: String, _ hebrew: String) -> String { isHebrew ? hebrew : english }
+        let locale = spoken.locale, words = CallWords(spoken)
         func list(_ items: [String], none: String) -> String { items.isEmpty ? none : items.map { "- \($0)" }.joined(separator: "\n") }
 
         let minutes = Duration.seconds(max(60, duration)).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated).locale(locale))
@@ -142,37 +142,41 @@ extension SavedCall {
             "# \(title)",
             [began.formatted(.dateTime.day().month(.wide).year().hour().minute().locale(locale)), minutes, appName].joined(separator: " · "),
         ]
-        if !participants.isEmpty { parts.append("\(said("With", "עם")): \(participants.joined(separator: ", "))") }
+        if !participants.isEmpty { parts.append("\(words.with): \(participants.joined(separator: ", "))") }
         if let final {
-            parts += [said("## Summary", "## סיכום"), final.summary.isEmpty ? said("Not enough was said.", "לא נאמר מספיק.") : final.summary]
-            parts += [said("## Decisions", "## החלטות"), list(final.decisions, none: said("No decisions.", "לא התקבלו החלטות."))]
+            parts += ["## \(words.summary)", final.summary.isEmpty ? words.notEnough : final.summary]
+            parts += ["## \(words.decisions)", list(final.decisions, none: words.noDecisions)]
             let tasks = final.actionItems.map { item in
                 let details = [item.owner, item.due].compactMap { $0 }.joined(separator: ", ")
                 return "[ ] \(item.task)" + (details.isEmpty ? "" : " (\(details))")
             }
-            parts += [said("## Action items", "## משימות"), list(tasks, none: said("No action items.", "אין משימות."))]
+            parts += ["## \(words.actionItems)", list(tasks, none: words.noActionItems)]
         } else if !notes.summary.isEmpty {
-            parts += [said("## Summary from during the call", "## סיכום מתוך השיחה"), notes.summary]
-            if !notes.decisions.isEmpty { parts += [said("## Decisions", "## החלטות"), list(notes.decisions, none: "")] }
+            parts += ["## \(words.liveSummary)", notes.summary]
+            if !notes.decisions.isEmpty { parts += ["## \(words.decisions)", list(notes.decisions, none: "")] }
         }
-        parts.append(said("## Transcript", "## תמלול"))
+        parts.append("## \(words.transcript)")
         parts += readable.map { line in
-            let speaker = line.isMe ? line.name.map { "\($0) (\(said("in the room", "בחדר")))" } ?? said("Me", "אני")
-                : line.name ?? said("Them", "הם")
+            let speaker = line.isMe ? line.name.map { "\($0) (\(words.inTheRoom))" } ?? words.me
+                : line.name ?? words.them
             return "**\(speaker)** (\(line.time.formatted(.dateTime.hour().minute().second().locale(locale)))): \(line.text)"
         }
-        // Nothing said on a call may become a link, an image or HTML in the file.
-        return parts.joined(separator: "\n\n")
-            .replacingOccurrences(of: "](", with: "] (")
-            .replacingOccurrences(of: "<", with: "&lt;") + "\n"
+        return Self.withoutLinks(parts.joined(separator: "\n\n"))
+    }
+
+    /// What the call was in, which older files don't say.
+    private var spoken: NotesLanguage { language ?? (isHebrew ? .hebrew : .english) }
+
+    /// Nothing said on a call may become a link, an image or HTML in the file.
+    static func withoutLinks(_ markdown: String) -> String {
+        markdown.replacingOccurrences(of: "](", with: "] (").replacingOccurrences(of: "<", with: "&lt;") + "\n"
     }
 
     // MARK: Sharing
 
     /// The notes without the transcript: what someone else would want to get.
     private var sections: [(title: String?, lines: [String])] {
-        func said(_ english: String, _ hebrew: String) -> String { isHebrew ? hebrew : english }
-        let locale = Locale(identifier: isHebrew ? "he_IL" : "en_US")
+        let words = CallWords(spoken)
         let summary = (final?.summary ?? notes.summary).split(whereSeparator: \.isNewline).map(String.init)
         let tasks = (final?.actionItems ?? []).map { item in
             // "Me" means nothing to whoever gets it.
@@ -181,10 +185,10 @@ extension SavedCall {
             return "- \(item.task)" + (details.isEmpty ? "" : " (\(details))")
         }
         return [
-            (nil, [began.formatted(.dateTime.day().month(.wide).year().locale(locale))]),
+            (nil, [began.formatted(.dateTime.day().month(.wide).year().locale(spoken.locale))]),
             (nil, summary),
-            (said("Action items", "משימות"), tasks),
-            (said("Decisions", "החלטות"), (final?.decisions ?? notes.decisions).map { "- \($0)" }),
+            (words.actionItems, tasks),
+            (words.decisions, (final?.decisions ?? notes.decisions).map { "- \($0)" }),
         ].filter { !$0.1.isEmpty }
     }
 
@@ -195,16 +199,14 @@ extension SavedCall {
 
     /// The same with headings and lists, for pasting into an email or document.
     var html: String {
-        func safe(_ text: some StringProtocol) -> String {
-            text.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;")
-        }
+        let safe = { (text: String) in NotesMarkdown.safe(text) }
         let body = sections.map { section in
             var html = section.title.map { "<h3>\(safe($0))</h3>" } ?? "", isList = false
             for line in section.lines {
                 let isPoint = line.hasPrefix("- ")
                 if isPoint != isList { html += isPoint ? "<ul>" : "</ul>" }
                 isList = isPoint
-                html += isPoint ? "<li>\(safe(line.dropFirst(2)))</li>" : "<p>\(safe(line))</p>"
+                html += isPoint ? "<li>\(safe(String(line.dropFirst(2))))</li>" : "<p>\(safe(line))</p>"
             }
             return html + (isList ? "</ul>" : "")
         }.joined()
@@ -212,17 +214,21 @@ extension SavedCall {
     }
 
     /// Opens a new message in whatever app the Mac uses for email. Nil if it can't be written as a link.
-    var email: URL? {
+    var email: URL? { Self.email(title, plainText) }
+
+    static func email(_ title: String, _ text: String) -> URL? {
         // Everything but letters and digits is escaped, so nothing said on a call can add a recipient.
         let allowed = CharacterSet(charactersIn: "a"..."z").union(.init(charactersIn: "A"..."Z")).union(.init(charactersIn: "0"..."9"))
         func escaped(_ text: String) -> String? { text.addingPercentEncoding(withAllowedCharacters: allowed) }
-        guard let subject = escaped(title), let body = escaped(plainText.replacingOccurrences(of: "\n", with: "\r\n")) else { return nil }
+        guard let subject = escaped(title), let body = escaped(text.replacingOccurrences(of: "\n", with: "\r\n")) else { return nil }
         return URL(string: "mailto:?subject=\(subject)&body=\(body)")
     }
 
     /// A name for the exported file.
-    var fileName: String {
+    var fileName: String { Self.fileName(title, began) }
+
+    static func fileName(_ title: String, _ date: Date) -> String {
         let safe = title.map { $0 == "/" || $0 == ":" || $0.isNewline ? "-" : $0 }
-        return "\(String(safe).prefix(80)) \(began.formatted(.iso8601.year().month().day())).md"
+        return "\(String(safe).prefix(80)) \(date.formatted(.iso8601.year().month().day())).md"
     }
 }

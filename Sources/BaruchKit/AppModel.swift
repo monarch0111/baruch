@@ -25,6 +25,8 @@ public struct CallEvents {
 public final class AppModel {
     public let session: CallSession
     let library: CallLibrary
+    /// Past calls that the host keeps in its own way, in place of the library's.
+    public let hostCalls: HostCalls?
     /// What the host wants to hear about.
     @ObservationIgnored public var events = CallEvents()
     /// A test run of the app: nothing is asked, listed or loaded by itself.
@@ -43,8 +45,11 @@ public final class AppModel {
     }
     /// The call on screen: a saved one, the one in progress, or nil for a new one.
     public var selection: UUID?
-    var search = ""
-    var deleting: SavedCall?
+    var search = "" {
+        didSet { if search != oldValue, !query(search).isEmpty { hostCalls?.actions.search(query(search)) } }
+    }
+    /// The call the user is asked about.
+    var deleting: (id: UUID, title: String)?
     var showsHebrewSetup = false
 
     private(set) var account = BaruchUI.ClaudeAccount.checking
@@ -68,18 +73,18 @@ public final class AppModel {
     private var defaults: UserDefaults { HostSettings.defaults }
 
     /// `store` nil keeps calls in memory only. `assistant` is the host's own AI, which `Brand.assistantName` names. It is asked
-    /// unless the user chose another.
-    public convenience init(store: (any CallStore)?, assistant: HostAssistant? = nil) {
+    /// unless the user chose another. With `hostCalls` past calls are the host's, and `store` should be nil.
+    public convenience init(store: (any CallStore)?, assistant: HostAssistant? = nil, hostCalls: HostCalls? = nil) {
         let library = CallLibrary(store: store) {
             if let command = ClaudeCLI.Provider(rawValue: Self.picked.rawValue) { return try await ClaudeCLI.find(provider: command) }
             guard let assistant else { throw ClaudeError.notInstalled }
             return assistant
         }
-        self.init(session: CallSession(library: library), library: library)
+        self.init(session: CallSession(library: library), library: library, hostCalls: hostCalls)
     }
 
-    init(session: CallSession, library: CallLibrary) {
-        (self.session, self.library) = (session, library)
+    init(session: CallSession, library: CallLibrary, hostCalls: HostCalls? = nil) {
+        (self.session, self.library, self.hostCalls) = (session, library, hostCalls)
         let defaults = HostSettings.defaults
         setup = CallSetup(language: defaults.string(forKey: Key.language).flatMap(LanguageSetting.init).flatMap { HostSettings.languages.contains($0) ? $0 : nil } ?? HostSettings.languages.first ?? .automatic,
                           userName: defaults.string(forKey: Key.userName) ?? NSFullUserName())
@@ -355,9 +360,12 @@ public final class AppModel {
     /// Every saved call that matches the search, newest first, without the one in progress.
     var pastCalls: [PastCall] { pastCalls(matching: search) }
 
+    private func query(_ search: String) -> String { search.trimmingCharacters(in: .whitespacesAndNewlines) }
+
     package func pastCalls(matching search: String) -> [PastCall] {
-        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        let query = query(search)
         let liveID = isLive ? session.callID : nil
+        if let hostCalls { return hostCalls.pastCalls(matching: query).filter { $0.id != liveID } }
         return library.calls.compactMap { call in
             guard call.id != liveID, let found = query.isEmpty ? "" : call.match(query) else { return nil }
             return PastCall(id: call.id, title: call.title, appName: call.appName, date: call.began, duration: call.duration,
@@ -366,7 +374,24 @@ public final class AppModel {
         }
     }
 
+    /// The host's calls, whenever they changed. A selected one that is gone gives its place to the next.
+    public func show(_ calls: [HostCall]) {
+        guard let hostCalls, calls != hostCalls.list else { return }
+        let place = hostCalls.list.firstIndex { $0.id == selection }
+        hostCalls.list = calls
+        let ids = Set(calls.map(\.id))
+        hostCalls.contents = hostCalls.contents.filter { ids.contains($0.key) }
+        if let place, let selection, !ids.contains(selection), selection != ongoing?.id {
+            self.selection = calls.isEmpty ? nil : calls[min(place, calls.count - 1)].id
+        }
+    }
+
     func report(_ id: UUID) -> CallReport? {
+        // A call that just ended is the library's until the host has it.
+        if var report = hostCalls?.report(id) {
+            if id == session.callID, let error = session.error { report.problem = .other(error) }
+            return report
+        }
         guard let call = library.call(id) else { return nil }
         let state: CallReport.State = if library.writing.contains(id) { .writing }
             else if call.final != nil { .ready }
@@ -385,38 +410,76 @@ public final class AppModel {
     }
 
     func reportActions(_ id: UUID) -> CallReportActions {
-        CallReportActions(
+        if let hostCalls, hostCalls.call(id) != nil { return hostActions(id, of: hostCalls) }
+        return CallReportActions(
             copy: { [self] in library.call(id).map(Self.copy) },
             email: { [self] in if let url = library.call(id)?.email { NSWorkspace.shared.open(url) } },
             shared: { [self] in library.call(id)?.plainText ?? "" },
             exportMarkdown: { [self] in export(id) },
             retry: { [self] in Task { await library.writeNotes(for: id) } },
-            delete: { [self] in deleting = library.call(id) },
+            delete: { [self] in askToDelete(id) },
             rename: { [self] in library.rename(id, to: $0) },
             fix: { [self] in fix($0) })
     }
 
-    func delete(_ call: SavedCall) {
-        library.delete(call.id)
-        if selection == call.id, library.call(call.id) == nil { selection = nil }
+    private func hostActions(_ id: UUID, of calls: HostCalls) -> CallReportActions {
+        var actions = CallReportActions(
+            copy: {}, email: { calls.notes(id).flatMap { SavedCall.email(calls.report(id)?.title ?? "", $0.plain) }.map { _ = NSWorkspace.shared.open($0) } },
+            shared: { calls.notes(id)?.plain ?? "" },
+            exportMarkdown: { if let call = calls.call(id), let text = calls.markdown(id) { Self.export(text, as: SavedCall.fileName(calls.title(call), call.date)) } },
+            retry: { calls.actions.writeNotes(id) },
+            delete: { [self] in askToDelete(id) }, rename: nil, fix: { [self] in fix($0) })
+        actions.copyTab = { tab in
+            switch tab {
+            case .notes: if let notes = calls.notes(id) { Self.copy(notes.plain, html: notes.html) }
+            case .transcript: Self.copy(calls.transcript(id))
+            case .ask: Self.copy(calls.answers(id))
+            }
+        }
+        actions.ask = { calls.actions.ask(id, $0) }
+        actions.translate = { calls.actions.translate(id) }
+        actions.regenerate = { calls.actions.writeNotes(id) }
+        actions.showInFinder = { calls.actions.showInFinder(id) }
+        actions.openFolder = { calls.actions.openFolder() }
+        return actions
+    }
+
+    func askToDelete(_ id: UUID) {
+        guard let title = hostCalls?.call(id)?.title ?? library.call(id)?.title else { return }
+        if hostCalls?.call(id)?.notes == .writing { return }  // The host would write them again.
+        deleting = (id, title)
+    }
+
+    func delete(_ id: UUID) {
+        if let hostCalls {
+            library.delete(id)
+            return hostCalls.actions.delete(id)
+        }
+        library.delete(id)
+        if selection == id, library.call(id) == nil { selection = nil }
     }
 
     private func export(_ id: UUID) {
-        guard let call = library.call(id) else { return }
+        if let call = library.call(id) { Self.export(call.markdown, as: call.fileName) }
+    }
+
+    private static func export(_ text: String, as name: String) {
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = call.fileName
+        panel.nameFieldStringValue = name
         panel.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText]
         panel.begin { response in
             guard response == .OK, let url = panel.url else { return }
-            do { try call.markdown.write(to: url, atomically: true, encoding: .utf8) } catch { NSAlert(error: error).runModal() }
+            do { try text.write(to: url, atomically: true, encoding: .utf8) } catch { NSAlert(error: error).runModal() }
         }
     }
 
     /// With formatting for apps that take it, such as Gmail and Docs, and plain for the rest.
-    private static func copy(_ call: SavedCall) {
+    private static func copy(_ call: SavedCall) { copy(call.plainText, html: call.html) }
+
+    private static func copy(_ text: String, html: String) {
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(call.html, forType: .html)
-        NSPasteboard.general.setString(call.plainText, forType: .string)
+        NSPasteboard.general.setString(html, forType: .html)
+        NSPasteboard.general.setString(text, forType: .string)
     }
 
     private static func copy(_ text: String) {

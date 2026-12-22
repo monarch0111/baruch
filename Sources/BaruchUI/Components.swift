@@ -289,13 +289,16 @@ struct TranscriptList: View {
         LazyVStack(alignment: .leading, spacing: 0) {
             ForEach(Array(lines.enumerated()), id: \.element.id) { index, line in
                 // Consecutive lines from one side read as a paragraph group under a single name.
-                let first = index == 0 || lines[index - 1].label != line.label
+                // Without names there is only the time to tell them apart.
+                let first = index == 0 || lines[index - 1].label != line.label || line.label.isEmpty && lines[index - 1].time != line.time
                 VStack(alignment: .leading, spacing: 3) {
                     if first {
                         HStack(spacing: 6) {
-                            Text(line.label)
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(line.side == .me ? Theme.brandText : Theme.text)
+                            if !line.label.isEmpty {
+                                Text(line.label)
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(line.side == .me ? Theme.brandText : Theme.text)
+                            }
                             Text(line.time, format: .dateTime.hour().minute())
                                 .font(.system(size: 11).monospacedDigit())
                                 .foregroundStyle(Theme.muted)
@@ -312,7 +315,7 @@ struct TranscriptList: View {
                 .environment(\.blockLanguage, line.language)
                 .padding(.top, index == 0 ? 0 : first ? 14 : 4)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(Text(verbatim: "\(line.label): \(line.text)"))
+                .accessibilityLabel(Text(verbatim: line.label.isEmpty ? line.text : "\(line.label): \(line.text)"))
             }
         }
     }
@@ -325,6 +328,11 @@ extension Side {
 func clockText(_ seconds: TimeInterval) -> String {
     let s = Int(seconds)
     return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String(format: "%02d:%02d", s / 60, s % 60)
+}
+
+/// When, how long and where, as far as it is known.
+func callFacts(_ date: String, _ duration: TimeInterval?, _ appName: String) -> String {
+    [date, duration.map(durationText), appName].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
 }
 
 func durationText(_ seconds: TimeInterval) -> String {

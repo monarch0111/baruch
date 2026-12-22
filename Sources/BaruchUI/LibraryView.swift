@@ -144,7 +144,7 @@ public struct LibraryView<Detail: View>: View {
                 highlighted(snippet).font(.system(size: 12)).foregroundStyle(Theme.muted).lineLimit(2)
                     .writingDirection(strategy: .contentBased)
             }
-            Text(verbatim: "\(when(call.date)) · \(durationText(call.duration)) · \(call.appName)")
+            Text(verbatim: callFacts(when(call.date), call.duration, call.appName))
                 .font(.system(size: 11)).foregroundStyle(Theme.muted).lineLimit(1)
             if let status = call.status {
                 Text(status).font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.brandText).lineLimit(1)
@@ -193,20 +193,6 @@ public struct LibraryView<Detail: View>: View {
     private func when(_ date: Date) -> String {
         Calendar.current.isDateInToday(date) || Calendar.current.isDateInYesterday(date)
             ? date.formatted(date: .omitted, time: .shortened) : date.formatted(.dateTime.day().month(.abbreviated))
-    }
-}
-
-/// One call at a time without the list, for a host that keeps past calls elsewhere.
-public struct SingleCallView<Detail: View>: View {
-    let detail: Detail
-    @State private var isNarrow = false
-
-    public init(@ViewBuilder detail: () -> Detail) { self.detail = detail() }
-
-    public var body: some View {
-        NavigationStack { detail.frame(maxWidth: .infinity, maxHeight: .infinity).placeToolbar(isNarrow: isNarrow) }
-            .onGeometryChange(for: Bool.self) { $0.size.width < WindowPlace.narrow } action: { isNarrow = $0 }
-            .tint(Theme.accent)
     }
 }
 

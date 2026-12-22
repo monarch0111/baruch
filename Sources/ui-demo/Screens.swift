@@ -82,6 +82,15 @@ struct Screen: Identifiable {
         Screen("4-history-hebrew", 1060, 760, chrome: true) { HistoryDemo(calls: Samples.history, selection: Samples.reportHebrew.id) },
         Screen("4-history-empty", 1060, 760, chrome: true) { HistoryDemo(calls: [], selection: nil) },
 
+        // As a host keeps them: Markdown notes, questions, translation
+        Screen("4-hosted", 1060, 760, chrome: true) { HostedDemo(report: Samples.hosted) },
+        Screen("4-hosted-hebrew", 1060, 760, chrome: true) { HostedDemo(report: Samples.hostedHebrew) },
+        Screen("4-hosted-ask", 1060, 760, chrome: true) { HostedDemo(report: Samples.hosted, tab: .ask) },
+        Screen("4-hosted-transcript", 1060, 760, chrome: true) { HostedDemo(report: Samples.hosted, tab: .transcript) },
+        Screen("4-hosted-writing", 1060, 560, chrome: true) { HostedDemo(report: Samples.edited(Samples.hosted) { $0.state = .writing; $0.progress = "Summarizing part 1 of 3…"; $0.markdown = "" }) },
+        Screen("4-hosted-failed", 1060, 560, chrome: true) { HostedDemo(report: Samples.edited(Samples.hosted) { $0.state = .failed(.other("The summary failed. Check the AI model in Settings.")); $0.markdown = "" }) },
+        Screen("4-hosted-side", 360, 820, chrome: true) { HostedDemo(report: Samples.hosted) },
+
         // 5. First run
         setup("5-setup-not-downloaded", HebrewSetup(hasWhisper: true)),
         setup("5-setup-missing-whisper", HebrewSetup(hasWhisper: false)),
@@ -158,6 +167,31 @@ struct HistoryDemo: View {
                     .id(selection)
             }
         }
+    }
+}
+
+struct HostedDemo: View {
+    let report: CallReport
+    var tab = CallReportView.Tab.notes
+    @State private var search = ""
+    @State private var selection: PastCall.ID?
+
+    init(report: CallReport, tab: CallReportView.Tab = .notes) {
+        (self.report, self.tab) = (report, tab)
+        _selection = State(initialValue: report.id)
+    }
+
+    var body: some View {
+        LibraryView(calls: [PastCall(id: report.id, title: report.title, appName: "", date: report.date, duration: nil)] + Samples.history.dropFirst(), search: $search, selection: $selection, delete: { _ in }) {
+            CallReportView(report, tab: tab, actions: actions)
+        }
+    }
+
+    private var actions: CallReportActions {
+        var actions = CallReportActions(copy: {}, email: {}, shared: { "" }, exportMarkdown: {}, retry: {}, delete: {}, rename: nil, fix: { _ in })
+        (actions.copyTab, actions.ask, actions.translate) = ({ _ in }, { _ in }, {})
+        (actions.regenerate, actions.showInFinder, actions.openFolder) = ({}, {}, {})
+        return actions
     }
 }
 

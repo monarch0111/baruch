@@ -2,32 +2,24 @@ import BaruchUI
 import SwiftUI
 
 /// The whole window: the saved calls beside a new call, the one in progress or a finished one. A host puts it in its own window.
-/// Without `showsCalls` there is no list: one call at a time, for a host that keeps past calls elsewhere.
 public struct MainView: View {
     @Bindable private var model: AppModel
-    private let showsCalls: Bool
 
-    public init(model: AppModel, showsCalls: Bool = true) { (self.model, self.showsCalls) = (model, showsCalls) }
+    public init(model: AppModel) { self.model = model }
 
     public var body: some View {
-        content
+        LibraryView(calls: model.pastCalls, ongoing: model.ongoing, search: $model.search, selection: $model.selection,
+                    delete: { model.askToDelete($0) }) { detail }
             .sheet(isPresented: $model.showsHebrewSetup) { HebrewSetupView(model.hebrew, actions: model.hebrewActions) }
             .alert("Delete “\(model.deleting?.title ?? "")”?", isPresented: Binding { model.deleting != nil } set: { if !$0 { model.deleting = nil } },
                    presenting: model.deleting) { call in
-                Button("Delete", role: .destructive) { model.delete(call) }
+                Button("Delete", role: .destructive) { model.delete(call.id) }
                 Button("Cancel", role: .cancel) {}
-            } message: { _ in Text("Its transcript and notes will be gone for good.") }
+            } message: { _ in
+                Text(model.hostCalls == nil ? "Its transcript and notes will be gone for good." : "Its transcript and notes go to the Trash.")
+            }
             .task { if !model.isUnattended { await model.open() } }
             .defaultAppStorage(HostSettings.defaults)
-    }
-
-    @ViewBuilder private var content: some View {
-        if showsCalls {
-            LibraryView(calls: model.pastCalls, ongoing: model.ongoing, search: $model.search, selection: $model.selection,
-                        delete: { model.deleting = model.library.call($0) }) { detail }
-        } else {
-            SingleCallView { detail }
-        }
     }
 
     @ViewBuilder private var detail: some View {
@@ -35,6 +27,7 @@ public struct MainView: View {
             LiveContent(model: model)
         } else if let id = model.selection, let report = model.report(id) {
             CallReportView(report, actions: model.reportActions(id)).id(id)
+                .task(id: model.hostCalls?.call(id) != nil) { if let calls = model.hostCalls, calls.call(id) != nil { calls.actions.open(id) } }
         } else {
             PreCallView(model.preCall, setup: $model.setup, actions: PreCallActions(
                 start: { Task { await model.pressStart() } }, refreshApps: { Task { await model.refresh() } },

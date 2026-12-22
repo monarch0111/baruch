@@ -18,7 +18,7 @@ macOS 26 is the oldest version supported.
 - `Brand.permissionName`: what System Settings lists, if a helper of the host records.
 
 ## The window and the call
-- `AppModel(store:assistant:)` holds everything. `MainView(model:)` is the whole window; put it in an `NSHostingView`. With `showsCalls: false` it has no list of past calls. `isBusy` says whether letting go of it now would lose something.
+- `AppModel(store:assistant:)` holds everything. `MainView(model:)` is the whole window; put it in an `NSHostingView`. Past calls are listed beside it: Baruch's from a `CallStore`, or a host's own, see `HostCalls` below. `isBusy` says whether letting go of it now would lose something.
 - `AppModel.start(app:microphoneOnly:language:participants:background:userName:)` starts a call as if the user filled in the form, and `stop()` ends it. During `.preparing`, `stop()` gives the call up: nothing is recorded or saved, no event is sent, and `state` is `.idle` when it returns, which can take a few seconds. `setup` fills in the form without starting. Without an app, a start waits until some app is on a call (`isWaiting`).
 - `start(microphoneOnly: true)` hears the microphone and no app. It never needs or asks for Screen & System Audio Recording. Without that permission no app can be found, so a host has to ask for this mode itself; a plain `start()` would wait. See below.
 - `AppModel.events` tells when a call began, a line was finished, the call ended, and its final notes are saved (`notesReady`) or couldn't be written (`notesFailed`). A line's speaker can become known later: `CallSession.transcript` always has the latest.
@@ -41,6 +41,13 @@ For people talking in one room, and for users who refuse the permission to recor
 ## Calls
 - `CallStore` (`BaruchKit`) loads, saves and deletes `SavedCall`s. `FolderStore`, one JSON file each, is Baruch's own. A save must be done when it returns, and calls that can't be read are reported and left alone.
 - The host may give background text late: `CallSession.addBackground(_:)`. It is saved with the call.
+
+## A host's own calls
+For a host that keeps past calls in files of its own. Give `HostCalls` to `AppModel(store: nil, assistant:hostCalls:)`; nothing of a call is then kept by Baruch.
+- `AppModel.show(_:)` takes the list, newest first and without the call going on, whenever it changed. A `HostCall` has only what a row shows, so hundreds are quick. Use the ID that `events` gave for a call recorded here, and it stays on screen from the live panel to its notes.
+- `HostCalls.actions` are what the user asks for: `open` (send the text), `search` (titles are searched already), `ask`, `translate`, `writeNotes`, `showInFinder`, `openFolder`, `delete` (to the Trash, as the user was told). The host answers by setting `contents[id]` and `found`, as often as it likes: a half written answer or summary is shown as it is.
+- `HostCallContent.notes` is Markdown in any shape (`NotesMarkdown` lists what is understood). Links in it are never clickable: the words may be a stranger's. A transcript line with the speaker "" is shown without a name.
+- Emailing, copying, sharing and saving as a file are done here, with headings in the call's `language`.
 
 ## Words
 Every word shown is looked up in the main bundle's `Localizable` strings with the English as its key, so a host can translate them. The product's name is never part of a key: it is an argument.

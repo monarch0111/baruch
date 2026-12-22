@@ -199,4 +199,41 @@ import SwiftUI
         PastCall(title: "Weekly planning", appName: "Slack", date: day(-1, 9, 30), duration: 1680,
                  snippet: "Postcode service contract ends in March, we should compare two others."),
     ]
+
+    // MARK: Kept by a host
+
+    static let hosted = edited(CallReport(title: "Checkout redesign review", appName: "", date: day(0, 10, 0), duration: nil, transcript: timed(transcriptEnglish, from: day(0, 10, 0)))) {
+        $0.markdown = """
+            **Topics discussed:**
+            - **Beta results**: 340 people joined, and *one step* made most of the difference.
+              - Drop-off at the address form fell from 12% to 9.9%.
+            - **Leeds pilot**: starts on February 2nd if support is ready.
+
+            ## Action items
+            1. Maya sends the numbers by Thursday.
+            2. Tom checks `postcode` lookups with [the vendor](https://example.com).
+
+            | Who | By when |
+            |---|---|
+            | Maya | Thursday |
+            """
+        $0.translation = .init(languageCode: "he")
+        $0.questions = [.init(id: 0, question: "Who sends the numbers?", answer: "**Maya**, by Thursday.", state: .done),
+                        .init(id: 1, question: "And when does the pilot start?", answer: "On February 2nd, if", state: .writing),
+                        .init(id: 2, question: "What did the vendor say?", state: .failed("No answer came back. Try again in a moment."))]
+    }
+
+    static let hostedHebrew = edited(hosted) {
+        ($0.id, $0.title) = (UUID(), "סקירת תהליך התשלום")
+        $0.markdown = """
+            ## נושאים שעלו
+            - **תוצאות הבטא**: 340 משתתפים, והשלב של Checkout קוצר.
+            - Postgres זה בסדר, לא מחליפים.
+
+            ## משימות
+            1. מאיה שולחת את המספרים עד יום חמישי.
+            """
+        $0.transcript = timed(transcriptHebrew, from: $0.date)
+        $0.translation = .init(languageCode: "en")
+    }
 }
