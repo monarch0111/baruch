@@ -8,7 +8,7 @@ public enum Side: Sendable { case me, them }
 public enum SpokenLanguage: String, CaseIterable, Identifiable, Sendable {
     case english, hebrew
     public var id: Self { self }
-    public var label: String { self == .english ? "English" : "Hebrew" }
+    public var label: String { self == .english ? String(localized: "English") : String(localized: "Hebrew") }
 }
 
 public enum LanguageSetting: String, CaseIterable, Identifiable, Sendable {
@@ -16,9 +16,9 @@ public enum LanguageSetting: String, CaseIterable, Identifiable, Sendable {
     public var id: Self { self }
     public var label: String {
         switch self {
-        case .automatic: "Automatic"
-        case .english: "English"
-        case .hebrew: "Hebrew"
+        case .automatic: String(localized: "Automatic")
+        case .english: String(localized: "English")
+        case .hebrew: String(localized: "Hebrew")
         }
     }
 }
@@ -44,7 +44,7 @@ public struct TranscriptLine: Identifiable, Equatable, Sendable {
     /// What the line is shown under.
     public var label: String {
         guard let speaker else { return side.label }
-        return side == .me ? "\(speaker) (in the room)" : speaker
+        return side == .me ? String(localized: "\(speaker) (in the room)") : speaker
     }
 }
 
@@ -98,20 +98,32 @@ public struct AutomaticApp: Equatable, Sendable {
 }
 
 public enum AssistantProvider: String, CaseIterable, Identifiable, Sendable {
+    /// The host's own, only offered when `Brand.current.assistantName` is set.
+    case host
     case claude, codex, agy
     public var id: Self { self }
     public var label: String {
         switch self {
+        case .host: Brand.current.assistantName ?? Brand.current.name
         case .claude: "Claude Code"
         case .codex: "Codex CLI"
         case .agy: "Antigravity CLI"
         }
     }
+
+    /// What the user can pick from. The first is the default.
+    public static var available: [AssistantProvider] { Brand.current.assistantName == nil ? [.claude, .codex, .agy] : allCases }
+
+    /// The stored choice, if it is still offered. `useCodex` is how it was stored before there were three.
+    public static func picked(stored: String?, useCodex: Bool) -> AssistantProvider {
+        let choice = stored.flatMap(AssistantProvider.init) ?? (useCodex ? .codex : nil)
+        return choice.flatMap { available.contains($0) ? $0 : nil } ?? available[0]
+    }
 }
 
 /// What the user picks before a call.
 public struct CallSetup: Equatable, Sendable {
-    public var provider: AssistantProvider = .claude
+    public var provider = AssistantProvider.available[0]
     /// Nil leaves it to Baruch.
     public var appID: MeetingApp.ID?
     /// Nil follows the app's front window.
@@ -235,22 +247,24 @@ public struct CatchingUp: Equatable, Sendable {
     public init?(sound: Double, timeLeft: Double, isOver: Bool) {
         if isOver {
             guard timeLeft > 5 else { return nil }
-            title = "Writing down the rest of the call"
-            detail = "\(Self.duration(timeLeft).capitalizedFirst) left. Keep Baruch open."
+            title = String(localized: "Writing down the rest of the call")
+            let name = Brand.current.name
+            detail = if let minutes = Self.minutes(timeLeft) { String(localized: "About \(minutes) min left. Keep \(name) open.") }
+                else { String(localized: "Less than a minute left. Keep \(name) open.") }
         } else {
             guard sound > 45 else { return nil }
-            title = "This Mac can't keep up"
-            detail = "The text is \(Self.duration(sound)) behind. Nothing is lost."
+            title = String(localized: "This Mac can't keep up")
+            detail = if let minutes = Self.minutes(sound) { String(localized: "The text is about \(minutes) min behind. Nothing is lost.") }
+                else { String(localized: "The text is less than a minute behind. Nothing is lost.") }
         }
     }
 
     public static func duration(_ seconds: Double) -> String {
-        seconds < 60 ? "less than a minute" : "about \(Int((seconds / 60).rounded())) min"
+        minutes(seconds).map { String(localized: "about \($0) min") } ?? String(localized: "less than a minute")
     }
-}
 
-private extension String {
-    var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
+    /// Nil under a minute.
+    private static func minutes(_ seconds: Double) -> Int? { seconds < 60 ? nil : Int((seconds / 60).rounded()) }
 }
 
 public struct LiveCall: Equatable, Sendable {

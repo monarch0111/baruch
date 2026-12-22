@@ -44,8 +44,8 @@ public struct MenuBarView: View {
             }
             divider.padding(.vertical, 6)
             VStack(spacing: 0) {
-                Button { actions.openMain() } label: { Text("Open Baruch"); Spacer(); shortcut("⌘O") }.keyboardShortcut("o")
-                Button { actions.quit() } label: { Text("Quit Baruch"); Spacer(); shortcut("⌘Q") }.keyboardShortcut("q")
+                Button { actions.openMain() } label: { Text("Open \(Brand.current.name)"); Spacer(); shortcut("⌘O") }.keyboardShortcut("o")
+                Button { actions.quit() } label: { Text("Quit \(Brand.current.name)"); Spacer(); shortcut("⌘Q") }.keyboardShortcut("q")
             }
             .padding(.horizontal, 6).padding(.bottom, 6)
         }
@@ -87,7 +87,7 @@ public struct MenuBarView: View {
             HStack(spacing: 10) {
                 if let detectedApp { AppIcon(app: detectedApp, size: 28) } else { MarkTile(size: 28) }
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(detectedApp.map { "On a call in \($0.name)?" } ?? "Not listening")
+                    Text(detectedApp.map { String(localized: "On a call in \($0.name)?") } ?? String(localized: "Not listening"))
                         .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
                     Text(detectedApp == nil ? "Notes from your calls stay on this Mac." : "It's using the microphone.")
                         .font(.system(size: 12)).foregroundStyle(Theme.muted).lineLimit(1)

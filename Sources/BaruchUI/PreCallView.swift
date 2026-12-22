@@ -15,6 +15,7 @@ public struct PreCallView: View {
     @Binding var setup: CallSetup
     let actions: PreCallActions
     @State private var showsDetails: Bool
+    @Environment(\.layoutDirection) private var layoutDirection
 
     public init(_ model: PreCall, setup: Binding<CallSetup>, actions: PreCallActions) {
         (self.model, self._setup, self.actions) = (model, setup, actions)
@@ -48,7 +49,7 @@ public struct PreCallView: View {
                 .foregroundStyle(Theme.text)
                 .accessibilityAddTraits(.isHeader)
                 .padding(.top, 14)
-            Text("Baruch listens from your Mac. Nothing joins the meeting.")
+            Text("\(Brand.current.name) listens from your Mac. Nothing joins the meeting.")
                 .font(.system(size: 13)).foregroundStyle(Theme.muted)
                 .multilineTextAlignment(.center)
                 .padding(.top, 4)
@@ -72,9 +73,9 @@ public struct PreCallView: View {
                 }
                 Divider().overlay(Theme.border)
             }
-            row("Notes and answers") {
+            row("Notes and answers", detail: "\(setup.provider.label) gets the live transcript.") {
                 Picker("Notes and answers", selection: $setup.provider) {
-                    ForEach(AssistantProvider.allCases) { Text($0.label).tag($0) }
+                    ForEach(AssistantProvider.available) { Text($0.label).tag($0) }
                 }
                 .labelsHidden()
                 .disabled(model.isStarting || model.isWaiting)
@@ -91,17 +92,17 @@ public struct PreCallView: View {
             Divider().overlay(Theme.border)
             Button { showsDetails.toggle() } label: {
                 row("Who's on it, and background") {
-                    Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.muted)
-                        .rotationEffect(.degrees(showsDetails ? 90 : 0)).accessibilityHidden(true)
+                    Image(systemName: "chevron.forward").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.muted)
+                        .rotationEffect(.degrees(showsDetails ? (layoutDirection == .leftToRight ? 90 : -90) : 0)).accessibilityHidden(true)
                 }
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .help("Optional. Helps Baruch suggest better answers.")
-            .accessibilityLabel("Who's on it, and background").accessibilityValue(showsDetails ? "Open" : "Closed")
+            .help("Optional. Helps \(Brand.current.name) suggest better answers.")
+            .accessibilityLabel("Who's on it, and background").accessibilityValue(showsDetails ? "Expanded" : "Collapsed")
             if showsDetails {
                 Divider().overlay(Theme.border)
-                row("Your name") { field("Your name", prompt: "So Baruch knows when they ask you", text: $setup.userName) }
+                row("Your name") { field("Your name", prompt: "So \(Brand.current.name) knows when they ask you", text: $setup.userName) }
                 Divider().overlay(Theme.border)
                 row("Also on the call") { field("Also on the call", prompt: "Names, separated by commas", text: $setup.participants) }
                 Divider().overlay(Theme.border)
@@ -136,29 +137,33 @@ public struct PreCallView: View {
                 Divider()
                 Button("Refresh This List", action: actions.refreshApps)
             } label: {
-                Label { Text(selectedApp?.name ?? "Automatic") } icon: { selectedApp?.icon.map { Image(nsImage: $0.resized(to: 16)) } }
+                Label { Text(selectedApp?.name ?? String(localized: "Automatic")) } icon: { selectedApp?.icon.map { Image(nsImage: $0.resized(to: 16)) } }
                     .labelStyle(.titleAndIcon)
             }
             .fixedSize()
-            .accessibilityLabel("Meeting app").accessibilityValue("\(selectedApp?.name ?? "Automatic"). \(appReason)")
+            .accessibilityLabel("Meeting app").accessibilityValue(Text(verbatim: "\(selectedApp?.name ?? String(localized: "Automatic")). \(appReason)"))
         }
         .padding(.horizontal, 16).padding(.vertical, 8)
         .frame(minHeight: 46)
     }
 
     private var appReason: String {
-        if setup.appID != nil, selectedApp != nil { return "Your choice" }
+        if setup.appID != nil, selectedApp != nil { return String(localized: "Your choice") }
         return switch selectedApp == nil ? nil : model.automaticApp?.reason {
-        case .microphone: "Using the microphone now"
-        case .sound: "Playing sound now"
-        case .lastTime: "Used last time"
-        case nil: "Found when the call starts"
+        case .microphone: String(localized: "Using the microphone now")
+        case .sound: String(localized: "Playing sound now")
+        case .lastTime: String(localized: "Used last time")
+        case nil: String(localized: "Found when the call starts")
         }
     }
 
-    private func row(_ label: String, @ViewBuilder content: () -> some View) -> some View {
+    private func row(_ label: LocalizedStringKey, detail: LocalizedStringKey? = nil, @ViewBuilder content: () -> some View) -> some View {
         HStack(spacing: 4) {
-            Text(label).font(.system(size: 13)).foregroundStyle(Theme.text).fixedSize().accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(label).font(.system(size: 13)).foregroundStyle(Theme.text).fixedSize().accessibilityHidden(true)
+                if let detail { Text(detail).font(.system(size: 11)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true) }
+            }
+            .padding(.vertical, detail == nil ? 0 : 8)
             Spacer(minLength: 12)
             content()
         }
@@ -191,7 +196,7 @@ public struct PreCallView: View {
 
     private var languages: [LanguageSetting] { model.offersAutomaticLanguage ? LanguageSetting.allCases : [.english, .hebrew] }
 
-    private func field(_ label: String, prompt: String, text: Binding<String>) -> some View {
+    private func field(_ label: LocalizedStringKey, prompt: LocalizedStringKey, text: Binding<String>) -> some View {
         TextField(label, text: text, prompt: Text(prompt).foregroundStyle(Theme.muted))
             .textFieldStyle(.plain).font(.system(size: 13)).foregroundStyle(Theme.text)
             .multilineTextAlignment(.trailing)

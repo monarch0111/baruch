@@ -5,7 +5,7 @@ public struct ProblemBanner: View {
     @AppStorage("provider") private var storedProvider = ""
     @AppStorage("useCodex") private var useCodex = false
     private var provider: AssistantProvider {
-        AssistantProvider(rawValue: storedProvider) ?? (useCodex ? .codex : .claude)
+        .picked(stored: storedProvider, useCodex: useCodex)
     }
     let problem: Problem
     var compact = false
@@ -64,65 +64,67 @@ public struct ProblemBanner: View {
 
     private var title: String {
         switch problem {
-        case .microphonePermission: "Baruch can't use the microphone"
-        case .screenRecordingPermission: "Baruch can't hear the meeting"
-        case .claudeNotInstalled: "\(provider.label) isn't installed"
-        case .claudeNotLoggedIn: "\(provider.label) isn't logged in"
-        case .usageLimit: "Assistant usage limit reached"
-        case .noSound(let app): "No sound from \(app) yet"
-        case .other: "Something went wrong"
+        case .microphonePermission: String(localized: "\(Brand.current.name) can't use the microphone")
+        case .screenRecordingPermission: String(localized: "\(Brand.current.name) can't hear the meeting")
+        case .claudeNotInstalled where provider == .host, .claudeNotLoggedIn where provider == .host: String(localized: "\(provider.label) isn't set up")
+        case .claudeNotInstalled: String(localized: "\(provider.label) isn't installed")
+        case .claudeNotLoggedIn: String(localized: "\(provider.label) isn't logged in")
+        case .usageLimit: String(localized: "Assistant usage limit reached")
+        case .noSound(let app): String(localized: "No sound from \(app) yet")
+        case .other: String(localized: "Something went wrong")
         }
     }
 
     private var message: String {
+        let name = Brand.current.name
         switch problem {
         case .microphonePermission:
-            return "Without it, your side of the call is missing. Turn on Baruch under Microphone in System Settings."
+            return String(localized: "Without it, your side of the call is missing. Turn on \(name) under Microphone in System Settings.")
         case .screenRecordingPermission:
-            return "Meeting sound comes through Screen & System Audio Recording. Turn on Baruch there, then reopen the app."
+            return String(localized: "Meeting sound comes through Screen & System Audio Recording. Turn on \(name) there, then reopen the app.")
+        case .claudeNotInstalled where provider == .host, .claudeNotLoggedIn where provider == .host:
+            if callEnded { return String(localized: "To write the notes, choose an AI in \(name)'s settings.") }
+            return compact ? String(localized: "Still transcribing. For notes, choose an AI in \(name)'s settings.")
+                : String(localized: "You can still get a transcript. For notes and answers, choose an AI in \(name)'s settings.")
         case .claudeNotInstalled where provider == .codex:
-            return "Install Codex CLI, then run “codex login” in Terminal to enable notes and answers."
+            return String(localized: "Install Codex CLI, then run “codex login” in Terminal to enable notes and answers.")
         case .claudeNotLoggedIn where provider == .codex:
-            return "Run “codex login” in Terminal to enable notes and answers."
+            return String(localized: "Run “codex login” in Terminal to enable notes and answers.")
         case .claudeNotInstalled where provider == .agy:
-            return "Install Antigravity CLI, then run “agy login” in Terminal to enable notes and answers."
+            return String(localized: "Install Antigravity CLI, then run “agy login” in Terminal to enable notes and answers.")
         case .claudeNotLoggedIn where provider == .agy:
-            return "Run “agy login” in Terminal to enable notes and answers."
-        case .claudeNotInstalled where callEnded: return "To write the notes, install Claude Code by pasting this in Terminal:"
-        case .claudeNotLoggedIn where callEnded: return "To write the notes, paste this in Terminal and log in:"
+            return String(localized: "Run “agy login” in Terminal to enable notes and answers.")
+        case .claudeNotInstalled where callEnded: return String(localized: "To write the notes, install Claude Code by pasting this in Terminal:")
+        case .claudeNotLoggedIn where callEnded: return String(localized: "To write the notes, paste this in Terminal and log in:")
         case .claudeNotInstalled:
-            return compact ? "Still transcribing. Notes and answers need Claude Code."
-                : "You can still get a transcript. Notes and answers need Claude Code; paste this in Terminal:"
+            return compact ? String(localized: "Still transcribing. Notes and answers need Claude Code.")
+                : String(localized: "You can still get a transcript. Notes and answers need Claude Code; paste this in Terminal:")
         case .claudeNotLoggedIn:
-            return compact ? "Still transcribing. For notes, run “claude auth login” in Terminal."
-                : "You can still get a transcript. For notes and answers, paste this in Terminal and log in:"
-        case .usageLimit(let resets):
-            let when = resets.map { "after \($0.formatted(date: .omitted, time: .shortened))" } ?? "when it resets"
-            return callEnded ? "The notes can be written \(when)." : "Still transcribing. Notes catch up \(when)."
-        case .noSound: return "If someone is talking, check that the call or its browser tab isn't muted."
+            return compact ? String(localized: "Still transcribing. For notes, run “claude auth login” in Terminal.")
+                : String(localized: "You can still get a transcript. For notes and answers, paste this in Terminal and log in:")
+        case .usageLimit(let resets?):
+            let time = resets.formatted(date: .omitted, time: .shortened)
+            return callEnded ? String(localized: "The notes can be written after \(time).") : String(localized: "Still transcribing. Notes catch up after \(time).")
+        case .usageLimit(nil):
+            return callEnded ? String(localized: "The notes can be written when it resets.") : String(localized: "Still transcribing. Notes catch up when it resets.")
+        case .noSound: return String(localized: "If someone is talking, check that the call or its browser tab isn't muted.")
         case .other(let text): return text
         }
     }
 
     private var command: String? {
-        switch problem {
-        case .claudeNotInstalled:
-            switch provider {
-            case .claude: "curl -fsSL https://claude.ai/install.sh | bash"
-            case .codex: "brew install --cask codex"
-            case .agy: "curl -fsSL https://antigravity.google/cli/install.sh | bash"
-            }
-        case .claudeNotLoggedIn:
-            switch provider {
-            case .claude: "claude auth login"
-            case .codex: "codex login"
-            case .agy: "agy login"
-            }
+        switch (problem, provider) {
+        case (.claudeNotInstalled, .claude): "curl -fsSL https://claude.ai/install.sh | bash"
+        case (.claudeNotInstalled, .codex): "brew install --cask codex"
+        case (.claudeNotInstalled, .agy): "curl -fsSL https://antigravity.google/cli/install.sh | bash"
+        case (.claudeNotLoggedIn, .claude): "claude auth login"
+        case (.claudeNotLoggedIn, .codex): "codex login"
+        case (.claudeNotLoggedIn, .agy): "agy login"
         default: nil
         }
     }
 
-    private var fix: String? {
+    private var fix: LocalizedStringKey? {
         switch problem {
         case .microphonePermission, .screenRecordingPermission: "Open Settings"
         case .claudeNotInstalled, .claudeNotLoggedIn: "Check again"

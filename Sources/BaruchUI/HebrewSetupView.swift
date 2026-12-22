@@ -50,7 +50,7 @@ public struct HebrewSetupView: View {
 
     private var modelRow: some View {
         VStack(alignment: .leading, spacing: 8) {
-            stepHeader("Hebrew model", detail: "1.6 GB download", done: model.download == .done)
+            stepHeader(String(localized: "Hebrew model"), detail: "1.6 GB download", done: model.download == .done)
             switch model.download {
             case .running(let progress):
                 HStack(spacing: 10) {
@@ -81,12 +81,12 @@ public struct HebrewSetupView: View {
         .padding(14)
     }
 
-    private func stepHeader(_ title: String, detail: String, done: Bool) -> some View {
+    private func stepHeader(_ title: String, detail: LocalizedStringKey, done: Bool) -> some View {
         HStack(spacing: 8) {
             Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.text)
             Text(detail).font(.system(size: 12)).foregroundStyle(Theme.muted)
             Spacer()
-            if done { Chip(text: "Done", icon: "checkmark", tone: .green) }
+            if done { Chip(text: String(localized: "Done"), icon: "checkmark", tone: .green) }
         }
         .accessibilityElement(children: .combine)
     }
@@ -107,13 +107,13 @@ public struct HebrewSetupView: View {
         }
     }
 
-    private func wide(_ title: String, kind: PillButtonStyle.Kind, action: @escaping @MainActor () -> Void) -> some View {
+    private func wide(_ title: LocalizedStringKey, kind: PillButtonStyle.Kind, action: @escaping @MainActor () -> Void) -> some View {
         Button(action: action) { Text(title).frame(maxWidth: .infinity) }
             .buttonStyle(PillButtonStyle(kind: kind, large: true))
     }
 
     private var isReady: Bool { model.hasWhisper && model.download == .done }
-    private var closeTitle: String {
+    private var closeTitle: LocalizedStringKey {
         if case .running = model.download { "Continue in the background" } else { "Use the built-in one for now" }
     }
 }

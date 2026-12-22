@@ -63,7 +63,7 @@ struct IconButtonStyle: ButtonStyle {
 
 /// Copies through the caller's action and says so for a moment.
 struct CopyButton: View {
-    var title = "Copy"
+    var title: LocalizedStringKey = "Copy"
     let action: @MainActor () -> Void
     @State private var copies = 0
     @State private var copied = false
@@ -84,7 +84,7 @@ struct CopyButton: View {
 
 /// Meridian's pill navigation. VoiceOver sees an ordinary picker.
 struct PillTabs<Value: Hashable>: View {
-    let title: String
+    let title: LocalizedStringKey
     let options: [(label: String, value: Value)]
     @Binding var selection: Value
 
@@ -121,6 +121,26 @@ struct PillTabs<Value: Hashable>: View {
     }
 }
 
+/// Keeps its colour while another app is in front, as in most calls; the system's switch turns grey then.
+struct PillSwitchStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        let on = configuration.isOn
+        Button { configuration.isOn.toggle() } label: {
+            HStack(spacing: 8) {
+                configuration.label.font(.system(size: 12)).foregroundStyle(Theme.muted)
+                Spacer(minLength: 0)
+                Capsule().fill(on ? Theme.brand : Theme.fill)
+                    .strokeBorder(on ? .clear : Theme.muted)
+                    .overlay(alignment: on ? .trailing : .leading) { Circle().fill(on ? .white : Theme.muted).padding(3) }
+                    .frame(width: 28, height: 16)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityRepresentation { Toggle(isOn: configuration.$isOn) { configuration.label } }
+    }
+}
+
 struct PillProgressStyle: ProgressViewStyle {
     func makeBody(configuration: Configuration) -> some View {
         GeometryReader { geo in
@@ -134,8 +154,8 @@ struct PillProgressStyle: ProgressViewStyle {
 // MARK: Small pieces
 
 struct SectionLabel: View {
-    let title: String
-    init(_ title: String) { self.title = title }
+    let title: LocalizedStringKey
+    init(_ title: LocalizedStringKey) { self.title = title }
 
     var body: some View {
         Text(title)
@@ -182,7 +202,7 @@ struct Chip: View {
     }
 }
 
-/// A command to paste in Terminal.
+/// A command to paste in Terminal, left to right in every language.
 struct CommandRow: View {
     let command: String
 
@@ -204,6 +224,7 @@ struct CommandRow: View {
         .padding(.trailing, 6)
         .padding(.vertical, 4)
         .background(Theme.fill, in: .rect(cornerRadius: 10, style: .continuous))
+        .environment(\.layoutDirection, .leftToRight)
     }
 }
 
@@ -246,7 +267,7 @@ struct SummaryText: View {
                 let isPoint = line.hasPrefix("- ")
                 let words = isPoint ? String(line.dropFirst(2)) : line
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    if isPoint { Text("•").foregroundStyle(Theme.brandText).accessibilityHidden(true) }
+                    if isPoint { Text(verbatim: "•").foregroundStyle(Theme.brandText).accessibilityHidden(true) }
                     Text(words).foregroundStyle(Theme.text).lineSpacing(2.5)
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
@@ -291,14 +312,14 @@ struct TranscriptList: View {
                 .environment(\.blockLanguage, line.language)
                 .padding(.top, index == 0 ? 0 : first ? 14 : 4)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(line.label): \(line.text)")
+                .accessibilityLabel(Text(verbatim: "\(line.label): \(line.text)"))
             }
         }
     }
 }
 
 extension Side {
-    var label: String { self == .me ? "Me" : "Them" }
+    var label: String { self == .me ? String(localized: "Me") : String(localized: "Them") }
 }
 
 func clockText(_ seconds: TimeInterval) -> String {
@@ -308,5 +329,7 @@ func clockText(_ seconds: TimeInterval) -> String {
 
 func durationText(_ seconds: TimeInterval) -> String {
     let minutes = max(1, Int((seconds / 60).rounded()))
-    return minutes < 60 ? "\(minutes) min" : minutes % 60 == 0 ? "\(minutes / 60) hr" : "\(minutes / 60) hr \(minutes % 60) min"
+    let (hours, rest) = minutes.quotientAndRemainder(dividingBy: 60)
+    if hours == 0 { return String(localized: "\(minutes) min") }
+    return rest == 0 ? String(localized: "\(hours) hr") : String(localized: "\(hours) hr \(rest) min")
 }
