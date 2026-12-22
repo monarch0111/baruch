@@ -4,15 +4,15 @@ import Foundation
 public enum CallLanguage: String, CaseIterable, Identifiable, Sendable {
     case english, hebrew
     public var id: String { rawValue }
-    public var label: String { self == .english ? "English" : "Hebrew" }
+    public var label: String { self == .english ? String(localized: "English") : String(localized: "Hebrew") }
 }
 
 /// What the user picks before a call.
 public enum LanguageChoice: String, CaseIterable, Identifiable, Sendable {
     case automatic, english, hebrew
     public var id: String { rawValue }
-    public var label: String { fixed?.label ?? "Automatic" }
-    /// Nil when Baruch should work out the language itself.
+    public var label: String { fixed?.label ?? String(localized: "Automatic") }
+    /// Nil when the app should work out the language itself.
     public var fixed: CallLanguage? { CallLanguage(rawValue: rawValue) }
 }
 

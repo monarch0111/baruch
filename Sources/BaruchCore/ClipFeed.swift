@@ -19,9 +19,8 @@ public final class ClipFeed: @unchecked Sendable {
     public let clips: AsyncStream<SpeechClip>
 
     private let output: AsyncStream<SpeechClip>.Continuation
-    private let target = AVAudioFormat(standardFormatWithSampleRate: Double(ClipCutter.rate), channels: 1)!
     private let lock = NSLock()
-    private var converter: AVAudioConverter?
+    private let converter = SoundConverter(to: AVAudioFormat(standardFormatWithSampleRate: Double(ClipCutter.rate), channels: 1)!)
     private var cutter = ClipCutter()
     private static let lull = ClipCutter.rate * 8
     private var received = 0
@@ -36,7 +35,7 @@ public final class ClipFeed: @unchecked Sendable {
     public func add(_ buffer: AVAudioPCMBuffer) throws {
         lock.lock(); defer { lock.unlock() }
         guard !ended else { return }
-        let samples = try resample(buffer)
+        let samples = Self.samples(try converter.convert(buffer))
         received += samples.count
         cutter.add(samples).forEach(send)
         if let end = lastClipEnd, received - end > Self.lull {
@@ -64,6 +63,9 @@ public final class ClipFeed: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         guard !ended else { return }
         ended = true
+        let last = Self.samples((try? converter.flush()) ?? [])
+        received += last.count
+        cutter.add(last).forEach(send)
         if let clip = cutter.finish() { send(clip) }
         output.finish()
     }
@@ -84,21 +86,7 @@ public final class ClipFeed: @unchecked Sendable {
         return peak > 0 ? samples.map { $0 * 0.9 / peak } : samples
     }
 
-    private func resample(_ buffer: AVAudioPCMBuffer) throws -> [Float] {
-        if converter?.inputFormat != buffer.format { converter = AVAudioConverter(from: buffer.format, to: target) }
-        let capacity = AVAudioFrameCount(Double(buffer.frameLength) * target.sampleRate / buffer.format.sampleRate) + 64
-        guard let converter, let output = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: capacity) else {
-            throw TranscriberError("Unsupported audio format.")
-        }
-        nonisolated(unsafe) var pending: AVAudioPCMBuffer? = buffer
-        var error: NSError?
-        converter.convert(to: output, error: &error) { _, status in
-            defer { pending = nil }
-            status.pointee = pending == nil ? .noDataNow : .haveData
-            return pending
-        }
-        if let error { throw error }
-        guard let data = output.floatChannelData?[0] else { return [] }
-        return Array(UnsafeBufferPointer(start: data, count: Int(output.frameLength)))
+    private static func samples(_ parts: [AVAudioPCMBuffer]) -> [Float] {
+        parts.flatMap { Array(UnsafeBufferPointer(start: $0.floatChannelData![0], count: Int($0.frameLength))) }
     }
 }
