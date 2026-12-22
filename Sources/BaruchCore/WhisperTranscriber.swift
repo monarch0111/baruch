@@ -17,7 +17,7 @@ final class WhisperTranscriber: Transcriber {
                 do {
                     let text = try await server.transcribe(clip.samples, speech: speech)
                     if !text.isEmpty {
-                        onUpdate(.init(text: text, isFinal: true, began: clip.began, language: language))
+                        onUpdate(.init(text: text, isFinal: true, began: clip.began, ended: clip.ended, language: language))
                     }
                 } catch { failure = error }  // One bad clip should not end the transcript.
             }

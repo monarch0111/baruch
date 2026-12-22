@@ -9,6 +9,7 @@ public struct SpeechClip: Sendable {
     public let start: Double
     public let began: Date
     /// No audio: eight seconds have passed since the last clip without another.
+    public var ended: Date { began.addingTimeInterval(end - start) }
     public var isLull: Bool { samples.isEmpty }
     public var end: Double { start + Double(samples.count) / Double(ClipCutter.rate) }
 }

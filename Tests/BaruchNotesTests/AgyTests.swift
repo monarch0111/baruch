@@ -49,8 +49,9 @@ struct AgyTests {
                 esac
                 shift
             done
-            test -s "slide.jpg" || exit 3
-            echo "$PWD/slide.jpg" >> "$folder/run$n/files"
+            test -s ".agents/hooks.json" || exit 3
+            test ! -e "slide.jpg" || exit 4
+            echo "$PWD/.agents/hooks.json" >> "$folder/run$n/files"
             cat <<'END'
             {"event":"result","result":{"status":"SUCCESS","response":"{\"summary\":\"ok\"}\n","structured_output":{"summary":"ok"},"usage":{"input_tokens":15,"output_tokens":7}}}
             END
@@ -66,6 +67,31 @@ struct AgyTests {
         let files = fake.saved("files").split(separator: "\n")
         #expect(files.count == 3)
         for file in files { #expect(!FileManager.default.fileExists(atPath: String(file))) }
+    }
+
+    /// The command agy runs before each tool. That agy obeys it was tried by hand with agy 1.6.1.
+    @Test(arguments: [
+        (#"{"toolCall":{"name":"finish","args":{}},"other":null}"#, "allow"),
+        (#"{"toolCall":{"name":"read_file","args":{"Path":"/etc/hosts"}}}"#, "deny"),
+        (#"{"toolCall":{"name":"call_mcp_tool","args":{"name":"finish"}}}"#, "deny"),
+        ("not json", "deny"), ("", "deny"),
+    ]) func hookRefusesEveryToolButFinish(input: String, decision: String) throws {
+        let process = Process(), stdin = Pipe(), stdout = Pipe()
+        process.executableURL = URL(filePath: "/bin/sh")
+        process.arguments = ["-c", ClaudeCLI.agyHook]
+        (process.standardInput, process.standardOutput) = (stdin, stdout)
+        try process.run()
+        stdin.fileHandleForWriting.write(Data(input.utf8))
+        try stdin.fileHandleForWriting.close()
+        let output = try stdout.fileHandleForReading.readToEnd() ?? Data()
+        let reply = try JSONSerialization.jsonObject(with: output) as? [String: String]
+        #expect(reply?["decision"] == decision)
+    }
+
+    @Test func errorsNameTheProgramUsed() {
+        #expect(ClaudeError.notLoggedIn.message(for: .codex).contains("codex login"))
+        #expect(ClaudeError.usageLimit(resetsAt: nil).message(for: .agy) == "Your Antigravity usage limit is reached.")
+        #expect(ClaudeError.notLoggedIn.message(for: .claude) == ClaudeError.notLoggedIn.localizedDescription)
     }
 
     @Test func mapsAuthQuotaAndGeneralErrors() async throws {

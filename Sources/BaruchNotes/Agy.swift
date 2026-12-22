@@ -17,6 +17,7 @@ private struct AgyEvent: Decodable {
     }
 
     let event: String
+    let conversation_id: String?
     let step_update: StepUpdate?
     let result: ResultPayload?
 }
@@ -48,23 +49,10 @@ extension ClaudeCLI {
                                   attributes: [.posixPermissions: 0o700])
         defer { try? files.removeItem(at: directory) }
 
-        var deniedTools = [
-            "run_command", "write_to_file", "replace_file_content", "multi_replace_file_content",
-            "search_web", "read_url_content", "browser_subagent", "invoke_subagent",
-            "call_mcp_tool", "find_by_name", "grep_search", "list_dir",
-        ]
-        var promptBody = request.prompt
-        if let image = request.jpeg {
-            let slideFile = directory.appending(path: "slide.jpg")
-            try image.write(to: slideFile)
-            promptBody = "Attached slide image path: \(slideFile.path)\n\n" + promptBody
-        } else {
-            deniedTools.append("view_file")
-        }
-
+        // Pictures are left out: reading one needs a tool, and every tool is off.
+        try Self.lockAgy(in: directory)
         let settingsFile = directory.appending(path: "settings.json")
-        let settings: [String: Any] = ["permissions": ["deny": deniedTools]]
-        try JSONSerialization.data(withJSONObject: settings).write(to: settingsFile)
+        try JSONSerialization.data(withJSONObject: Self.agySettings).write(to: settingsFile)
 
         var args = [
             "--input-format", "stream-json",
@@ -83,7 +71,7 @@ extension ClaudeCLI {
             + request.instructions
         let inputObject: [String: Any] = [
             "event": "user",
-            "message": ["content": instructions + "\n\n" + promptBody],
+            "message": ["content": instructions + "\n\n" + request.prompt],
         ]
         let inputData = try JSONSerialization.data(withJSONObject: inputObject) + Data("\n".utf8)
 
@@ -91,11 +79,15 @@ extension ClaudeCLI {
         var resultPayload: AgyEvent.ResultPayload?
         var resultLine = Data()
         var usage = ClaudeUsage(calls: 1)
+        var conversation: String?
+        // Agy saves every conversation, and has no option not to. Also after a failure or when cancelled.
+        defer { if let conversation { forgetAgy(conversation) } }
 
         for try await output in try launch(args, input: inputData, timeout: request.timeout, directory: directory) {
             switch output {
             case .line(let line):
                 guard let event = try? JSONDecoder().decode(AgyEvent.self, from: Data(line.utf8)) else { continue }
+                conversation = conversation ?? event.conversation_id
                 switch event.event {
                 case "step_update":
                     if event.step_update?.step_type == "agent_response",
@@ -135,6 +127,39 @@ extension ClaudeCLI {
             }
         }
         try Task.checkCancellation()
+    }
+
+    /// Refuses every tool before it runs, except `finish`, which only hands over a structured answer. Checked with agy
+    /// 1.6.1: names in `permissions.deny` do nothing, and rules like `read_file(*)` don't cover web search. A hook that
+    /// covers all tools does. The rules stay as a second lock.
+    static let agyHook = #"[ "$(/usr/bin/plutil -extract toolCall.name raw -o - - 2>/dev/null)" = finish ] && echo '{"decision":"allow"}' || echo '{"decision":"deny","reason":"No tools here."}'"#
+    static let agySettings: [String: [String: [String]]] = ["permissions": ["deny": [
+        "read_file(*)", "write_file(*)", "edit_file(*)", "command(*)", "mcp(*)", "read_url(*)", "execute_url(*)",
+    ]]]
+
+    static func lockAgy(in directory: URL) throws {
+        let folder = directory.appending(path: ".agents")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        let hooks: [String: Any] = ["baruch": ["PreToolUse": [
+            ["matcher": "*", "hooks": [["type": "command", "command": agyHook]]],
+        ]]]
+        try JSONSerialization.data(withJSONObject: hooks).write(to: folder.appending(path: "hooks.json"))
+    }
+
+    /// Deletes one conversation from agy's history, and the text copy that `conversations clean` leaves behind.
+    func forgetAgy(_ id: String) {
+        guard let id = UUID(uuidString: id)?.uuidString.lowercased() else { return }  // It becomes part of a path.
+        let home = environment["HOME"] ?? NSHomeDirectory()
+        Task.detached { [self] in
+            // A cancelled command may still be writing.
+            for wait in [0, 2] {
+                try? await Task.sleep(for: .seconds(wait))
+                if let output = try? launch(["conversations", "clean", "--yes", id], timeout: .seconds(15)) {
+                    do { for try await _ in output {} } catch {}
+                }
+                try? FileManager.default.removeItem(atPath: "\(home)/.gemini/antigravity-cli/brain/\(id)")
+            }
+        }
     }
 
     private static func agyStructuredOutput(in line: Data) -> Data? {

@@ -3,7 +3,7 @@
 Your words are turned into text on this Mac, Claude, Codex or Antigravity answers, and the Mac's voice speaks.
 Started by practice/start.sh. Only answers to this Mac's own browser.
 """
-import base64, http.server, json, os, shutil, subprocess, sys, tempfile, threading
+import base64, http.server, json, os, shutil, subprocess, sys, tempfile, threading, uuid
 
 ROOT = sys.argv[1]
 HERE = os.path.join(ROOT, "practice")
@@ -106,10 +106,14 @@ class AgyCall(Call):
         settings_file = os.path.join(self.folder.name, "settings.json")
         with open(settings_file, "w") as file:
             json.dump({"permissions": {"deny": [
-                "run_command", "write_to_file", "replace_file_content", "multi_replace_file_content",
-                "search_web", "read_url_content", "browser_subagent", "invoke_subagent",
-                "call_mcp_tool", "find_by_name", "grep_search", "list_dir", "view_file",
+                "read_file(*)", "write_file(*)", "edit_file(*)", "command(*)", "mcp(*)", "read_url(*)", "execute_url(*)",
             ]}}, file)
+        # The rules above don't cover every tool; this hook refuses them all. See Agy.swift.
+        os.mkdir(os.path.join(self.folder.name, ".agents"))
+        with open(os.path.join(self.folder.name, ".agents", "hooks.json"), "w") as file:
+            json.dump({"baruch": {"PreToolUse": [{"matcher": "*", "hooks": [{
+                "type": "command", "command": """echo '{"decision":"deny","reason":"No tools here."}'"""}]}]}}, file)
+        self.executable, self.conversation = executable, None
         self.process = subprocess.Popen(
             [executable, "--input-format", "stream-json", "--output-format", "stream-json",
              "--disable-slash-commands", "--effort", "low", "--settings", settings_file],
@@ -127,6 +131,7 @@ class AgyCall(Call):
                 event = json.loads(line)
             except json.JSONDecodeError:
                 continue
+            self.conversation = self.conversation or event.get("conversation_id")
             if event.get("event") == "step_update":
                 step = event.get("step_update") or {}
                 if step.get("step_type") == "agent_response" and step.get("text_delta"):
@@ -147,6 +152,17 @@ class AgyCall(Call):
         self.process.kill()
         self.process.wait()
         self.folder.cleanup()
+        self.forget()
+
+    def forget(self):
+        """Agy saves every conversation. Delete this one, and the text copy that `clean` leaves behind."""
+        try:
+            conversation = str(uuid.UUID(self.conversation or ""))  # It becomes part of a path.
+        except ValueError:
+            return
+        subprocess.run([self.executable, "conversations", "clean", "--yes", conversation],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15)
+        shutil.rmtree(os.path.expanduser(f"~/.gemini/antigravity-cli/brain/{conversation}"), ignore_errors=True)
 
 
 def transcribe(audio):

@@ -47,6 +47,8 @@ struct SpeakerLabels {
     var myVoice: [Float]?
     /// Names said aloud, per voice.
     var spoken: [Key: String] = [:]
+    /// The numbers voices already have.
+    var numbers: [Key: Int] = [:]
 
     // How alike voices are (cosine of CAM++ embeddings, summed over a call): the same person measured 0.97 or more, and
     // people sharing a microphone 0.32 to 0.79 (AMI meetings, Tests/bench/room.py).
@@ -129,16 +131,26 @@ struct SpeakerLabels {
         })
     }
 
+    /// A number for every voice, in the order they were first heard, also for those with a name: it stays theirs if the
+    /// name is withdrawn, and nobody else gets it when they are named. "Me" is 1.
+    var allNumbers: [Key: Int] {
+        let room = roomVoices
+        var all = numbers
+        for line in lines {
+            guard let voice = line.voice, line.side == .them || room.contains(voice) else { continue }
+            let key = Key(side: line.side, voice: voice)
+            if all[key] == nil { all[key] = (all.values.max() ?? 1) + 1 }
+        }
+        return all
+    }
+
     /// What each line is shown as. Lines missing from the result are plain "Me" or "Them". On the user's side only
     /// people in the room get a name, which is just the person: the views add that they are in the room.
     var names: [UUID: String] {
         let tiles = tileNames, rooms = rooms, room = roomVoices
         let manyThem = Set(lines.filter { $0.side == .them }.compactMap(\.voice)).count > 1
-        var order: [Key: Int] = [:]
-        func numbered(_ key: Key) -> String {
-            if order[key] == nil { order[key] = order.count + 2 }  // "Me" is 1.
-            return "Speaker \(order[key]!)"
-        }
+        let all = allNumbers
+        func numbered(_ key: Key) -> String { "Speaker \(all[key] ?? 0)" }
         var shown: [UUID: String] = [:]
         for line in lines {
             let key = line.voice.map { Key(side: line.side, voice: $0) }

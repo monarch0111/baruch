@@ -77,6 +77,23 @@ final class CallSessionTests {
         await session.stop()
     }
 
+    @Test func finishedLinesGoWhereTheirSpeechBegan() async throws {
+        let (session, _) = try make()
+        session.takesNotes = false
+        session.beginCall()
+        let now = Date()
+        func update(_ text: String, final: Bool, from: Double = 0, to: Double = 0) -> TranscriptUpdate {
+            .init(text: text, isFinal: final, began: final ? now.addingTimeInterval(from) : nil,
+                  ended: final ? now.addingTimeInterval(to) : nil, language: .english)
+        }
+        // Shown live first, but it began after the user's sentence, whose text came later.
+        session.apply(update("Perfect, then I", final: false), from: .them)
+        session.apply(update("Perfect, then I will do it.", final: true, from: 9, to: 12), from: .them)
+        session.apply(update("I will add an alert.", final: true, from: 1, to: 8), from: .me)
+        #expect(session.lines.map(\.text) == ["I will add an alert.", "Perfect, then I will do it."])
+        await session.stop()
+    }
+
     @Test func shortRepliesAreNeverEchoes() {
         #expect(!CallSession.repeats("Yes, okay.", "Yes, okay."))
         #expect(CallSession.repeats("And how often does a typical user get one? So are we sending SMS",

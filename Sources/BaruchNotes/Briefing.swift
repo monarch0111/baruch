@@ -40,8 +40,9 @@ public struct Briefing: Sendable {
     public func write(using cli: ClaudeCLI, now: Date = Date()) async throws -> Result {
         guard cli.provider == .claude else { throw ClaudeError.failed("Briefings require Claude Code.") }
         let started = ContinuousClock.now
-        // Without the list, it can still read files and search the web, and nothing else.
-        let lookUp = (try? await cli.lookUpTools(timeout: timeLimit / 3)) ?? ClaudeCLI.LookUp()
+        // No list, no briefing: tools that change things could then only be refused by pattern, and a rule in the user's
+        // own settings might allow one that no pattern matches.
+        let lookUp = try await cli.lookUpTools(timeout: timeLimit / 3)
         try Task.checkCancellation()
         let left = timeLimit - (ContinuousClock.now - started)
         let reply = try await cli.run(ClaudeCLI.Request(

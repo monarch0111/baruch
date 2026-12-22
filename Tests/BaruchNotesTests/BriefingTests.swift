@@ -76,6 +76,20 @@ struct BriefingTests {
         #expect(!environment.contains("DISABLE_PROMPT_CACHING"))
     }
 
+    @Test func refusesToolsThatReachTheOpenWebOrADatabase() {
+        for tool in ["mcp__jina__read_url", "mcp__jina__search_web", "mcp__firecrawl__firecrawl_search", "mcp__mysql__query",
+                     "mcp__tavily__search", "mcp__playwright__browser_click"] {
+            #expect(!ClaudeCLI.LookUp.onlyReads(tool), "\(tool)")
+        }
+        #expect(ClaudeCLI.LookUp.onlyReads("mcp__claude_ai_Google_Drive__search_files"))
+    }
+
+    @Test func noToolListMeansNoBriefing() async throws {
+        let fake = try FakeClaude("exit 1")
+        await #expect(throws: (any Error).self) { try await Briefing(language: .english).write(using: fake.cli) }
+        #expect(!(1...max(fake.runs, 1)).contains { fake.saved("arguments", run: $0).contains("--allowedTools") })
+    }
+
     @Test func leavesOutFlagsAnOlderClaudeDoesntKnow() {
         let lookUp = ClaudeCLI.LookUp(mcpTools: [], supportsPermissionPrompts: false)
         #expect(!lookUp.arguments.contains("--permission-prompts"))

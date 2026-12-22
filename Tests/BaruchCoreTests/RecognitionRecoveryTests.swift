@@ -11,6 +11,13 @@ struct RecognitionRecoveryTests {
         #expect(gaps.error == nil)
     }
 
+    @Test func saysWhenTheHebrewModelFailed() {
+        var gaps = RecognitionGaps()
+        gaps.whisperFailed = true
+        gaps.record(engineFailed: true, text: "שלום")
+        #expect(gaps.error?.localizedDescription.contains("more mistakes") == true)
+    }
+
     @Test func laterSuccessDoesNotHideLostSpeech() {
         var gaps = RecognitionGaps()
         gaps.record(engineFailed: true, text: " . ")

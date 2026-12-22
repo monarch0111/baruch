@@ -114,7 +114,10 @@ public final class CallNotes {
         let index = lines.lastIndex { $0.time <= line.time }.map { $0 + 1 } ?? 0
         lines.insert(line, at: index)
 
-        if line.speaker == .me { heardMe(line) } else {
+        if line.speaker == .me {
+            // Someone else in the room isn't the user replying.
+            if line.name == nil { heardMe(line) }
+        } else {
             stepBack(after: line)
             if answersAutomatically { heardThem(line) }
         }

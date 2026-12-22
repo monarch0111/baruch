@@ -51,6 +51,7 @@ struct SpeakerLabelsTests {
                                    spoken: [Key(side: .them, voice: 2): "Dana"])
         // "Board" alone could be a surname, "Room" isn't.
         #expect(shown(labels) == ["Speaker 2 · Board Room", "Dana · Board Room", "Ray Miller"])
+        #expect(labels.allNumbers.count == 3)
     }
 
     @Test func oneTileWithTwoPeopleIsARoom() {
@@ -69,6 +70,34 @@ struct SpeakerLabelsTests {
                                    spoken: [Key(side: .them, voice: 1): "Roy", Key(side: .them, voice: 2): "Dana"])
         // Voice 1 saw Ray three times in four, which isn't clear, so only its own line has his name.
         #expect(shown(labels) == ["Ray Miller", "Roy", nil, "Dana"])
+    }
+
+    @Test func numbersStayWithTheirVoice() {
+        var labels = SpeakerLabels(lines: [line(.them, 1), line(.them, 2), line(.them, 3)])
+        #expect(shown(labels) == ["Speaker 2", "Speaker 3", "Speaker 4"])
+        labels.numbers = labels.allNumbers
+        labels.spoken = [Key(side: .them, voice: 1): "Dana"]
+        #expect(shown(labels) == ["Dana", "Speaker 3", "Speaker 4"])
+        labels.lines.insert(line(.them, 9), at: 0)  // Its text came late.
+        #expect(shown(labels) == ["Speaker 5", "Dana", "Speaker 3", "Speaker 4"])
+    }
+
+    @Test func linesGetTheVoiceThatFillsTheirTime() {
+        let start = Date()
+        func span(_ from: Double, _ to: Double, _ voice: Int) -> VoiceTracker.Span {
+            .init(began: start.addingTimeInterval(from), ended: start.addingTimeInterval(to), voice: voice)
+        }
+        func voice(_ from: Double, _ to: Double, exact: Bool) -> Int? {
+            VoiceTracker.voice(in: [span(0, 2.8, 1), span(4, 14, 2)], from: start.addingTimeInterval(from),
+                               to: start.addingTimeInterval(to), exact: exact) { $0 }
+        }
+        // The text came 12 s late, but the times are of the speech.
+        #expect(voice(0, 2.8, exact: true) == 1)
+        // A short "okay" between two people is nobody's.
+        #expect(voice(2.9, 3.5, exact: true) == nil)
+        #expect(voice(3.6, 4.2, exact: true) == nil)
+        #expect(voice(5, 12, exact: false) == 2)
+        #expect(voice(0, 7, exact: false) == nil)
     }
 
     @Test func oneUnnamedVoiceStaysThem() {

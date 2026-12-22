@@ -22,7 +22,13 @@ public struct TranscriptUpdate: Sendable {
     public let isFinal: Bool
     /// When the speech began, if the engine knows it.
     public let began: Date?
+    /// When the speech ended, if the engine knows it. The text can come much later.
+    public let ended: Date?
     public let language: CallLanguage
+
+    public init(text: String, isFinal: Bool, began: Date?, ended: Date? = nil, language: CallLanguage) {
+        (self.text, self.isFinal, self.began, self.ended, self.language) = (text, isFinal, began, ended, language)
+    }
 }
 
 /// Turns one side of a call into text on this Mac.

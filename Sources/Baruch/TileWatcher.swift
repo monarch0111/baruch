@@ -26,13 +26,22 @@ actor TileWatcher {
     /// Looks once, now. The caller paces it.
     func look() async {
         guard let target = await meetingWindow() else { return }
+        // Tests play recorded meetings in a browser tab that isn't one: -test-tiles-any-tab YES.
+        let anyTab = UserDefaults.standard.bool(forKey: "test-tiles-any-tab")
+        // No picture of a tab that isn't a meeting. Its title is checked again after, since it may have changed since.
+        if target.isBrowser, !anyTab, !Self.isMeetingTab(target.title) {
+            self.target = nil
+            return
+        }
         guard case .picture(let image, let title) = await source.look(at: target) else {
             self.target = nil  // Closed or hidden: find it again next time.
             return
         }
         if Date().timeIntervalSince(lastLookForTarget) > 30 { self.target = nil }  // The meeting may have moved window.
-        // Tests play recorded meetings in a browser tab that isn't one: -test-tiles-any-tab YES.
-        if target.isBrowser, !Self.isMeetingTab(title), !UserDefaults.standard.bool(forKey: "test-tiles-any-tab") { return }
+        if target.isBrowser, !anyTab, !Self.isMeetingTab(title) {
+            self.target = nil
+            return
+        }
         guard let name = await ActiveSpeaker.name(in: image, reader: reader, ignoring: ignoring) else { return }
         readings.append(Reading(time: Date(), name: name))
         if readings.count > 2_000 { readings.removeFirst(500) }

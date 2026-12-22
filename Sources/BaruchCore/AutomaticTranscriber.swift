@@ -57,12 +57,15 @@ final class AutomaticTranscriber: Transcriber {
                         text = if let whisperText, language == guess { try await whisperText.value } else {
                             try await whisper.server().transcribe(attempt.clip.samples, speech: attempt.speech)
                         }
-                    } catch { engineFailed = true }  // Apple's text is better than none.
+                    } catch is CancellationError {} catch {
+                        engineFailed = true  // Apple's text is better than none.
+                        gaps.whisperFailed = true
+                    }
                 }
                 gaps.record(engineFailed: engineFailed, text: text)
                 preview.settle(through: attempt.clip.end, with: .init(
                     text: text.trimmingCharacters(in: .whitespacesAndNewlines), isFinal: true,
-                    began: attempt.clip.began, language: language))
+                    began: attempt.clip.began, ended: attempt.clip.ended, language: language))
             }
 
             func settleUndecided(as language: CallLanguage?) async {
@@ -153,10 +156,18 @@ extension AVAudioPCMBuffer {
 
 /// A failed language probe is harmless when another engine supplied the words.
 struct RecognitionGaps {
-    private(set) var error: TranscriberError?
+    private var lostWords = false
+    /// Apple's Hebrew filled in, with many more wrong words.
+    var whisperFailed = false
+
+    var error: TranscriberError? {
+        if lostWords { return TranscriberError("Some words may be missing because speech recognition failed for part of the call.") }
+        if whisperFailed { return TranscriberError("The Hebrew model failed for part of the call, so that part was written by Apple's and has more mistakes.") }
+        return nil
+    }
 
     mutating func record(engineFailed: Bool, text: String) {
         guard engineFailed, !text.contains(where: { $0.isLetter || $0.isNumber }) else { return }
-        error = TranscriberError("Some words may be missing because speech recognition failed for part of the call.")
+        lostWords = true
     }
 }

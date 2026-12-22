@@ -24,6 +24,22 @@ public enum ClaudeError: LocalizedError, Equatable, Sendable {
             "The assistant couldn't reply: \(message)"
         }
     }
+
+    /// The same, in the words of the program that was used.
+    public func message(for provider: ClaudeCLI.Provider) -> String {
+        let (name, login) = switch provider {
+        case .claude: ("Claude", "claude auth login")
+        case .codex: ("Codex", "codex login")
+        case .agy: ("Antigravity", "agy login")
+        }
+        return switch self {
+        case .notInstalled where provider != .claude: "The \(provider.rawValue) command wasn't found. Install it, then try again."
+        case .notLoggedIn: "\(name) isn't logged in. Run \"\(login)\" in Terminal, then try again."
+        case .usageLimit(let reset):
+            "Your \(name) usage limit is reached." + (reset.map { " It resets \($0.formatted(.relative(presentation: .named)))." } ?? "")
+        default: localizedDescription
+        }
+    }
 }
 
 /// The login that calls will use. Show it, but don't log it.
@@ -79,16 +95,23 @@ public struct ClaudeCLI: Sendable {
     /// What a run that looks things up may use: the user's settings and MCP servers, but only tools that read.
     /// Anything else, and anything that would ask for permission, is refused.
     public struct LookUp: Sendable, Equatable {
-        /// Built-in tools: the files on this Mac and web search, read-only.
+        /// Built-in tools: the files on this Mac, read-only.
         /// No web search: a planted instruction in an email could otherwise send what Claude read out in a query.
         public static let builtInTools = ["Read", "Glob", "Grep"]
         /// Folders that hold keys and passwords, kept out of reach even of reading.
         static let deniedReads = ["Read(~/.ssh/**)", "Read(~/.aws/**)", "Read(~/.gnupg/**)", "Read(~/.config/gh/**)",
-                                  "Read(~/Library/Keychains/**)", "Read(**/.env*)", "Read(**/*.pem)", "Read(**/*.key)"]
+                                  "Read(~/Library/Keychains/**)", "Read(**/.env*)", "Read(**/*.pem)", "Read(**/*.key)",
+                                  "Read(~/.claude/.credentials.json)", "Read(~/.claude.json)", "Read(~/.codex/**)", "Read(~/.gemini/**)",
+                                  "Read(~/.netrc)", "Read(~/.npmrc)", "Read(~/.pypirc)", "Read(~/.git-credentials)", "Read(~/.kube/**)",
+                                  "Read(~/.docker/**)", "Read(~/.azure/**)", "Read(~/.config/gcloud/**)", "Read(~/.password-store/**)",
+                                  "Read(~/Library/Cookies/**)", "Read(~/Library/Safari/**)",
+                                  "Read(~/Library/Application Support/Google/Chrome/**)", "Read(~/Library/Application Support/Firefox/**)",
+                                  "Read(~/Library/Application Support/Arc/**)", "Read(~/Library/Application Support/BraveSoftware/**)",
+                                  "Read(~/Library/Application Support/Microsoft Edge/**)"]
         static let deniedBuiltInTools = ["Write", "Edit", "NotebookEdit", "Bash"]
         /// The first word of a tool that only reads. `download` is left out: it can save files.
         /// `fetch` is left out too: some tools fetch any web address, which could carry data out.
-        static let readVerbs: Set = ["get", "list", "search", "read", "query", "find", "view", "describe"]
+        static let readVerbs: Set = ["get", "list", "search", "read", "find", "view", "describe"]
         /// Any MCP tool with one of these in its name is refused, also those not yet known when the list was made.
         static let writeWords = [
             "send", "create", "update", "delete", "trash", "label", "reply", "forward", "share", "schedule", "respond",
@@ -97,6 +120,9 @@ public struct ClaudeCLI: Sendable {
             "merge", "transition", "exec", "save", "import", "restore", "revoke", "grant", "accept", "decline", "cancel",
             "remove", "set", "modify", "change", "patch", "put", "drop", "pin", "react", "run", "start", "stop", "deploy",
             "commit", "push", "unsubscribe", "kill", "fetch", "download", "execute", "trigger", "invoke",
+            // Anything that reaches the open web or a database could carry out what was read in a query.
+            "url", "web", "http", "browse", "crawl", "scrape", "navigate", "click", "evaluate", "sql", "internet",
+            "tavily", "brave", "perplexity", "duckduckgo", "google_search",
         ]
 
         /// MCP tools allowed by exact name.

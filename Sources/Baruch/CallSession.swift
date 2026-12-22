@@ -8,11 +8,20 @@ import Observation
 struct Line: Identifiable {
     let id = UUID()
     let speaker: Speaker
-    let time: Date
+    private(set) var time: Date
     var text: String
     var isFinal: Bool
     /// When the words stopped changing.
     var finishedAt: Date?
+    /// When the speech began and ended, when the engine told. The text can come much later.
+    var spokenDuring: ClosedRange<Date>?
+
+    /// Live words get the time they were first shown, which can be off by a sentence. The finished line has the real one.
+    mutating func finish(spokenDuring spoken: ClosedRange<Date>?) {
+        finishedAt = Date()
+        spokenDuring = spoken
+        if let spoken { time = spoken.lowerBound }
+    }
     /// Which of the voices on its side said it, when there was enough sound to tell.
     var voice: Int?
 
@@ -109,6 +118,8 @@ final class CallSession {
     private var myVoices: VoiceTracker?
     /// The voices of both sides as last looked at. They outlive the trackers, for the names in the finished call.
     private var heardVoices: [SpeakerLabels.Side: [SpeakerLabels.VoiceFacts]] = [:]
+    /// The number each voice is shown with. They never change during a call: notes already say "Speaker 3 will…".
+    private var voiceNumbers: [SpeakerLabels.Key: Int] = [:]
     private var myVoice: MyVoice?
     /// Where the user's voice is kept. Tests use their own, or none.
     var myVoiceFile: URL? = MyVoice.file
@@ -157,6 +168,7 @@ final class CallSession {
         spoken.cancel()
         spoken = SpokenNames()
         spokenNames = [:]
+        voiceNumbers = [:]
         speakerNames = [:]
         cli = nil
         setupError = nil
@@ -390,8 +402,12 @@ final class CallSession {
                 let current = tracker.current(voice)
                 if current != voice { lines[i].voice = current }
             } else if let finished = lines[i].finishedAt, now.timeIntervalSince(finished) < 60 {
-                // Apple's engine gives no start time: the line was first seen about a second after speech began.
-                lines[i].voice = tracker.voice(from: lines[i].time.addingTimeInterval(-1.5), to: finished)
+                if let spoken = lines[i].spokenDuring {
+                    lines[i].voice = tracker.voice(from: spoken.lowerBound, to: spoken.upperBound, exact: true)
+                } else {
+                    // Apple's engine gives no times: the line was first seen about a second after speech began.
+                    lines[i].voice = tracker.voice(from: lines[i].time.addingTimeInterval(-1.5), to: finished)
+                }
             }
         }
         if let voices { heardVoices[.them] = voices.heard.map(SpeakerLabels.VoiceFacts.init) }
@@ -422,7 +438,7 @@ final class CallSession {
         let now = Date()
         for line in lines where line.speaker == .them && line.isFinal {
             guard let finished = line.finishedAt, now.timeIntervalSince(finished) < 30 else { continue }
-            let seen = await tiles.names(from: line.time.addingTimeInterval(-1), to: finished)
+            let seen = await tiles.names(from: line.spokenDuring?.lowerBound ?? line.time.addingTimeInterval(-1), to: line.spokenDuring?.upperBound ?? finished)
             if !seen.isEmpty { seenNames[line.id] = Dictionary(seen.map { ($0.name, $0.count) }, uniquingKeysWith: +) }
         }
     }
@@ -431,13 +447,15 @@ final class CallSession {
     private var labels: SpeakerLabels {
         SpeakerLabels(
             lines: lines.map { .init(id: $0.id, side: $0.speaker == .me ? .me : .them, voice: $0.voice, seen: seenNames[$0.id] ?? [:]) },
-            them: heardVoices[.them] ?? [], mine: heardVoices[.me] ?? [], myVoice: myVoice?.voice, spoken: spokenNames)
+            them: heardVoices[.them] ?? [], mine: heardVoices[.me] ?? [], myVoice: myVoice?.voice, spoken: spokenNames, numbers: voiceNumbers)
     }
 
     /// Who said each line, for lines that aren't plain "Me" or "Them". Worked out every two seconds, not on every redraw.
     private(set) var speakerNames: [Line.ID: String] = [:]
 
     private func updateNames() {
+        let labels = labels
+        voiceNumbers = labels.allNumbers
         let new = labels.names
         if new != speakerNames { speakerNames = new }
     }
@@ -584,17 +602,25 @@ final class CallSession {
             if text.isEmpty { lines.remove(at: i) } else {
                 lines[i].text = text
                 lines[i].isFinal = update.isFinal
-                if update.isFinal { lines[i].finishedAt = Date() }
-                if update.isFinal { share(lines[i]) }
+                if update.isFinal {
+                    var line = lines.remove(at: i)
+                    line.finish(spokenDuring: update.spokenDuring)
+                    insert(line)
+                    share(line)
+                }
             }
         } else if !text.isEmpty {
             let line = Line(speaker: speaker, time: update.began ?? Date(), text: text, isFinal: update.isFinal,
-                            finishedAt: update.isFinal ? Date() : nil)
-            let index = lines.lastIndex { $0.time <= line.time }.map { $0 + 1 } ?? 0
-            lines.insert(line, at: index)
+                            finishedAt: update.isFinal ? Date() : nil, spokenDuring: update.spokenDuring)
+            insert(line)
             if line.isFinal { share(line) }
         }
         if update.isFinal, speaker == .them { dropEchoes(of: text) }
+    }
+
+    /// Puts a line after those that began before it.
+    private func insert(_ line: Line) {
+        lines.insert(line, at: lines.lastIndex { $0.time <= line.time }.map { $0 + 1 } ?? 0)
     }
 
     /// Gives a finished line to Claude. The microphone can hear the other side from the speakers, a moment before or after
@@ -680,4 +706,11 @@ extension AVAudioPCMBuffer {
 struct SessionError: LocalizedError {
     let errorDescription: String?
     init(_ message: String) { errorDescription = message }
+}
+
+private extension TranscriptUpdate {
+    var spokenDuring: ClosedRange<Date>? {
+        guard isFinal, let began, let ended, began < ended else { return nil }
+        return began...ended
+    }
 }
