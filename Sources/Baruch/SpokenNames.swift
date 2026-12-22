@@ -66,7 +66,7 @@ final class SpokenNames {
         lastRun = .now
         let recent = Array(lines.suffix(Self.mostLines))
         do {
-            let found = try await SpeakerNamer(cli: cli).names(for: recent.map(\.line), participants: participants,
+            let found = try await SpeakerNamer(assistant: cli).names(for: recent.map(\.line), participants: participants,
                                                                userName: userName, language: language).names
             covered = recent.last?.line.time ?? covered
             let keys = Dictionary(recent.compactMap { line in line.key.map { (line.line.speaker, $0) } }, uniquingKeysWith: { a, _ in a })

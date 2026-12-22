@@ -338,7 +338,7 @@ final class CallSession {
                 guard let cli = try await self?.library.findClaude() else { return }
                 guard try await cli.account().isLoggedIn else { throw ClaudeError.notLoggedIn }
                 guard let self, !Task.isCancelled else { return }
-                let call = CallNotes(cli: cli, configuration: .init(
+                let call = CallNotes(assistant: cli, configuration: .init(
                     language: language, background: background, userName: userName, participants: participants,
                     interval: .seconds(60), answersAutomatically: answersAutomatically, keepsClaudeReady: true,
                     answersWithin: 60))

@@ -3,12 +3,12 @@ import Testing
 @testable import BaruchNotes
 
 struct ClaudeCLITests {
-    private let request = ClaudeCLI.Request(instructions: "fixed instructions", prompt: "PRIVATE words from a call")
+    private let request = AssistantRequest(instructions: "fixed instructions", prompt: "PRIVATE words from a call")
 
     @Test func streamsTextThenTheWholeReply() async throws {
         let fake = try FakeClaude([FakeClaude.delta("Hel"), FakeClaude.delta("lo"), FakeClaude.result("Hello")].joined(separator: "\n"))
         var pieces: [String] = []
-        var reply: ClaudeCLI.Reply?
+        var reply: AssistantReply?
         for try await part in fake.cli.stream(request) {
             switch part {
             case .text(let text): pieces.append(text)
@@ -89,7 +89,7 @@ struct ClaudeCLITests {
 
     @Test func usesTheCommandThatIsReady() async throws {
         let fake = try FakeClaude(FakeClaude.result("Hi"))
-        let request = ClaudeCLI.Request(instructions: "Be brief", prompt: "Hello there")
+        let request = AssistantRequest(instructions: "Be brief", prompt: "Hello there")
         fake.cli.prepare(request)
         fake.cli.prepare(request)  // One is enough.
         #expect(await eventually { !fake.saved("arguments").isEmpty })

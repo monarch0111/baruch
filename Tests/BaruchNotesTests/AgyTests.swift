@@ -27,7 +27,7 @@ struct AgyTests {
             """#)
         let cli = ClaudeCLI(executable: fake.folder.appending(path: "claude"), provider: .agy)
         var pieces: [String] = []
-        var reply: ClaudeCLI.Reply?
+        var reply: AssistantReply?
         for try await part in cli.stream(.init(instructions: "Be brief", prompt: "PRIVATE")) {
             switch part {
             case .text(let chunk): pieces.append(chunk)
@@ -57,7 +57,7 @@ struct AgyTests {
             END
             """#)
         let cli = ClaudeCLI(executable: fake.folder.appending(path: "claude"), provider: .agy)
-        let request = ClaudeCLI.Request(instructions: "Summarize", prompt: "PRIVATE", jpeg: Data([1, 2, 3]), jsonSchema: #"{"type":"object"}"#)
+        let request = AssistantRequest(instructions: "Summarize", prompt: "PRIVATE", jpeg: Data([1, 2, 3]), jsonSchema: #"{"type":"object"}"#)
         let reply = try await cli.run(request)
         #expect(reply.json == Data(#"{"summary":"ok"}"#.utf8))
         #expect(reply.usage.inputTokens == 15)

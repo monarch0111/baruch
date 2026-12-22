@@ -8,35 +8,48 @@ public enum ClaudeError: LocalizedError, Equatable, Sendable {
     case timedOut
     case failed(String)
 
+    static var wrongFormat: ClaudeError { .failed(String(localized: "its answer had the wrong format.")) }
+
     public var errorDescription: String? {
         switch self {
         case .notInstalled:
-            "The claude command wasn't found. Install Claude Code from claude.com/claude-code, then try again."
+            String(localized: "The claude command wasn't found. Install Claude Code from claude.com/claude-code, then try again.")
         case .notLoggedIn:
-            "Claude isn't logged in. Run \"claude auth login\" in Terminal, then try again."
+            String(localized: "Claude isn't logged in. Run \"claude auth login\" in Terminal, then try again.")
         case .usageLimit(let reset?):
-            "Your Claude usage limit is reached. It resets \(reset.formatted(.relative(presentation: .named)))."
+            String(localized: "Your Claude usage limit is reached. It resets \(reset.formatted(.relative(presentation: .named))).")
         case .usageLimit(nil):
-            "Your Claude usage limit is reached."
+            String(localized: "Your Claude usage limit is reached.")
         case .timedOut:
-            "The assistant took too long to reply. Check your internet connection."
+            String(localized: "The assistant took too long to reply. Check your internet connection.")
         case .failed(let message):
-            "The assistant couldn't reply: \(message)"
+            String(localized: "The assistant couldn't reply: \(message)")
         }
     }
 
-    /// The same, in the words of the program that was used.
-    public func message(for provider: ClaudeCLI.Provider) -> String {
+    /// The same, in the words of the program that was used. Nil is the host's own assistant.
+    public func message(for provider: ClaudeCLI.Provider?) -> String {
+        guard let provider else {
+            return switch self {
+            case .notInstalled, .notLoggedIn: String(localized: "No AI is set up for notes and answers. Set one up, then try again.")
+            case .usageLimit(let reset?):
+                String(localized: "The assistant's usage limit is reached. It resets \(reset.formatted(.relative(presentation: .named))).")
+            case .usageLimit(nil): String(localized: "The assistant's usage limit is reached.")
+            default: localizedDescription
+            }
+        }
         let (name, login) = switch provider {
         case .claude: ("Claude", "claude auth login")
         case .codex: ("Codex", "codex login")
         case .agy: ("Antigravity", "agy login")
         }
         return switch self {
-        case .notInstalled where provider != .claude: "The \(provider.rawValue) command wasn't found. Install it, then try again."
-        case .notLoggedIn: "\(name) isn't logged in. Run \"\(login)\" in Terminal, then try again."
-        case .usageLimit(let reset):
-            "Your \(name) usage limit is reached." + (reset.map { " It resets \($0.formatted(.relative(presentation: .named)))." } ?? "")
+        case .notInstalled where provider != .claude:
+            String(localized: "The \(provider.rawValue) command wasn't found. Install it, then try again.")
+        case .notLoggedIn: String(localized: "\(name) isn't logged in. Run \"\(login)\" in Terminal, then try again.")
+        case .usageLimit(let reset?):
+            String(localized: "Your \(name) usage limit is reached. It resets \(reset.formatted(.relative(presentation: .named))).")
+        case .usageLimit(nil): String(localized: "Your \(name) usage limit is reached.")
         default: localizedDescription
         }
     }
@@ -66,32 +79,7 @@ public struct ClaudeUsage: Equatable, Sendable, Codable {
 }
 
 /// Shared request and process handling for Claude Code, Codex CLI and Antigravity CLI.
-public struct ClaudeCLI: Sendable {
-    public enum Effort: String, Sendable { case low, medium, high }
-
-    struct Request: Sendable {
-        /// Goes on the command line, where other programs can see it. Never put anything from the call or the user here.
-        var instructions: String
-        /// Goes through stdin.
-        var prompt: String
-        var jpeg: Data?
-        var jsonSchema: String?
-        var effort = Effort.low
-        var timeout = Duration.seconds(60)
-        /// Lets Claude read the user's own connectors and files for this run only. Nil keeps every tool off.
-        var lookUp: LookUp?
-    }
-
-    struct Reply: Sendable {
-        var text: String
-        var json: Data?
-        var usage: ClaudeUsage
-        /// Every tool Claude called, in order.
-        var toolsUsed: [String] = []
-        /// Tools Claude tried that were refused.
-        var deniedTools: [String] = []
-    }
-
+public struct ClaudeCLI: Assistant {
     /// What a run that looks things up may use: the user's settings and MCP servers, but only tools that read.
     /// Anything else, and anything that would ask for permission, is refused.
     public struct LookUp: Sendable, Equatable {
@@ -229,23 +217,13 @@ public struct ClaudeCLI: Sendable {
         }
         try Task.checkCancellation()
         guard let status = try? JSONDecoder().decode(Status.self, from: Data(output.utf8)) else {
-            throw ClaudeError.failed("its login status couldn't be read. Try updating Claude Code.")
+            throw ClaudeError.failed(String(localized: "its login status couldn't be read. Try updating Claude Code."))
         }
         return ClaudeAccount(isLoggedIn: status.loggedIn, email: status.email,
                              organization: status.orgName, plan: status.subscriptionType)
     }
 
-    enum Part: Sendable { case text(String), reply(Reply) }
-
-    func run(_ request: Request) async throws -> Reply {
-        for try await part in stream(request) {
-            if case .reply(let reply) = part { return reply }
-        }
-        throw CancellationError()
-    }
-
-    /// Sends one request and gives each piece of text as it arrives, then the whole reply.
-    func stream(_ request: Request) -> AsyncThrowingStream<Part, any Error> {
+    public func stream(_ request: AssistantRequest) -> AsyncThrowingStream<AssistantPart, any Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
                 do {
@@ -259,16 +237,16 @@ public struct ClaudeCLI: Sendable {
 
     /// Starts a `claude` that waits for a request with these instructions. It answers about half a second sooner,
     /// because it has already started. Nothing is sent until then. Does nothing if one is waiting.
-    func prepare(_ request: Request) {
+    public func prepare(_ request: AssistantRequest) {
         guard provider == .claude, request.lookUp == nil else { return }
         let arguments = arguments(for: request)
         standby.fill(arguments) { try? start(arguments) }
     }
 
     /// Stops the ones that still wait.
-    func stopWaiting() { standby.empty() }
+    public func stopWaiting() { standby.empty() }
 
-    func arguments(for request: Request) -> [String] {
+    func arguments(for request: AssistantRequest) -> [String] {
         var arguments = ["-p", "--model", model, "--effort", request.effort.rawValue]
         if let lookUp = request.lookUp {
             // The user's settings and MCP servers load as usual, so their connectors are there.
@@ -301,16 +279,19 @@ public struct ClaudeCLI: Sendable {
 
     // MARK: Looking things up
 
+    /// Only Claude Code has the user's connectors.
+    public var canLookUp: Bool { provider == .claude }
+
     /// Finds the tools of the user's MCP servers and keeps those that only read. Starts `claude` with the user's
     /// settings and stops it as soon as it lists its tools, before it asks the model anything.
-    public func lookUpTools(timeout: Duration = .seconds(20)) async throws -> LookUp {
+    public func lookUpTools(timeout: Duration) async throws -> LookUp {
         async let help = supportsPermissionPrompts()
         let arguments = [
             "-p", "--model", model, "--tools", "", "--disable-slash-commands", "--no-session-persistence",
             "--permission-mode", "dontAsk", "--system-prompt", "Reply with OK.",
             "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
         ]
-        let input = try Self.message(Request(instructions: "", prompt: "OK"))
+        let input = try Self.message(AssistantRequest(instructions: "", prompt: "OK"))
         var tools: [String]?
         var errorText = ""
         let output = try launch(arguments, input: input, timeout: timeout, environment: Self.lookUpEnvironment(environment))
@@ -326,7 +307,7 @@ public struct ClaudeCLI: Sendable {
         }
         guard let tools else {
             let detail = errorText.trimmingCharacters(in: .whitespacesAndNewlines)
-            throw ClaudeError.failed(detail.isEmpty ? "its tools couldn't be listed." : String(detail.prefix(300)))
+            throw ClaudeError.failed(detail.isEmpty ? String(localized: "its tools couldn't be listed.") : String(detail.prefix(300)))
         }
         let found = LookUp(tools: tools, supportsPermissionPrompts: await help)
         // Listed again for each briefing, so a tool that appeared since is sorted too rather than left unlisted.
@@ -343,7 +324,7 @@ public struct ClaudeCLI: Sendable {
         return help.contains("--permission-prompts")
     }
 
-    private func send(_ request: Request, onPart: (Part) -> Void) async throws {
+    private func send(_ request: AssistantRequest, onPart: (AssistantPart) -> Void) async throws {
         if provider == .codex { return try await sendCodex(request, onPart: onPart) }
         if provider == .agy { return try await sendAgy(request, onPart: onPart) }
         let arguments = arguments(for: request)
@@ -374,14 +355,14 @@ public struct ClaudeCLI: Sendable {
             case .exit(let code, let errorText):
                 guard let result else {
                     let detail = errorText.trimmingCharacters(in: .whitespacesAndNewlines)
-                    throw ClaudeError.failed(detail.isEmpty ? "it stopped without an answer (code \(code))." : String(detail.prefix(300)))
+                    throw ClaudeError.failed(detail.isEmpty ? String(localized: "it stopped without an answer (code \(code)).") : String(detail.prefix(300)))
                 }
                 if result.is_error == true {
                     throw Self.error(from: result, limitReached: limitReached, resetsAt: limitResets)
                 }
                 let json = Self.structuredOutput(in: resultLine)
-                if request.jsonSchema != nil && json == nil { throw ClaudeError.failed("its answer had the wrong format.") }
-                onPart(.reply(Reply(text: result.result ?? "", json: json, usage: result.totals, toolsUsed: toolsUsed,
+                if request.jsonSchema != nil && json == nil { throw ClaudeError.wrongFormat }
+                onPart(.reply(AssistantReply(text: result.result ?? "", json: json, usage: result.totals, toolsUsed: toolsUsed,
                                     deniedTools: result.permission_denials?.compactMap(\.tool_name) ?? [])))
             }
         }
@@ -493,7 +474,7 @@ public struct ClaudeCLI: Sendable {
 
     // MARK: Messages
 
-    private static func message(_ request: Request) throws -> Data {
+    private static func message(_ request: AssistantRequest) throws -> Data {
         var content: [[String: Any]] = []
         if let jpeg = request.jpeg {
             content.append(["type": "image", "source": [
@@ -515,7 +496,7 @@ public struct ClaudeCLI: Sendable {
                                     "usage credits") {
             return .usageLimit(resetsAt: limitReached ? resetsAt : nil)
         }
-        return .failed(text.isEmpty ? "unknown problem." : String(text.prefix(300)))
+        return .failed(text.isEmpty ? String(localized: "unknown problem.") : String(text.prefix(300)))
     }
 
     private static func structuredOutput(in line: Data) -> Data? {

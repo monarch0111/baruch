@@ -43,9 +43,9 @@ public struct SpeakerName: Equatable, Sendable, Codable {
 public struct SpeakerNamer: Sendable {
     public static let me = "Me"
 
-    private let cli: ClaudeCLI
+    private let assistant: any Assistant
 
-    public init(cli: ClaudeCLI) { self.cli = cli }
+    public init(assistant: any Assistant) { self.assistant = assistant }
 
     /// Names the labels it can. `participants` are the other people expected on the call; a name not among them
     /// is used only when that voice introduced itself.
@@ -59,12 +59,12 @@ public struct SpeakerNamer: Sendable {
     public func propose(for lines: [LabeledLine], participants: [String], userName: String = "",
                         language: NotesLanguage = .english) async throws -> (names: [SpeakerName], usage: ClaudeUsage) {
         guard lines.contains(where: { $0.speaker != Self.me }) else { return ([], ClaudeUsage()) }
-        let reply = try await cli.run(ClaudeCLI.Request(
+        let reply = try await assistant.run(AssistantRequest(
             instructions: Prompts.speakerInstructions(language),
             prompt: Prompts.speakerPrompt(userName: userName, participants: participants, lines: lines),
             jsonSchema: Prompts.speakerSchema, effort: .medium, timeout: .seconds(300)))
         guard let json = reply.json, let answer = try? JSONDecoder().decode(Answer.self, from: json) else {
-            throw ClaudeError.failed("its answer had the wrong format.")
+            throw ClaudeError.wrongFormat
         }
         return (answer.speakers, reply.usage)
     }

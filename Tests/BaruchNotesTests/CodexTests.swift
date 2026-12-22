@@ -20,7 +20,7 @@ struct CodexTests {
         let cli = ClaudeCLI(executable: fake.folder.appending(path: "claude"), provider: .codex)
         let account = try await cli.account()
         #expect(account.isLoggedIn)
-        let request = ClaudeCLI.Request(instructions: "Summarize", prompt: "PRIVATE", jpeg: Data([1]), jsonSchema: "{}")
+        let request = AssistantRequest(instructions: "Summarize", prompt: "PRIVATE", jpeg: Data([1]), jsonSchema: "{}")
         let reply = try await cli.run(request)
         #expect(reply.json == Data(#"{"summary":"ok"}"#.utf8))
         #expect(reply.usage.inputTokens == 15)

@@ -113,7 +113,7 @@ do {
         language: language, background: background, userName: options["name"] ?? "",
         participants: participants, interval: .seconds(interval / speed))
     configuration.keepsClaudeReady = true
-    let call = CallNotes(cli: cli, configuration: configuration)
+    let call = CallNotes(assistant: cli, configuration: configuration)
     if let slide = options["slide"] { call.show(Slide(jpeg: try Data(contentsOf: URL(filePath: slide)))) }
 
     /// The line being added right now, so an answer can be tied to the line that asked for it.

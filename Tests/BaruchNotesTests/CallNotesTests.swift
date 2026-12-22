@@ -11,7 +11,7 @@ struct CallNotesTests {
     private func call(_ fake: FakeClaude, interval: Duration = .seconds(60), background: String = "") -> CallNotes {
         var configuration = CallNotes.Configuration(language: .english, background: background, interval: interval)
         configuration.hintInterval = .milliseconds(50)
-        return CallNotes(cli: fake.cli, configuration: configuration)
+        return CallNotes(assistant: fake.cli, configuration: configuration)
     }
 
     private let notesReply = FakeClaude.result(json: #"{"summary":"S","decisions":["D"," "],"followUps":["1","2","3","4"]}"#)
@@ -40,7 +40,7 @@ struct CallNotesTests {
 
     @Test func questionsThatArriveLateGetNoAnswer() async throws {
         let fake = try FakeClaude(FakeClaude.say(#"{"type":"result","is_error":false,"result":"Yes"}"#))
-        let call = CallNotes(cli: fake.cli, configuration: .init(language: .english, answersWithin: 60))
+        let call = CallNotes(assistant: fake.cli, configuration: .init(language: .english, answersWithin: 60))
         call.add(line(.them, "When can you send the report?", at: Date().timeIntervalSince1970 - 600))
         call.add(line(.them, "What does the new plan cost?", at: Date().timeIntervalSince1970 - 5))
         #expect(await eventually { call.answers.last?.state == .done })
@@ -51,7 +51,7 @@ struct CallNotesTests {
     @Test func everyRequestNamesTheParticipants() async throws {
         let fake = try FakeClaude(FakeClaude.say(
             #"{"type":"result","is_error":false,"result":"A","structured_output":{"summary":"S","decisions":[],"followUps":[],"actionItems":[]}}"#))
-        let call = CallNotes(cli: fake.cli, configuration: .init(
+        let call = CallNotes(assistant: fake.cli, configuration: .init(
             language: .english, userName: "Noa", participants: ["Dana Levi", "Omri"]))
         call.add(line(.them, "hello there", at: 1))
         await call.updateNotes()

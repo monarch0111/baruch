@@ -110,7 +110,7 @@ final class CallLibrary {
             if let live { notes = live } else {
                 var configuration = call.notesConfiguration
                 configuration.answersAutomatically = false  // The questions in it were asked long ago.
-                notes = CallNotes(cli: try await findClaude(), configuration: configuration)
+                notes = CallNotes(assistant: try await findClaude(), configuration: configuration)
                 call.linesForNotes.forEach(notes.add)
             }
             let summary = try await notes.finish()

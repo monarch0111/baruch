@@ -12,13 +12,13 @@ private struct CodexEvent: Decodable {
 }
 
 extension ClaudeCLI {
-    func sendCodex(_ request: Request, onPart: (Part) -> Void) async throws {
+    func sendCodex(_ request: AssistantRequest, onPart: (AssistantPart) -> Void) async throws {
         let reply = try await runCodex(request)
         if reply.json == nil { onPart(.text(reply.text)) }
         onPart(.reply(reply))
     }
 
-    private func runCodex(_ request: Request) async throws -> Reply {
+    private func runCodex(_ request: AssistantRequest) async throws -> AssistantReply {
         let files = FileManager.default
         let directory = files.temporaryDirectory.appending(path: UUID().uuidString)
         try files.createDirectory(at: directory, withIntermediateDirectories: false,
@@ -68,10 +68,10 @@ extension ClaudeCLI {
                     if lower.contains("usage limit") || lower.contains("rate limit") || lower.contains("429") {
                         throw ClaudeError.usageLimit(resetsAt: nil)
                     }
-                    throw ClaudeError.failed(detail.isEmpty ? "Codex returned no answer (code \(code))." : String(detail.prefix(300)))
+                    throw ClaudeError.failed(detail.isEmpty ? String(localized: "Codex returned no answer (code \(code)).") : String(detail.prefix(300)))
                 }
                 try Task.checkCancellation()
-                return Reply(text: answer, json: request.jsonSchema == nil ? nil : Data(answer.utf8), usage: usage)
+                return AssistantReply(text: answer, json: request.jsonSchema == nil ? nil : Data(answer.utf8), usage: usage)
             }
         }
         throw CancellationError()

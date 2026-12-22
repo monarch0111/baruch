@@ -1,0 +1,55 @@
+import Foundation
+
+/// Whoever writes the notes and answers: a command on this Mac (`ClaudeCLI`), or the AI of the app that shows Baruch (`HostAssistant`).
+public protocol Assistant: Sendable {
+    /// The login that requests will use. Throws when there is nothing to ask at all.
+    func account() async throws -> ClaudeAccount
+    /// Sends one request and gives each piece of text as it arrives, then the whole reply. Ending the stream cancels the request.
+    func stream(_ request: AssistantRequest) -> AsyncThrowingStream<AssistantPart, any Error>
+    /// Gets ready for a request with these instructions, if that makes it answer sooner. Nothing is sent.
+    func prepare(_ request: AssistantRequest)
+    /// Lets go of what `prepare` started.
+    func stopWaiting()
+    /// Whether it can read the user's own calendar, email and files, which the briefing needs.
+    var canLookUp: Bool { get }
+    /// The tools it may use for that, all of them read-only.
+    func lookUpTools(timeout: Duration) async throws -> ClaudeCLI.LookUp
+}
+
+extension Assistant {
+    public func run(_ request: AssistantRequest) async throws -> AssistantReply {
+        for try await part in stream(request) {
+            if case .reply(let reply) = part { return reply }
+        }
+        throw CancellationError()
+    }
+}
+
+public struct AssistantRequest: Sendable {
+    public enum Effort: String, Sendable { case low, medium, high }
+
+    /// Fixed text. It goes on the command line, where other programs can see it. Never put anything from the call or the user here.
+    public var instructions: String
+    /// Everything from the call. A command gets it through stdin.
+    public var prompt: String
+    public var jpeg: Data?
+    /// When set, the reply must be a JSON object that follows it.
+    public var jsonSchema: String?
+    public var effort = Effort.low
+    public var timeout = Duration.seconds(60)
+    /// Lets Claude read the user's own connectors and files for this run only. Nil keeps every tool off.
+    var lookUp: ClaudeCLI.LookUp?
+}
+
+public enum AssistantPart: Sendable { case text(String), reply(AssistantReply) }
+
+public struct AssistantReply: Sendable {
+    public var text: String
+    /// Only when the request had a schema.
+    public var json: Data?
+    public var usage: ClaudeUsage
+    /// Every tool Claude called, in order.
+    var toolsUsed: [String] = []
+    /// Tools Claude tried that were refused.
+    var deniedTools: [String] = []
+}
