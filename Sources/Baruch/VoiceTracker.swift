@@ -75,8 +75,9 @@ final class VoiceTracker: @unchecked Sendable {
 
     /// The voice heard most between `from` and `to`, as it is now called (voices found to be one person are merged).
     /// Nil when no clip long enough to tell was heard then, or it isn't clear whose it was. With `exact` times the voice
-    /// must fill half of them, so a short "okay" isn't given to whoever spoke next to it. Otherwise the times are wide,
-    /// and one voice must have most of what was heard.
+    /// must fill half of them, so a short "okay" isn't given to whoever spoke next to it. Otherwise the times are wide:
+    /// one voice must have most of what was heard, and enough of the time that it isn't just the end of the line before,
+    /// while this line's own clip is still to come.
     func voice(from: Date, to: Date, exact: Bool = false) -> Int? {
         lock.withLock { Self.voice(in: spans, from: from, to: to, exact: exact) { groups.current($0) } }
     }
@@ -89,7 +90,8 @@ final class VoiceTracker: @unchecked Sendable {
             if overlap > 0 { heard[current(span.voice), default: 0] += overlap }
         }
         guard let most = heard.max(by: { $0.value < $1.value }) else { return nil }
-        let enough = exact ? 0.5 * to.timeIntervalSince(from) : 0.67 * heard.values.reduce(0, +)
+        let time = to.timeIntervalSince(from)
+        let enough = exact ? 0.5 * time : max(0.3 * time, 0.67 * heard.values.reduce(0, +))
         return most.value >= enough ? most.key : nil
     }
 

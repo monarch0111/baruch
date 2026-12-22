@@ -88,7 +88,7 @@ do {
     guard let provider = ClaudeCLI.Provider(rawValue: options["provider"] ?? "claude") else { fail(usage) }
     if wantsBriefing && provider != .claude { fail("--briefing requires Claude Code.") }
     let cli = try await ClaudeCLI.find(provider: provider)
-    guard try await cli.account().isLoggedIn else { throw ClaudeError.notLoggedIn }
+    guard try await cli.account().isLoggedIn else { fail(ClaudeError.notLoggedIn.message(for: provider)) }
 
     if wantsBriefing {
         print("Looking up a briefing...")
@@ -147,7 +147,7 @@ do {
         switch answer.state {
         case .writing: state = "writing"
         case .done: state = "done"
-        case .failed(let error): state = "failed: \(error.localizedDescription)"
+        case .failed(let error): state = "failed: \(error.message(for: provider))"
         }
         return ["id": answer.id.uuidString, "question": answer.question, "text": answer.text, "state": state,
                 "first_word_s": answer.firstWordAfter, "finished_s": answer.finishedAfter,
@@ -191,13 +191,13 @@ do {
         }
         if call.notesError != shownError {
             shownError = call.notesError
-            if let shownError { print("  NOTES FAILED  \(shownError.localizedDescription)") }
+            if let shownError { print("  NOTES FAILED  \(shownError.message(for: provider))") }
         }
         for answer in call.answers where answer.state != .writing {
             let earlier = shownAnswers.updateValue(answer, forKey: answer.id)
             if let earlier, earlier.text == answer.text, earlier.state == answer.state { continue }
             if case .failed(let error) = answer.state {
-                print("  ANSWER FAILED  \(error.localizedDescription)")
+                print("  ANSWER FAILED  \(error.message(for: provider))")
             } else {
                 let times = [answer.firstWordAfter, answer.finishedAfter].map { String(format: "%.1fs", $0 ?? 0) }
                 print("\n  \(earlier == nil ? "ANSWER" : "NEW ANSWER") at \(clock()) (first word \(times[0]), all \(times[1])) to: \(answer.question ?? "help now")\n    \(answer.text.replacingOccurrences(of: "\n", with: "\n    "))\n")
@@ -258,5 +258,6 @@ do {
     print("\(call.usage.calls) \(provider.rawValue) calls, \(call.usage.inputTokens) tokens in, \(call.usage.outputTokens) out, "
         + (provider != .claude ? "price unavailable" : "\(String(format: "$%.3f", call.usage.listPriceUSD)) at API list prices"))
 } catch {
-    fail(error.localizedDescription)
+    let provider = ClaudeCLI.Provider(rawValue: options["provider"] ?? "claude") ?? .claude
+    fail((error as? ClaudeError)?.message(for: provider) ?? error.localizedDescription)
 }

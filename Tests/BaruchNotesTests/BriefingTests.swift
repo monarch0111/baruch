@@ -82,6 +82,9 @@ struct BriefingTests {
             #expect(!ClaudeCLI.LookUp.onlyReads(tool), "\(tool)")
         }
         #expect(ClaudeCLI.LookUp.onlyReads("mcp__claude_ai_Google_Drive__search_files"))
+        #expect(ClaudeCLI.LookUp.onlyReads("mcp__clickup__get_task"))
+        // Every path rule covers the home folder or the whole disk, not just the folder claude runs in.
+        #expect(ClaudeCLI.LookUp.deniedReads.allSatisfy { $0.hasPrefix("Read(~/") || $0.hasPrefix("Read(//") })
     }
 
     @Test func noToolListMeansNoBriefing() async throws {

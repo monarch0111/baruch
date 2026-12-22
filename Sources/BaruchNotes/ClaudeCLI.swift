@@ -99,8 +99,9 @@ public struct ClaudeCLI: Sendable {
         /// No web search: a planted instruction in an email could otherwise send what Claude read out in a query.
         public static let builtInTools = ["Read", "Glob", "Grep"]
         /// Folders that hold keys and passwords, kept out of reach even of reading.
+        /// `//` means the whole disk. Without it a pattern only covers the folder `claude` runs in.
         static let deniedReads = ["Read(~/.ssh/**)", "Read(~/.aws/**)", "Read(~/.gnupg/**)", "Read(~/.config/gh/**)",
-                                  "Read(~/Library/Keychains/**)", "Read(**/.env*)", "Read(**/*.pem)", "Read(**/*.key)",
+                                  "Read(~/Library/Keychains/**)", "Read(//**/.env*)", "Read(//**/*.pem)", "Read(//**/*.key)",
                                   "Read(~/.claude/.credentials.json)", "Read(~/.claude.json)", "Read(~/.codex/**)", "Read(~/.gemini/**)",
                                   "Read(~/.netrc)", "Read(~/.npmrc)", "Read(~/.pypirc)", "Read(~/.git-credentials)", "Read(~/.kube/**)",
                                   "Read(~/.docker/**)", "Read(~/.azure/**)", "Read(~/.config/gcloud/**)", "Read(~/.password-store/**)",
@@ -121,7 +122,7 @@ public struct ClaudeCLI: Sendable {
             "remove", "set", "modify", "change", "patch", "put", "drop", "pin", "react", "run", "start", "stop", "deploy",
             "commit", "push", "unsubscribe", "kill", "fetch", "download", "execute", "trigger", "invoke",
             // Anything that reaches the open web or a database could carry out what was read in a query.
-            "url", "web", "http", "browse", "crawl", "scrape", "navigate", "click", "evaluate", "sql", "internet",
+            "url", "web", "http", "browse", "crawl", "scrape", "navigate", "evaluate", "sql", "internet",
             "tavily", "brave", "perplexity", "duckduckgo", "google_search",
         ]
 

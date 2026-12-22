@@ -88,6 +88,24 @@ struct AgyTests {
         #expect(reply?["decision"] == decision)
     }
 
+    @Test func theLockOutlivesACancelledRequest() async throws {
+        let fake = try FakeClaude(#"""
+            trap '' TERM
+            echo "$PWD" > "$folder/run$n/files"
+            for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do sleep 0.1; done
+            """#)
+        let cli = ClaudeCLI(executable: fake.folder.appending(path: "claude"), provider: .agy)
+        let run = Task { try await cli.run(.init(instructions: "Answer", prompt: "Hi")) }
+        while fake.runs == 0 || fake.saved("files").isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+        let hooks = fake.saved("files").trimmingCharacters(in: .newlines) + "/.agents/hooks.json"
+        run.cancel()
+        _ = try? await run.value
+        try await Task.sleep(for: .milliseconds(700))
+        #expect(FileManager.default.fileExists(atPath: hooks))
+        try await Task.sleep(for: .seconds(3))
+        #expect(!FileManager.default.fileExists(atPath: hooks))
+    }
+
     @Test func errorsNameTheProgramUsed() {
         #expect(ClaudeError.notLoggedIn.message(for: .codex).contains("codex login"))
         #expect(ClaudeError.usageLimit(resetsAt: nil).message(for: .agy) == "Your Antigravity usage limit is reached.")

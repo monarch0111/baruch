@@ -47,7 +47,17 @@ extension ClaudeCLI {
         let directory = files.temporaryDirectory.appending(path: UUID().uuidString)
         try files.createDirectory(at: directory, withIntermediateDirectories: false,
                                   attributes: [.posixPermissions: 0o700])
-        defer { try? files.removeItem(at: directory) }
+        // The lock is in this folder, and a hook that can't run lets the tool through. A cancelled agy lives on for up to
+        // a second, so the folder must outlive it.
+        var hasExited = false
+        defer {
+            if hasExited { try? files.removeItem(at: directory) } else {
+                Task.detached {
+                    try? await Task.sleep(for: .seconds(3))
+                    try? FileManager.default.removeItem(at: directory)
+                }
+            }
+        }
 
         // Pictures are left out: reading one needs a tool, and every tool is off.
         try Self.lockAgy(in: directory)
@@ -105,6 +115,7 @@ extension ClaudeCLI {
                 default: break
                 }
             case .exit(let code, let stderr):
+                hasExited = true
                 try Task.checkCancellation()
                 try? files.removeItem(at: directory)
 

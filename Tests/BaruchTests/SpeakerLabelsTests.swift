@@ -98,6 +98,9 @@ struct SpeakerLabelsTests {
         #expect(voice(3.6, 4.2, exact: true) == nil)
         #expect(voice(5, 12, exact: false) == 2)
         #expect(voice(0, 7, exact: false) == nil)
+        // Only the end of the line before is known yet.
+        #expect(VoiceTracker.voice(in: [span(0, 2.8, 1)], from: start.addingTimeInterval(2.2), to: start.addingTimeInterval(6.5),
+                                   exact: false) { $0 } == nil)
     }
 
     @Test func oneUnnamedVoiceStaysThem() {
@@ -119,6 +122,11 @@ struct SpeakerLabelsTests {
         defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
         try first.save(to: file)
         #expect(MyVoice.load(from: file) == first)
+    }
+
+    @Test func meetingTabs() {
+        for title in ["Meet – Weekly sync - Google Chrome", "Meet - abc-defg-hij", "Zoom Meeting"] { #expect(TileWatcher.isMeetingTab(title)) }
+        #expect(!TileWatcher.isMeetingTab("Inbox (3)"))
     }
 
     @Test func soundTimeline() {

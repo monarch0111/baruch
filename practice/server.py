@@ -160,8 +160,11 @@ class AgyCall(Call):
             conversation = str(uuid.UUID(self.conversation or ""))  # It becomes part of a path.
         except ValueError:
             return
-        subprocess.run([self.executable, "conversations", "clean", "--yes", conversation],
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15)
+        try:
+            subprocess.run([self.executable, "conversations", "clean", "--yes", conversation],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15)
+        except (subprocess.TimeoutExpired, OSError):
+            pass
         shutil.rmtree(os.path.expanduser(f"~/.gemini/antigravity-cli/brain/{conversation}"), ignore_errors=True)
 
 

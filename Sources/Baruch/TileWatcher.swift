@@ -58,7 +58,7 @@ actor TileWatcher {
 
     static func isMeetingTab(_ title: String) -> Bool {
         let title = title.lowercased()
-        return ["meet.google", "google meet", "meet -", "zoom", "teams", "webex", "whereby", "jitsi"].contains { title.contains($0) }
+        return ["meet.google", "google meet", "meet -", "meet –", "zoom", "teams", "webex", "whereby", "jitsi"].contains { title.contains($0) }
     }
 
     /// The meeting's window among the app's: one titled like a meeting, else the one playing sound (browsers add 🔊
