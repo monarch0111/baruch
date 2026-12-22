@@ -793,6 +793,11 @@ public final class CallSession {
                 tracker?.feed(buffer)
                 try transcriber.feed(buffer)
             }
+            // A microphone doesn't end: the last sentence is over once it is quiet.
+            while HostSettings.microphoneFile != nil, let silence = Self.silence {
+                try await Task.sleep(for: .milliseconds(100))
+                try transcriber.feed(silence)
+            }
         }
     }
 
