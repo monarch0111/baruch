@@ -14,7 +14,7 @@ public enum HostSettings {
     nonisolated(unsafe) public static var offersHebrewAtFirst = true
     /// For a host's tests: heard in place of the microphone, which is then never opened.
     nonisolated(unsafe) public static var microphoneFile: URL?
-    nonisolated(unsafe) public static var logSubsystem = "local.baruch.app"
+    nonisolated(unsafe) public static var logSubsystem = "com.elashvili.baruch"
 }
 
 /// The name in every sentence that says who is listening.
