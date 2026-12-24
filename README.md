@@ -2,6 +2,8 @@
 
 A live notetaker for calls on your Mac. Baruch listens to the meeting app you're using and your microphone, and writes down who said what. It works with Zoom, Google Meet, Teams, Slack or anything else, because it uses the Mac's sound instead of joining the call as a bot.
 
+**[Download Baruch for Mac](https://github.com/nelashvili/baruch/releases/latest)** · [How to install it](#install)
+
 **During a call,** Baruch sits beside the meeting. It suggests an answer to what you were asked, and shows facts it found in your email and earlier calls, with their sources:
 
 <picture>
@@ -18,18 +20,28 @@ A live notetaker for calls on your Mac. Baruch listens to the meeting app you're
 
 Both pictures show Baruch's own window beside a drawn meeting, with an invented call. The facts need Claude Code with your accounts connected.
 
+## Install
+
+You need a Mac with Apple silicon (M1 or later) and macOS 26 or later.
+
+1. On the [latest release](https://github.com/nelashvili/baruch/releases/latest), under **Assets**, download the file ending in `.dmg`.
+2. Open it and drag **Baruch** onto **Applications**.
+3. Open Baruch from Applications. macOS says it was downloaded from the internet: click **Open**. The app is signed and notarized by Apple.
+4. Allow the microphone, and the recording of the screen and system audio, when macOS asks. Baruch uses the second one to hear the others on the call. If you missed it, turn Baruch on in **System Settings > Privacy & Security**, then quit Baruch and open it again.
+5. For notes and answers, install one of these and log in to it: [Claude Code](https://code.claude.com/docs/en/setup), Codex CLI, Antigravity CLI or GitHub Copilot CLI. [Notes and answers](#notes-and-answers) has the details. "About this call" needs Claude Code.
+6. Pick your meeting app and language, then click **Start listening**.
+
+To update, quit Baruch, download the new version and drag it onto **Applications** again, replacing the old one. Your saved calls stay.
+
 ## Why "Baruch"?
 
 Baruch ben Neriah (ברוך בן נריה) was the scribe of the prophet Jeremiah. In chapter 36 of the Book of Jeremiah, the prophet dictates and Baruch writes every word on a scroll. The king burns the scroll, so Baruch takes a new one and writes it all down again, with more added.
 
 That's the job here: listen, write it down faithfully, and don't lose it.
 
-## Requirements
+## Build it yourself
 
-- A Mac with macOS 26 or later
-- Xcode 27 or later, to build it
-
-## Build and run
+You only need this to change Baruch or run the newest code. It takes macOS 26 or later and Xcode 27 or later.
 
 ```sh
 ./build.sh
