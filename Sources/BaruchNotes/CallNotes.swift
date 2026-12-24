@@ -25,6 +25,8 @@ public final class CallNotes {
         public var microphoneOnly: Bool
         /// Where Baruch may look things up beside the call, as far as the assistant can.
         public var lookups: Set<LookupKind> = []
+        /// What the user gave for this call. Can be changed during it.
+        public var files: [CallFile] = []
 
         public init(language: NotesLanguage, background: String = "", userName: String = "",
                     participants: [String] = [], interval: Duration = .seconds(120), answersAutomatically: Bool = true, keepsClaudeReady: Bool = false,
@@ -103,6 +105,7 @@ public final class CallNotes {
         interval = configuration.interval
         answersAutomatically = configuration.answersAutomatically
         lookups = CallLookups(assistant: assistant, allowed: configuration.lookups)
+        lookups.files = CallFiles(files: configuration.files)
         lookups.conversation = { [weak self] in
             guard let self else { return nil }
             var start = lines.endIndex, characters = 0
@@ -153,6 +156,19 @@ public final class CallNotes {
     /// The talk has moved on since.
     private func isLate(_ line: TranscriptLine) -> Bool {
         configuration.answersWithin.map { Date().timeIntervalSince(line.time) > $0 } ?? false
+    }
+
+    /// Files that answers and lookups may use, from now on. One that is taken away takes with it what was found in it.
+    public var files: [CallFile] {
+        get { lookups.files.files }
+        set { if newValue != files { lookups.files = CallFiles(files: newValue) } }
+    }
+
+    /// What the files say about a question, found here so that the answer needn't wait. Little enough not to slow it down.
+    private func fileText(for question: String?) -> [CallFiles.Excerpt] {
+        guard !lookups.files.isEmpty else { return [] }
+        let talk = question ?? lines.suffix(4).map(\.text).joined(separator: " ")
+        return lookups.files.excerpts(for: talk, length: CallFiles.answerLength, fills: false)
     }
 
     /// What was found, for the answers.
@@ -368,7 +384,7 @@ public final class CallNotes {
             prompt: Prompts.answerPrompt(background: configuration.background, notes: notes, recent: recentLines(),
                                          slide: slide, question: entry.question, userName: configuration.userName,
                                          participants: configuration.participants,
-                                         detected: detected, found: found),
+                                         detected: detected, found: found, files: fileText(for: entry.question)),
             jpeg: slide?.jpeg, timeout: .seconds(40))
         trace?(.asked(id, question: entry.question, detected: detected))
         // Words the user may be reading aloud must not vanish and grow back.
@@ -495,7 +511,7 @@ public final class CallNotes {
             instructions: Prompts.hintsInstructions(configuration.language, microphoneOnly: configuration.microphoneOnly),
             prompt: Prompts.hintsPrompt(background: configuration.background, notes: notes, recent: recentLines(), slide: slide,
                                         question: answer.question, userName: configuration.userName,
-                                        participants: configuration.participants, hints: answer.text, found: found),
+                                        participants: configuration.participants, hints: answer.text, found: found, files: fileText(for: answer.question)),
             jpeg: slide?.jpeg, timeout: .seconds(40)))
         try Task.checkCancellation()
         usage += reply.usage

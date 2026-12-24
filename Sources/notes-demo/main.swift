@@ -24,7 +24,8 @@ let usage = """
       --app NAME                  the meeting app, for the briefing
       --lookups                   look things up during the call, in your accounts (read-only) and on the web, as far as
                                   the provider can, and print each step with its time
-      --kinds accounts|web        only this kind of lookup
+      --kinds accounts|web|files  only this kind of lookup, and in the files given
+      --file PATH                 a file for the call, as the user would add it; can be given several times
       --servers file.json         only the MCP servers in this file in place of your own, and none of your files, to try
                                   account lookups without your data (Claude Code). Tests/fake-accounts.py is one
       --only-lookups              nothing but lookups: no notes, answers or summary
@@ -40,7 +41,7 @@ func fail(_ message: String) -> Never {
 var options: [String: String] = [:]
 var path: String?
 var arguments = CommandLine.arguments.dropFirst()
-var wantsBriefing = false, wantsLookups = false, onlyLookups = false, looksUpNow = false
+var wantsBriefing = false, wantsLookups = false, onlyLookups = false, looksUpNow = false, filePaths: [String] = []
 while let argument = arguments.popFirst() {
     if argument == "--briefing" {
         wantsBriefing = true
@@ -48,6 +49,9 @@ while let argument = arguments.popFirst() {
         wantsLookups = true
         if argument == "--only-lookups" { onlyLookups = true }
         if argument == "--look-up-now" { looksUpNow = true }
+    } else if argument == "--file" {
+        guard let file = arguments.popFirst() else { fail(usage) }
+        filePaths.append(file)
     } else if argument.hasPrefix("--") {
         let known = ["language", "speed", "interval", "background", "name", "participants", "ask", "slide", "markdown",
                      "events", "arrival", "summary", "app", "provider", "kinds", "servers"]
@@ -108,7 +112,15 @@ do {
         guard let kind = LookupKind(rawValue: only) else { fail(usage) }
         kinds.formIntersection([kind])
     }
-    if wantsLookups && kinds.isEmpty { fail("This kind of lookup isn't available with \(provider.rawValue).") }
+    let files = filePaths.map { path in
+        let started = ContinuousClock.now
+        do throws(CallFile.Failure) {
+            let file = try CallFile(reading: URL(filePath: path))
+            print("Read \(file.name) in \(String(format: "%.2f", (ContinuousClock.now - started).seconds)) s")
+            return file
+        } catch { fail("\(path) can't be used: \(error)") }
+    }
+    if wantsLookups && kinds.isEmpty && files.isEmpty { fail("This kind of lookup isn't available with \(provider.rawValue).") }
     guard try await cli.account().isLoggedIn else { fail(ClaudeError.notLoggedIn.message(for: provider)) }
 
     if wantsBriefing {
@@ -136,6 +148,7 @@ do {
     configuration.keepsClaudeReady = !onlyLookups
     configuration.answersAutomatically = !onlyLookups
     if wantsLookups { configuration.lookups = kinds }
+    configuration.files = files
     let call = CallNotes(assistant: cli, configuration: configuration)
     if let slide = options["slide"] { call.show(Slide(jpeg: try Data(contentsOf: URL(filePath: slide)))) }
 

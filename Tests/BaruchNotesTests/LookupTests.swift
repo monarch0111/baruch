@@ -4,9 +4,9 @@ import Testing
 @testable import BaruchNotes
 
 /// Answers by what kind of run it is, and keeps what it was asked. No process is started.
-private final class FakeLookups: Assistant {
-    enum Run: Equatable { case answer, decision, accounts, web, notes }
-    struct Asked { var run: Run, prompt: String, instructions: String, timeout: Duration }
+final class FakeLookups: Assistant {
+    enum Run: Equatable { case answer, decision, accounts, web, files, notes }
+    struct Asked { var run: Run, prompt: String, instructions: String, timeout: Duration, hasNoTools: Bool }
 
     let lookups: Set<LookupKind>
     let asked = Mutex<[Asked]>([])
@@ -37,19 +37,21 @@ private final class FakeLookups: Assistant {
     }
 
     func stream(_ request: AssistantRequest) -> AsyncThrowingStream<AssistantPart, any Error> {
+        var hasNoTools = false
+        if case .none = request.tools { hasNoTools = true }
         let run: Run = switch request.tools {
         case .accounts: .accounts
         case .web: .web
-        case .none: request.isSmall ? .decision : request.jsonSchema != nil ? .notes : .answer
+        case .none: request.isSmall ? .decision : request.jsonSchema != nil ? .notes : request.prompt.contains("<query>") ? .files : .answer
         }
-        asked.withLock { $0.append(.init(run: run, prompt: request.prompt, instructions: request.instructions, timeout: request.timeout)) }
+        asked.withLock { $0.append(.init(run: run, prompt: request.prompt, instructions: request.instructions, timeout: request.timeout, hasNoTools: hasNoTools)) }
         return AsyncThrowingStream { continuation in
             let task = Task {
                 var text = "Say this.", json: Data?
                 switch run {
                 case .decision: text = "```json\n" + decisions.withLock { $0.count > 1 ? $0.removeFirst() : $0[0] } + "\n```"
                 case .notes: json = Data(#"{"summary":"S","decisions":[],"followUps":[],"actionItems":[]}"#.utf8)
-                case .accounts, .web:
+                case .accounts, .web, .files:
                     running.withLock { $0.now += 1; $0.most = max($0.most, $0.now) }
                     defer { running.withLock { $0.now -= 1 } }
                     text = found

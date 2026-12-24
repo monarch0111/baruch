@@ -2,6 +2,9 @@ import Foundation
 
 /// Where a lookup during a call goes. One run never has both: words read in the user's email could leave in a web search.
 public enum LookupKind: String, Sendable, CaseIterable, Codable {
+    /// The files the user gave for this call. Any assistant can do it, because their text comes with the request and there
+    /// are no tools.
+    case files
     /// The user's own calendar, email, chat and files, read-only.
     case accounts
     case web
@@ -13,6 +16,8 @@ public struct Lookup: Identifiable, Equatable, Sendable {
         public var text: String
         /// Where it was read, such as "Gmail: Renewal" or "swift.org".
         public var source: String
+        /// The file it is from, so that it goes when the user takes the file away.
+        var file: UUID?
         public init(text: String, source: String) { (self.text, self.source) = (text, source) }
     }
     public enum State: Equatable, Sendable { case looking, found, nothing, failed(ClaudeError) }
@@ -35,6 +40,18 @@ public struct Lookup: Identifiable, Equatable, Sendable {
             guard let match = try? /\s*[-•*]\s+(.+?)\s*\[([^\[\]]+)\]\.?\s*/.wholeMatch(in: line) else { return nil }
             return Fact(text: String(match.1.prefix(300)), source: String(match.2.prefix(100)))
         }.prefix(3))
+    }
+
+    /// The same for files, where the source is the number of an excerpt. What it points to is filled in here, so a file can't
+    /// make up where something is from.
+    static func facts(in reply: String, from excerpts: [CallFiles.Excerpt]) -> [Fact] {
+        facts(in: reply).compactMap { fact in
+            let numbers = fact.source.matches(of: /\d+/).compactMap { Int($0.output) }
+            guard let number = numbers.first(where: { excerpts.indices.contains($0 - 1) }) else { return nil }
+            var found = Fact(text: fact.text, source: excerpts[number - 1].source)
+            found.file = excerpts[number - 1].file
+            return found
+        }
     }
 
     /// Whether two queries ask for the same thing: mostly the same words, and exactly the same numbers, since BAR-12 isn't BAR-13.

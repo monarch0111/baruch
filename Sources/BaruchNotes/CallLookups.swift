@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// Looks things up beside a call, in the user's accounts or on the web, and never holds up the answers.
+/// Looks things up beside a call, in the user's files for it, their accounts or on the web, and never holds up the answers.
 ///
 /// A line that may call for it goes to a small model without tools, which picks where to look and writes the query. Only
 /// the query goes to a second run, which may read but not change anything. One lookup at a time.
@@ -20,6 +20,30 @@ public final class CallLookups {
         var microphoneOnly: Bool
     }
 
+    /// What the user gave for this call. They are used whatever `allowed` says: they were added to be used.
+    @ObservationIgnored var files = CallFiles() {
+        didSet {
+            let gone = Set(oldValue.files.map(\.id)).subtracting(files.files.map(\.id))
+            if !gone.isEmpty {
+                if run?.kind == .files || kinds.isEmpty { cancelRun() }
+                // Not only from now on: a file added by mistake should leave nothing behind.
+                func left(_ lookups: [Lookup]) -> [Lookup] {
+                    lookups.compactMap { lookup in
+                        guard lookup.kind == .files, lookup.state == .found else { return lookup }
+                        var lookup = lookup
+                        lookup.facts.removeAll { $0.file.map(gone.contains) ?? false }
+                        return lookup.facts.isEmpty ? nil : lookup
+                    }
+                }
+                (shown, done) = (left(shown), left(done))
+            }
+            // What wasn't found may be in the new one.
+            done.removeAll { $0.kind == .files && $0.state != .found }
+        }
+    }
+    /// Where the next lookup may go.
+    private var kinds: [LookupKind] { LookupKind.allCases.filter { $0 == .files ? !files.isEmpty : allowed.contains($0) } }
+
     /// What happens behind the lookups, for the demo and debugging. It changes nothing.
     public enum Trace: Sendable {
         case cue(String)
@@ -34,15 +58,15 @@ public final class CallLookups {
     public private(set) var shown: [Lookup] = []
     /// The user's own request is on its way.
     public var isLooking: Bool { shown.last?.state == .looking }
-    /// Where this assistant can look at all.
+    /// Where this assistant can look at all, besides the files.
     public var possible: Set<LookupKind> { assistant.lookups }
-    /// Where it may look. Always within what the assistant can do; empty turns lookups off.
+    /// Where it may look besides the files. Always within what the assistant can do; empty turns those lookups off.
     public var allowed: Set<LookupKind> {
         get { choice }
         set {
             let old = choice
             choice = newValue.intersection(assistant.lookups)
-            if !choice.isSuperset(of: old) { cancelRun() }
+            if !choice.isSuperset(of: old), run?.kind != .files { cancelRun() }
         }
     }
     private var choice: Set<LookupKind>
@@ -55,7 +79,10 @@ public final class CallLookups {
     @ObservationIgnored var onUsage: (ClaudeUsage) -> Void = { _ in }
 
     @ObservationIgnored private let assistant: any Assistant
-    @ObservationIgnored private var run: (id: UUID, task: Task<Void, Never>)?
+    @ObservationIgnored private var run: (id: UUID, task: Task<Void, Never>, kind: LookupKind?)?
+    /// Talk about a file isn't always a question, so it counts as a reason to look, but not on every line.
+    @ObservationIgnored private var lastTouch: Date?
+    @ObservationIgnored var touchInterval: TimeInterval = 20
     /// When a line that came during a lookup was heard. Only the latest counts.
     @ObservationIgnored private var waiting: Date?
     @ObservationIgnored private var done: [Lookup] = []
@@ -69,8 +96,11 @@ public final class CallLookups {
 
     /// For each finished line, whoever said it.
     func heard(_ line: TranscriptLine, language: NotesLanguage, userName: String) {
-        guard !isOver, !allowed.isEmpty, automaticCount < Self.maximum,
-              LookupCue.isIn(line.text, language: language, userName: userName) else { return }
+        guard !isOver, !kinds.isEmpty, automaticCount < Self.maximum else { return }
+        if !LookupCue.isIn(line.text, language: language, userName: userName) {
+            guard lastTouch.map({ Date().timeIntervalSince($0) >= touchInterval }) ?? true, files.isTouched(by: line.text) else { return }
+            lastTouch = Date()
+        }
         trace?(.cue(line.text))
         waiting = Date()
         startWaiting()
@@ -78,7 +108,7 @@ public final class CallLookups {
 
     /// Looks up whatever was just said and shows what came of it. It takes the place of one that runs by itself.
     public func lookUpNow() {
-        guard !isOver, !allowed.isEmpty, !isLooking else { return }
+        guard !isOver, !kinds.isEmpty, !isLooking else { return }
         cancelRun()
         waiting = nil
         start(isRequested: true)
@@ -114,7 +144,7 @@ public final class CallLookups {
             run = nil
             startWaiting()
         }
-        run = (id, task)
+        run = (id, task, nil)
     }
 
     private func perform(_ start: Lookup) async {
@@ -126,7 +156,7 @@ public final class CallLookups {
             let decision = try await decide(from: conversation, isRequested: lookup.isRequested, before: end)
             try Task.checkCancellation()
             // It can only pick from what is allowed; this makes sure.
-            let kind = decision.kind.flatMap { allowed.contains($0) ? $0 : nil }
+            let kind = decision.kind.flatMap { kinds.contains($0) ? $0 : nil }
             trace?(.decided(kind, query: decision.query, seconds: seconds()))
             guard let kind else {
                 lookup.state = .nothing
@@ -146,10 +176,12 @@ public final class CallLookups {
                 guard automaticCount < Self.maximum else { return }
                 automaticCount += 1
             }
-            let reply = try await fetch(kind, decision.query, in: conversation, before: end)
+            run?.kind = kind
+            let excerpts = kind == .files ? files.excerpts(for: decision.query, length: CallFiles.lookupLength, fills: true) : []
+            let reply = try await fetch(kind, decision.query, excerpts, in: conversation, before: end)
             try Task.checkCancellation()
             onUsage(reply.usage)
-            lookup.facts = Lookup.facts(in: reply.text)
+            lookup.facts = kind == .files ? Lookup.facts(in: reply.text, from: excerpts) : Lookup.facts(in: reply.text)
             lookup.state = lookup.facts.isEmpty ? .nothing : .found
             trace?(.ended(lookup, seconds: seconds(), toolsUsed: reply.toolsUsed, deniedTools: reply.deniedTools))
         } catch {
@@ -169,11 +201,12 @@ public final class CallLookups {
     }
 
     private func decide(from conversation: Conversation, isRequested: Bool, before end: ContinuousClock.Instant) async throws -> LookupDecision {
-        let kinds = LookupKind.allCases.filter(allowed.contains)
+        let kinds = kinds
         let reply = try await assistant.run(AssistantRequest(
             instructions: Prompts.lookupInstructions(kinds, microphoneOnly: conversation.microphoneOnly),
-            // What was found stays out: words from the user's email must not end up in a web search.
-            prompt: Prompts.lookupPrompt(conversation, earlier: done.map(\.query), isRequested: isRequested),
+            // What was found and what is in the files stay out: words from either must not end up in a web search.
+            prompt: Prompts.lookupPrompt(conversation, files: files.overview(talk: conversation.recent.suffix(6).map(\.text)),
+                                         earlier: done.map(\.query), isRequested: isRequested),
             timeout: min(.seconds(10), try left(until: end)), isSmall: true))
         onUsage(reply.usage)
         // Asked for in words: Claude Code's own way to return JSON took a second turn, 7.7 seconds in place of 1.6.
@@ -183,8 +216,13 @@ public final class CallLookups {
         return decision
     }
 
-    private func fetch(_ kind: LookupKind, _ query: String, in conversation: Conversation, before end: ContinuousClock.Instant) async throws -> AssistantReply {
+    private func fetch(_ kind: LookupKind, _ query: String, _ excerpts: [CallFiles.Excerpt], in conversation: Conversation,
+                       before end: ContinuousClock.Instant) async throws -> AssistantReply {
         switch kind {
+        case .files:
+            return try await assistant.run(AssistantRequest(
+                instructions: Prompts.filesInstructions(conversation.language), prompt: Prompts.filesPrompt(query, excerpts),
+                timeout: try left(until: end)))
         case .accounts:
             // Listed anew each time. A tool that appeared since the last time could be allowed by the user's own settings.
             let tools = try await assistant.lookUpTools(timeout: min(.seconds(10), try left(until: end)))
