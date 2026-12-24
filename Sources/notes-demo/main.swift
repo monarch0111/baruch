@@ -22,6 +22,13 @@ let usage = """
       --briefing                  first look up a briefing in your calendar, email and files, read-only, and add
                                   it to the background; without a transcript, only the briefing runs
       --app NAME                  the meeting app, for the briefing
+      --lookups                   look things up during the call, in your accounts (read-only) and on the web, as far as
+                                  the provider can, and print each step with its time
+      --kinds accounts|web        only this kind of lookup
+      --servers file.json         only the MCP servers in this file in place of your own, and none of your files, to try
+                                  account lookups without your data (Claude Code). Tests/fake-accounts.py is one
+      --only-lookups              nothing but lookups: no notes, answers or summary
+      --look-up-now               at the end, look up what was just said, as the button does
     Transcript lines look like: [19:50:12] Them: text
     """
 
@@ -33,13 +40,17 @@ func fail(_ message: String) -> Never {
 var options: [String: String] = [:]
 var path: String?
 var arguments = CommandLine.arguments.dropFirst()
-var wantsBriefing = false
+var wantsBriefing = false, wantsLookups = false, onlyLookups = false, looksUpNow = false
 while let argument = arguments.popFirst() {
     if argument == "--briefing" {
         wantsBriefing = true
+    } else if ["--lookups", "--only-lookups", "--look-up-now"].contains(argument) {
+        wantsLookups = true
+        if argument == "--only-lookups" { onlyLookups = true }
+        if argument == "--look-up-now" { looksUpNow = true }
     } else if argument.hasPrefix("--") {
         let known = ["language", "speed", "interval", "background", "name", "participants", "ask", "slide", "markdown",
-                     "events", "arrival", "summary", "app", "provider"]
+                     "events", "arrival", "summary", "app", "provider", "kinds", "servers"]
         let name = String(argument.dropFirst(2))
         guard known.contains(name), let value = arguments.popFirst() else { fail(usage) }
         options[name] = value
@@ -87,7 +98,17 @@ do {
     let participants = (options["participants"] ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
     guard let provider = ClaudeCLI.Provider(rawValue: options["provider"] ?? "claude") else { fail(usage) }
     if wantsBriefing && provider != .claude { fail("--briefing requires Claude Code.") }
-    let cli = try await ClaudeCLI.find(provider: provider)
+    var cli = try await ClaudeCLI.find(provider: provider)
+    if let servers = options["servers"] {
+        guard provider == .claude, FileManager.default.isReadableFile(atPath: servers) else { fail("--servers needs Claude Code and a file that can be read.") }
+        cli.testServers = URL(filePath: servers).absoluteURL
+    }
+    var kinds = provider.lookups
+    if let only = options["kinds"] {
+        guard let kind = LookupKind(rawValue: only) else { fail(usage) }
+        kinds.formIntersection([kind])
+    }
+    if wantsLookups && kinds.isEmpty { fail("This kind of lookup isn't available with \(provider.rawValue).") }
     guard try await cli.account().isLoggedIn else { fail(ClaudeError.notLoggedIn.message(for: provider)) }
 
     if wantsBriefing {
@@ -112,7 +133,9 @@ do {
     var configuration = CallNotes.Configuration(
         language: language, background: background, userName: options["name"] ?? "",
         participants: participants, interval: .seconds(interval / speed))
-    configuration.keepsClaudeReady = true
+    configuration.keepsClaudeReady = !onlyLookups
+    configuration.answersAutomatically = !onlyLookups
+    if wantsLookups { configuration.lookups = kinds }
     let call = CallNotes(assistant: cli, configuration: configuration)
     if let slide = options["slide"] { call.show(Slide(jpeg: try Data(contentsOf: URL(filePath: slide)))) }
 
@@ -128,7 +151,23 @@ do {
     }
     log.write("start", ["transcript": path, "speed": speed, "interval": interval, "arrival": options["arrival"] ?? "start",
                         "language": language.rawValue, "name": options["name"], "lines": lines.count])
-    call.start()
+    var lookupsDone = 0
+    call.lookups.trace = { trace in
+        func time(_ seconds: Double) -> String { String(format: "%.1f s", seconds) }
+        switch trace {
+        case .cue(let text): print("  LOOK UP?  \(text)")
+        case .decided(let kind, let query, let seconds): print("    \(kind?.rawValue ?? "nothing") after \(time(seconds)): \(query)")
+        case .dropped(let query): print("    already looked up, or over the limit: \(query)")
+        case .ended(let lookup, let seconds, let tools, let denied):
+            lookupsDone += 1
+            print("  LOOKED UP in \(time(seconds)) (\(lookup.kind?.rawValue ?? "nowhere"), tools: \(tools.isEmpty ? "none" : tools.joined(separator: ", "))"
+                + (denied.isEmpty ? ")" : ", refused: \(denied.joined(separator: ", ")))"))
+            if case .failed(let error) = lookup.state { print("    failed: \(error.message(for: provider))") }
+            if lookup.state == .nothing { print("    nothing found") }
+            for fact in lookup.facts { print("    - \(fact.text) [\(fact.source)]") }
+        }
+    }
+    if !onlyLookups { call.start() }
 
     var shownNotes = LiveNotes()
     var shownError: ClaudeError?
@@ -232,7 +271,17 @@ do {
         printNews()
         addingLine = nil
     }
-    try await wait(6)
+    try await wait(wantsLookups ? 26 : 6)
+    if looksUpNow {
+        call.lookups.lookUpNow()
+        while call.lookups.isLooking { try await wait(0.2) }
+        if let last = call.lookups.shown.last, last.isRequested { print("  ON REQUEST: \(last.state) \(last.query)") }
+    }
+    if onlyLookups {
+        call.cancel()
+        print("\(lookupsDone) lookups, \(call.usage.calls) calls, \(String(format: "$%.3f", call.usage.listPriceUSD)) at API list prices")
+        exit(0)
+    }
     await call.updateNotes()
     if let question = options["ask"] {
         call.answerNow(question.isEmpty ? nil : question)

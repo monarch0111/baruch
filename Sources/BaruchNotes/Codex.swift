@@ -20,7 +20,7 @@ extension ClaudeCLI {
     }
 
     /// Everything in Codex that brings tools of its own and can be switched off. `--ignore-user-config` leaves these on:
-    /// with 0.180 the connectors of the ChatGPT account, such as Gmail with sending, could be called while reading a call.
+    /// with 0.180 the connectors of the ChatGPT account, such as Gmail with sending, were among its tools while it read a call.
     static let codexToolFeatures: Set = [
         "apps", "plugins", "remote_plugin", "hooks", "tool_suggest", "skill_mcp_dependency_install", "tool_call_mcp_elicitation",
         "unified_exec", "view_image", "image_generation", "browser_use", "browser_use_external", "computer_use", "in_app_browser",
@@ -58,6 +58,9 @@ extension ClaudeCLI {
     }
 
     private func runCodex(_ request: AssistantRequest) async throws -> AssistantReply {
+        // Of the user's servers, Codex has no rule that refuses all but the tools named, and without the user's settings its
+        // connectors come along whole. Neither could be locked and shown to be, so nothing is looked up with it.
+        guard case .none = request.tools else { throw ClaudeError.failed("it can't look things up during a call.") }
         let files = FileManager.default
         let directory = files.temporaryDirectory.appending(path: UUID().uuidString)
         try files.createDirectory(at: directory, withIntermediateDirectories: false,

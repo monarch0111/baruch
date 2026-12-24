@@ -121,6 +121,8 @@ public struct ClaudeCLI: Assistant {
         public var mcpTools: [String]
         /// The other MCP tools that were found, refused by exact name so a rule in the user's settings can't allow them.
         public var deniedMCPTools: [String]
+        /// Off in tests, so they never read the user's own files.
+        var readsFiles = true
         /// Older versions of `claude` don't know `--permission-prompts`.
         public var supportsPermissionPrompts: Bool
 
@@ -150,13 +152,14 @@ public struct ClaudeCLI: Assistant {
         static var denyPatterns: [String] { writeWords.map { "mcp__*\($0)*" } }
 
         var arguments: [String] {
+            let files = readsFiles ? Self.builtInTools : []
             var arguments = [
-                "--tools", Self.builtInTools.joined(separator: ","),
+                "--tools", files.joined(separator: ","),
                 "--permission-mode", "dontAsk",
             ]
             if supportsPermissionPrompts { arguments += ["--permission-prompts", "none"] }
             arguments += [
-                "--allowedTools", (Self.builtInTools + mcpTools).joined(separator: ","),
+                "--allowedTools", (files + mcpTools).joined(separator: ","),
                 "--disallowedTools", (Self.deniedBuiltInTools + Self.deniedReads + Self.denyPatterns + deniedMCPTools).joined(separator: ","),
             ]
             return arguments
@@ -171,7 +174,21 @@ public struct ClaudeCLI: Assistant {
             """
     }
 
-    public enum Provider: String, Sendable { case claude, codex, agy }
+    public enum Provider: String, Sendable {
+        case claude, codex, agy
+
+        /// What each can look up during a call. Checked with the real programs by Tests/lookup-lock.sh; a kind whose lock
+        /// couldn't be shown to hold stays off.
+        public var lookups: Set<LookupKind> {
+            switch self {
+            case .claude: [.accounts, .web]
+            // Its search tool opens any page too, and no setting takes that away (0.180). Connectors: see `sendCodex`.
+            case .codex: []
+            // Its connectors can only be tried with servers in the user's own settings.
+            case .agy: [.web]
+            }
+        }
+    }
     public let provider: Provider
     public var model: String
     private let executable: URL
@@ -242,7 +259,7 @@ public struct ClaudeCLI: Assistant {
     /// Starts a `claude` that waits for a request with these instructions. It answers about half a second sooner,
     /// because it has already started. Nothing is sent until then. Does nothing if one is waiting.
     public func prepare(_ request: AssistantRequest) {
-        guard provider == .claude, request.lookUp == nil else { return }
+        guard provider == .claude, case .none = request.tools else { return }
         let arguments = arguments(for: request)
         standby.fill(arguments) { try? start(arguments) }
     }
@@ -251,14 +268,23 @@ public struct ClaudeCLI: Assistant {
     public func stopWaiting() { standby.empty() }
 
     func arguments(for request: AssistantRequest) -> [String] {
-        var arguments = ["-p", "--model", model, "--effort", request.effort.rawValue]
-        if let lookUp = request.lookUp {
+        var arguments = ["-p", "--model", request.isSmall ? "haiku" : model, "--effort", request.effort.rawValue]
+        switch request.tools {
+        case .accounts(let lookUp):
             // The user's settings and MCP servers load as usual, so their connectors are there.
-            arguments += lookUp.arguments + [
+            arguments += lookUp.arguments + serverArguments + [
                 "--disable-slash-commands", "--no-session-persistence",
                 "--system-prompt", request.instructions + "\n\n" + LookUp.rule,
             ]
-        } else {
+        case .web:
+            // No settings and no MCP servers, as in a run without tools. `send` checks that search is really all there is.
+            arguments += [
+                "--tools", Self.webTool, "--allowedTools", Self.webTool,
+                "--disallowedTools", (LookUp.deniedBuiltInTools + LookUp.builtInTools + ["WebFetch", "mcp__*"]).joined(separator: ","),
+                "--permission-mode", "dontAsk", "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands",
+                "--no-session-persistence", "--system-prompt", request.instructions,
+            ]
+        case .none:
             arguments += [
                 "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands",
                 "--no-session-persistence", "--system-prompt", request.instructions,
@@ -286,6 +312,16 @@ public struct ClaudeCLI: Assistant {
     /// Only Claude Code has the user's connectors.
     public var canLookUp: Bool { provider == .claude }
 
+    public var lookups: Set<LookupKind> { provider.lookups }
+
+    static let webTool = "WebSearch"
+
+    /// For tests: only the MCP servers in this file, without the user's own servers, settings and files.
+    package var testServers: URL?
+    private var serverArguments: [String] {
+        testServers.map { ["--strict-mcp-config", "--mcp-config", $0.path, "--setting-sources", ""] } ?? []
+    }
+
     /// Finds the tools of the user's MCP servers and keeps those that only read. Starts `claude` with the user's
     /// settings and stops it as soon as it lists its tools, before it asks the model anything.
     public func lookUpTools(timeout: Duration) async throws -> LookUp {
@@ -294,7 +330,7 @@ public struct ClaudeCLI: Assistant {
             "-p", "--model", model, "--tools", "", "--disable-slash-commands", "--no-session-persistence",
             "--permission-mode", "dontAsk", "--system-prompt", "Reply with OK.",
             "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-        ]
+        ] + serverArguments
         let input = try Self.message(AssistantRequest(instructions: "", prompt: "OK"))
         var tools: [String]?
         var errorText = ""
@@ -313,8 +349,9 @@ public struct ClaudeCLI: Assistant {
             let detail = errorText.trimmingCharacters(in: .whitespacesAndNewlines)
             throw ClaudeError.failed(detail.isEmpty ? String(localized: "its tools couldn't be listed.") : String(detail.prefix(300)))
         }
-        let found = LookUp(tools: tools, supportsPermissionPrompts: await help)
-        // Listed again for each briefing, so a tool that appeared since is sorted too rather than left unlisted.
+        var found = LookUp(tools: tools, supportsPermissionPrompts: await help)
+        found.readsFiles = testServers == nil
+        // Listed again for each briefing and lookup, so a tool that appeared since is sorted too rather than left unlisted.
         return found
     }
 
@@ -337,13 +374,21 @@ public struct ClaudeCLI: Assistant {
         var limitResets: Date?
         var limitReached = false
         var toolsUsed: [String] = []
-        let environment = request.lookUp == nil ? environment : Self.lookUpEnvironment(environment)
+        var isWeb = false, environment = environment
+        switch request.tools {
+        case .none: break
+        case .accounts: environment = Self.lookUpEnvironment(environment)
+        case .web: isWeb = true
+        }
         for try await item in try launch(arguments, input: try Self.message(request), timeout: request.timeout,
                                          environment: environment) {
             switch item {
             case .line(let line):
                 guard let event = try? JSONDecoder().decode(StreamLine.self, from: Data(line.utf8)) else { continue }
                 switch event.type {
+                case "system" where isWeb && event.subtype == "init":
+                    // A later version may bring tools that the options don't cover. Leaving here stops the command.
+                    guard event.tools == [Self.webTool] else { throw ClaudeError.failed(String(localized: "its tools couldn't be limited to web search.")) }
                 case "stream_event":
                     if let text = event.event?.delta?.text { onPart(.text(text)) }
                 case "assistant":

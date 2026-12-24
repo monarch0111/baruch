@@ -49,7 +49,7 @@ public struct Briefing: Sendable {
             instructions: Prompts.briefingInstructions(language),
             prompt: Prompts.briefingPrompt(now: now, userName: userName, participants: participants, meetingApp: meetingApp,
                                            meetingTitle: meetingTitle, background: background),
-            timeout: max(left, .seconds(20)), lookUp: lookUp))
+            timeout: max(left, .seconds(20)), tools: .accounts(lookUp)))
         let text = reply.text.trimmingCharacters(in: .whitespacesAndNewlines)
         return Result(text: text.isEmpty || text.contains(Prompts.nothingFound) ? nil : text, toolsUsed: reply.toolsUsed,
                       deniedTools: reply.deniedTools, allowedTools: lookUp.mcpTools, usage: reply.usage)

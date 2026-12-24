@@ -74,18 +74,24 @@ struct AgyTests {
         (#"{"toolCall":{"name":"finish","args":{}},"other":null}"#, "allow"),
         (#"{"toolCall":{"name":"read_file","args":{"Path":"/etc/hosts"}}}"#, "deny"),
         (#"{"toolCall":{"name":"call_mcp_tool","args":{"name":"finish"}}}"#, "deny"),
+        (#"{"toolCall":{"name":"search_web","args":{}}}"#, "deny"),
         ("not json", "deny"), ("", "deny"),
     ]) func hookRefusesEveryToolButFinish(input: String, decision: String) throws {
+        #expect(try Self.decide(input) == decision)
+        #expect(try Self.decide(input, except: ["search_web"]) == (input.contains("search_web") ? "allow" : decision))
+    }
+
+    private static func decide(_ input: String, except allowed: [String] = []) throws -> String? {
         let process = Process(), stdin = Pipe(), stdout = Pipe()
         process.executableURL = URL(filePath: "/bin/sh")
-        process.arguments = ["-c", ClaudeCLI.agyHook]
+        process.arguments = ["-c", ClaudeCLI.agyHook(except: allowed)]
         (process.standardInput, process.standardOutput) = (stdin, stdout)
         try process.run()
         stdin.fileHandleForWriting.write(Data(input.utf8))
         try stdin.fileHandleForWriting.close()
         let output = try stdout.fileHandleForReading.readToEnd() ?? Data()
         let reply = try JSONSerialization.jsonObject(with: output) as? [String: String]
-        #expect(reply?["decision"] == decision)
+        return reply?["decision"]
     }
 
     @Test func theLockOutlivesACancelledRequest() async throws {

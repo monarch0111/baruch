@@ -1,0 +1,93 @@
+import Foundation
+
+/// Where a lookup during a call goes. One run never has both: words read in the user's email could leave in a web search.
+public enum LookupKind: String, Sendable, CaseIterable, Codable {
+    /// The user's own calendar, email, chat and files, read-only.
+    case accounts
+    case web
+}
+
+/// Something looked up during a call. Nobody on the call said it.
+public struct Lookup: Identifiable, Equatable, Sendable {
+    public struct Fact: Equatable, Sendable {
+        public var text: String
+        /// Where it was read, such as "Gmail: Renewal" or "swift.org".
+        public var source: String
+        public init(text: String, source: String) { (self.text, self.source) = (text, source) }
+    }
+    public enum State: Equatable, Sendable { case looking, found, nothing, failed(ClaudeError) }
+
+    public let id = UUID()
+    /// Nil until it is decided, and when there was nothing to look up.
+    public internal(set) var kind: LookupKind?
+    public internal(set) var query = ""
+    /// At most three, each with its source.
+    public internal(set) var facts: [Fact] = []
+    public internal(set) var state = State.looking
+    /// The user asked for it, so the result shows whatever it is.
+    public let isRequested: Bool
+    public let askedAt = Date()
+
+    /// The lines of a reply that state a fact and say where it is from. Anything else a model adds is dropped.
+    static func facts(in reply: String) -> [Fact] {
+        guard !reply.contains(Prompts.nothingFound) else { return [] }
+        return Array(reply.split(whereSeparator: \.isNewline).compactMap { line -> Fact? in
+            guard let match = try? /\s*[-•*]\s+(.+?)\s*\[([^\[\]]+)\]\.?\s*/.wholeMatch(in: line) else { return nil }
+            return Fact(text: String(match.1.prefix(300)), source: String(match.2.prefix(100)))
+        }.prefix(3))
+    }
+
+    /// Whether two queries ask for the same thing: mostly the same words, and exactly the same numbers, since BAR-12 isn't BAR-13.
+    static func isSame(_ a: String, _ b: String) -> Bool {
+        func words(_ text: String) -> Set<String> { Set(text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)) }
+        let a = words(a), b = words(b)
+        func numbers(_ words: Set<String>) -> Set<String> { words.filter { $0.contains(where: \.isNumber) } }
+        guard !a.isEmpty, numbers(a) == numbers(b) else { return false }
+        return Double(a.intersection(b).count) / Double(a.union(b).count) >= 0.7
+    }
+}
+
+/// What a small model without tools picks from the conversation.
+struct LookupDecision: Decodable, Equatable {
+    let kind: LookupKind?
+    let query: String
+
+    private enum Key: CodingKey { case kind, query }
+
+    init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: Key.self)
+        let kind = LookupKind(rawValue: try values.decode(String.self, forKey: .kind))
+        query = String(try values.decode(String.self, forKey: .query).split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(200))
+        // A search never needs an address, a link or a long number, and those are what a planted instruction would send out.
+        let isPrivate = query.contains(/\S@\S|https?:|www\.|\d[\d \-]{6,}\d/)
+        self.kind = query.isEmpty || kind == .web && isPrivate ? nil : kind
+    }
+}
+
+/// Decides from the words alone whether a line may call for a lookup: a question, or someone who will check or find
+/// something. It costs nothing. Like `QuestionDetector` it leans towards yes, because a model decides next.
+public enum LookupCue {
+    public static func isIn(_ text: String, language: NotesLanguage, userName: String = "") -> Bool {
+        if QuestionDetector.mightBeQuestion(text, language: language, userName: userName) || text.contains(ticket) { return true }
+        let text = text.lowercased().replacingOccurrences(of: "’", with: "'")
+        return text.contains(english) || language == .hebrew && text.contains(hebrew)
+    }
+
+    /// Such as BAR-123.
+    nonisolated(unsafe) private static let ticket = /\b[A-Z]{2,}-\d+\b/.wordBoundaryKind(.simple)
+
+    nonisolated(unsafe) private static let english: Regex<AnyRegexOutput> = {
+        let someone = "(?:let me|lemme|let's|i'll|i will|i'm (?:going to|gonna)|i can|i could|i should|i need to|i have to|i'd have to|we'll|we can|we should|we need to|someone should)"
+        let paper = "(?:doc|document|deck|ticket|spreadsheet|sheet|contract|proposal|invoice|thread|email|slides|report|pr|pull request)"
+        return try! Regex("""
+        \\b\(someone) (?:\\w+ ){0,2}(?:check|look|find|search|dig|pull|see|verify|confirm|google|track)\\b\
+        |\\b(?:i'm|i am|we're) (?:just |still )?(?:looking for|looking at|trying to find|trying to remember|checking|searching)\\b\
+        |\\b(?:can't|cannot|don't|do not) (?:quite |really )?(?:remember|recall|find)\\b|\\b(?:don't|do not) (?:know|have) (?:what|when|who|which|where|how|the)\\b\
+        |\\bnot sure (?:what|when|who|which|where|if|how)\\b|\\bwhere(?:'s| is) (?:that|the|my|our)\\b\
+        |\\blook(?:ing)? (?:that|it|this|them) up\\b|\\b(?:the|that|our|your|a) (?:\\w+ )?\(paper) (?:about|on|from|with|for|we|you|i|that)\\b
+        """).wordBoundaryKind(.simple)
+    }()
+
+    nonisolated(unsafe) private static let hebrew = /\bו?ש?(אבדוק|נבדוק|תבדוק|בודק|בודקת|לבדוק|אחפש|נחפש|מחפש|מחפשת|לחפש|אמצא|למצוא|אסתכל|נסתכל)\b|\bלא (זוכר|זוכרת|זוכרים|מוצא|מוצאת|מוצאים|בטוח|בטוחה|בטוחים)\b|\bאיפה ה/
+        .wordBoundaryKind(.simple)
+}

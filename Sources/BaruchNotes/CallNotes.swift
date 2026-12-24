@@ -23,6 +23,8 @@ public final class CallNotes {
         /// Only the microphone is heard: everyone but the user is "Them", with a name, which is `TranscriptLine.someone` for
         /// a voice that may be the user's.
         public var microphoneOnly: Bool
+        /// Where Baruch may look things up beside the call, as far as the assistant can.
+        public var lookups: Set<LookupKind> = []
 
         public init(language: NotesLanguage, background: String = "", userName: String = "",
                     participants: [String] = [], interval: Duration = .seconds(120), answersAutomatically: Bool = true, keepsClaudeReady: Bool = false,
@@ -60,6 +62,8 @@ public final class CallNotes {
         case skipped(Answer.ID, question: String?)
     }
     public var trace: (@MainActor (Trace) -> Void)?
+    /// What is looked up beside the call. Answers use what was found; the notes don't, because nobody said it.
+    public let lookups: CallLookups
 
     private let assistant: any Assistant
     private var configuration: Configuration
@@ -98,6 +102,18 @@ public final class CallNotes {
         self.configuration = configuration
         interval = configuration.interval
         answersAutomatically = configuration.answersAutomatically
+        lookups = CallLookups(assistant: assistant, allowed: configuration.lookups)
+        lookups.conversation = { [weak self] in
+            guard let self else { return nil }
+            var start = lines.endIndex, characters = 0
+            while start > 0, characters < 4_000 {
+                start -= 1
+                characters += lines[start].text.count
+            }
+            return .init(language: self.configuration.language, background: self.configuration.background, userName: self.configuration.userName,
+                         participants: self.configuration.participants, recent: Array(lines[start...]), microphoneOnly: self.configuration.microphoneOnly)
+        }
+        lookups.onUsage = { [weak self] in self?.usage += $0 }
     }
 
     /// Starts the notes timer.
@@ -131,7 +147,16 @@ public final class CallNotes {
             followed?.newWords += line.text.split(separator: " ").count
             followTalk()
         }
+        if !isLate(line) { lookups.heard(line, language: configuration.language, userName: configuration.userName) }
     }
+
+    /// The talk has moved on since.
+    private func isLate(_ line: TranscriptLine) -> Bool {
+        configuration.answersWithin.map { Date().timeIntervalSince(line.time) > $0 } ?? false
+    }
+
+    /// What was found, for the answers.
+    private var found: [Lookup.Fact] { Array(lookups.shown.flatMap(\.facts).suffix(12)) }
 
     /// Call when the shared screen changes, and with nil when sharing ends.
     public func show(_ slide: Slide?) {
@@ -237,6 +262,7 @@ public final class CallNotes {
         notesRun?.cancel()
         for id in answerRuns.keys { discard(id) }
         stopFollowing()
+        lookups.stop()
         assistant.stopWaiting()
     }
 
@@ -279,7 +305,7 @@ public final class CallNotes {
     }
 
     private func heardThem(_ line: TranscriptLine) {
-        if let limit = configuration.answersWithin, Date().timeIntervalSince(line.time) > limit { return }
+        if isLate(line) { return }
         let question = QuestionDetector.question(in: line.text, language: configuration.language, userName: configuration.userName)
         if var latest, !latest.meSpoke, latest.runsInto(line), ContinuousClock.now - latest.began < .seconds(15),
            latest.wasSkipped ? question == nil && latest.isMidSentence : question != nil || latest.isMidSentence {
@@ -342,7 +368,7 @@ public final class CallNotes {
             prompt: Prompts.answerPrompt(background: configuration.background, notes: notes, recent: recentLines(),
                                          slide: slide, question: entry.question, userName: configuration.userName,
                                          participants: configuration.participants,
-                                         detected: detected),
+                                         detected: detected, found: found),
             jpeg: slide?.jpeg, timeout: .seconds(40))
         trace?(.asked(id, question: entry.question, detected: detected))
         // Words the user may be reading aloud must not vanish and grow back.
@@ -469,7 +495,7 @@ public final class CallNotes {
             instructions: Prompts.hintsInstructions(configuration.language, microphoneOnly: configuration.microphoneOnly),
             prompt: Prompts.hintsPrompt(background: configuration.background, notes: notes, recent: recentLines(), slide: slide,
                                         question: answer.question, userName: configuration.userName,
-                                        participants: configuration.participants, hints: answer.text),
+                                        participants: configuration.participants, hints: answer.text, found: found),
             jpeg: slide?.jpeg, timeout: .seconds(40)))
         try Task.checkCancellation()
         usage += reply.usage

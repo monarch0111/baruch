@@ -10,6 +10,9 @@ public protocol Assistant: Sendable {
     func prepare(_ request: AssistantRequest)
     /// Lets go of what `prepare` started.
     func stopWaiting()
+    /// What it can look up during a call. A kind belongs here only once a test with the real program showed that its run can
+    /// use nothing else: see `AssistantRequest.Tools`.
+    var lookups: Set<LookupKind> { get }
     /// Whether it can read the user's own calendar, email and files, which the briefing needs.
     var canLookUp: Bool { get }
     /// The tools it may use for that, all of them read-only.
@@ -17,6 +20,8 @@ public protocol Assistant: Sendable {
 }
 
 extension Assistant {
+    public var lookups: Set<LookupKind> { [] }
+
     public func run(_ request: AssistantRequest) async throws -> AssistantReply {
         for try await part in stream(request) {
             if case .reply(let reply) = part { return reply }
@@ -37,8 +42,17 @@ public struct AssistantRequest: Sendable {
     public var jsonSchema: String?
     public var effort = Effort.low
     public var timeout = Duration.seconds(60)
-    /// Lets Claude read the user's own connectors and files for this run only. Nil keeps every tool off.
-    var lookUp: ClaudeCLI.LookUp?
+    /// A quick choice that a small, fast model makes just as well, where the assistant has one.
+    var isSmall = false
+    /// The tools of this run only. An assistant that can't keep a run to exactly these must refuse it.
+    enum Tools: Sendable {
+        case none
+        /// The user's own connectors and files, read-only, and nothing that reaches the web.
+        case accounts(ClaudeCLI.LookUp)
+        /// Web search, and nothing else: no opening of pages, no connectors, files or commands.
+        case web
+    }
+    var tools = Tools.none
 }
 
 public enum AssistantPart: Sendable { case text(String), reply(AssistantReply) }

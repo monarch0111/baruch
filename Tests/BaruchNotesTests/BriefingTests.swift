@@ -50,7 +50,8 @@ struct BriefingTests {
     @Test func lookingUpKeepsTheUsersServersButOnlyReads() async throws {
         let fake = try FakeClaude(FakeClaude.result("ok"), environment: ["HOME": "/nowhere", "PATH": "/usr/bin"])
         var request = AssistantRequest(instructions: "Brief me", prompt: "PRIVATE words")
-        request.lookUp = ClaudeCLI.LookUp(tools: Self.tools)
+        let lookUp = ClaudeCLI.LookUp(tools: Self.tools)
+        request.tools = .accounts(lookUp)
         _ = try await fake.cli.run(request)
         let arguments = fake.saved("arguments").split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         func value(_ flag: String) -> String? { arguments.firstIndex(of: flag).map { arguments[$0 + 1] } }
@@ -61,7 +62,7 @@ struct BriefingTests {
         #expect(value("--permission-prompts") == "none")
         #expect(value("--tools") == "Read,Glob,Grep")
         let allowed = try #require(value("--allowedTools")).split(separator: ",").map(String.init)
-        #expect(allowed == ["Read", "Glob", "Grep"] + request.lookUp!.mcpTools)
+        #expect(allowed == ["Read", "Glob", "Grep"] + lookUp.mcpTools)
         let denied = try #require(value("--disallowedTools")).split(separator: ",").map(String.init)
         for name in ["Write", "Edit", "NotebookEdit", "Bash", "mcp__*send*", "mcp__*create*", "mcp__*delete*",
                      "mcp__claude_ai_Gmail__send_message", "mcp__claude_ai_Google_Calendar__create_event"] {
