@@ -1,4 +1,5 @@
-# Builds Baruch and runs its unit tests on GitHub's Mac with macOS 27 and Xcode 27.
+# Builds Baruch and runs its unit tests on GitHub's Mac with macOS 26. Jobs for the xcode-27 image sat queued for good,
+# so this uses the standard macOS 26 image and its newest Xcode.
 # It has no microphone or screen-recording permission, so the end-to-end scripts in Tests/ aren't run here.
 name: Build and test
 
@@ -14,15 +15,15 @@ concurrency:
 
 jobs:
   build:
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 45
     defaults:
       run:
         shell: bash  # with pipefail, so a failure piped into tee still fails the step
     steps:
       - uses: actions/checkout@v4
-      - name: Use Xcode 27.2
-        run: sudo xcode-select -s /Applications/Xcode_27.2.app
+      - name: Use the newest Xcode
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
       - name: Versions
         run: sw_vers && swift --version
       - uses: actions/cache@v4
