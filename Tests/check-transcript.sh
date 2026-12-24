@@ -4,7 +4,8 @@
 /usr/bin/python3 - "$1" "$2" <<'P'
 import re, sys
 NUMBERS = {"1": "one", "2": "two"}
-words = lambda t: [NUMBERS.get(w, w) for w in re.findall(r"[^\W_]+(?:'\w+)?", t.lower())]
+# Devanagari vowel signs aren't \w in Python, so its letters and signs are listed; the danda (।) ends a sentence.
+words = lambda t: [NUMBERS.get(w, w) for w in re.findall(r"(?:[^\W_]|[\u0900-\u0963\u0966-\u097F])+(?:'\w+)?", t.lower())]
 def turns(lines):  # Joins consecutive lines by the same speaker.
     out = []
     for speaker, text in lines:

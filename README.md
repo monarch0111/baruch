@@ -70,7 +70,7 @@ To test with a sample transcript, run `swift run notes-demo transcript.txt --pro
 
 ## Languages
 
-English and Hebrew, both transcribed on your Mac. Apple's built-in engine is the default. After installing, Baruch asks whether you want a better Hebrew model:
+English, Hebrew and [Hindi](#hindi), all transcribed on your Mac. Apple's built-in engine is the default. After installing, Baruch asks whether you want a better Hebrew model:
 
 ```sh
 brew install whisper-cpp   # then click "Download Hebrew model" (1.6 GB)
@@ -84,6 +84,21 @@ Words wrong, on 20 recordings per language of people reading aloud ([FLEURS](htt
 | Whisper tuned for Hebrew by [ivrit.ai](https://huggingface.co/ivrit-ai) | – | 17% |
 
 On ivrit.ai's [public 5-minute benchmark](https://huggingface.co/datasets/ivrit-ai/turbo-benchmark), a two-person podcast interview, Baruch's Hebrew gets 2.8% of words wrong, and about half of those are spellings such as ד"ר for דוקטור. Giving Whisper the participants' names as a hint made it worse (3.5–4.1%), because it dropped lines, so Baruch doesn't do that.
+
+### Hindi
+
+Hindi is transcribed on your Mac too, with Apple's engine where macOS has Hindi, or with a Whisper model tuned for Hindi. Choose **Hindi**, or **Automatic (English, Hindi)** for calls that go between the two; plain **Automatic** still tells English from Hebrew. Telling Hindi from English needs Apple's Hindi; without it, choose **Hindi**. English words in Hindi speech stay part of the Hindi, as in Hebrew.
+
+No Hindi model is downloaded by Baruch yet: the candidates are being compared first on the same Hindi recordings. Until one is chosen, put a Whisper model for Hindi in whisper.cpp's ggml format at `~/Library/Application Support/Baruch/ggml-hindi.bin`, install `whisper-cpp` as above, and click **Improve Hindi…** and then **Check again**. Candidates:
+
+- [collabora/whisper-large-v2-hindi](https://huggingface.co/collabora/whisper-large-v2-hindi), about 5% of words wrong on FLEURS by Collabora's account. Convert it with whisper.cpp's `models/convert-h5-to-ggml.py`.
+- AI4Bharat's IndicWhisper for Hindi (Whisper medium), 11.4% on FLEURS in the [Vistaar paper](https://arxiv.org/abs/2305.15386). A [ggml build](https://huggingface.co/V3SPER/indicwhisper-hindi-medium-ggml) exists.
+- [vasista22/whisper-hindi-large-v2](https://huggingface.co/vasista22/whisper-hindi-large-v2), 10.98% on FLEURS, though people report worse results in whisper.cpp.
+- Whisper large-v3-turbo itself, as a baseline. It sometimes writes Hindi in Latin letters.
+
+To compare them, run `swift run transcribe-file hindi clip.wav ggml-candidate.bin` on the same clips and score them with `Tests/bench/wer.py`.
+
+Sarvam AI's Hindi and Indic speech models (Saarika, Saaras) are only offered as a paid service, so the audio would leave your Mac; Baruch doesn't use them. AI4Bharat's [IndicConformer](https://huggingface.co/ai4bharat/indic-conformer-600m-multilingual), for 22 Indian languages, could bring more of them later.
 
 ## Briefing before the call
 

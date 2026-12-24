@@ -18,6 +18,19 @@ import Testing
         #expect(HebrewModel.serverBinary.map { ["/opt/homebrew/bin/whisper-server", "/usr/local/bin/whisper-server"].contains($0) } ?? true)
     }
 
+    @Test func aHindiModelPutInPlaceByHandIsUsed() throws {
+        defer { Engines.files = .init(); try? FileManager.default.removeItem(at: folder) }
+        let server = try program("whisper-server", "exit 0")
+        Engines.configure(modelFolder: folder, whisperServer: server)
+        #expect(WhisperModel.hindi.fileURL == folder.appending(path: "ggml-hindi.bin"))
+        #expect(!WhisperModel.hindi.canDownload)  // until one is chosen and pinned
+        #expect(!WhisperModel.hindi.isReady)
+        try Data().write(to: WhisperModel.hindi.fileURL)
+        #expect(WhisperModel.hindi.isReady)
+        #expect(!WhisperModel.hebrew.isReady)
+        #expect(WhisperModel.for(.hindi)?.code == "hi" && WhisperModel.for(.english) == nil)
+    }
+
     @Test func aHostsFolderAndServerAreTheOnlyOnesUsed() throws {
         defer { Engines.files = .init(); try? FileManager.default.removeItem(at: folder) }
         let server = try program("whisper-server", "exit 0")

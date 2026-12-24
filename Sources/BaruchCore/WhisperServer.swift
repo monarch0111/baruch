@@ -35,7 +35,7 @@ final class WhisperServer: @unchecked Sendable {
     private let endpoint: URL
 
     static func start(language: String, model: URL) async throws -> WhisperServer {
-        guard let binary = HebrewModel.serverBinary else { throw TranscriberError(String(localized: "Whisper is not installed.")) }
+        guard let binary = Engines.serverBinary else { throw TranscriberError(String(localized: "Whisper is not installed.")) }
         let server = try WhisperServer(binary: binary, model: model, language: language, port: freePort())
         do { try await server.waitUntilReady() } catch { server.stop(); throw error }
         return server
@@ -94,7 +94,7 @@ final class WhisperServer: @unchecked Sendable {
                                                           "\u{2066}", "\u{2067}", "\u{2068}", "\u{2069}"]
 
     /// What Whisper says by itself when it hears only noise or the other side's voice from the speakers: it learned
-    /// from subtitled videos, which end with thanks. In an hour-long call it heard "thank you very much" 51 times
+    /// from subtitled videos, which end with thanks (and, in Hindi, with asking to subscribe). In an hour-long call it heard "thank you very much" 51 times
     /// that nobody said. Someone really saying only this loses little.
     static func isMadeUp(_ text: String) -> Bool {
         let words = text.filter { $0.isLetter || $0.isWhitespace }.split(separator: " ").joined(separator: " ")
@@ -104,6 +104,7 @@ final class WhisperServer: @unchecked Sendable {
     private static let madeUp: Set<String> = [
         "תודה רבה", "תודה רבה לכם", "תודה רבה לך", "תודה שצפיתם", "תודה על הצפייה", "תודה רבה על הצפייה",
         "תודה רבה שצפיתם", "תרגום ותזמון", "כתוביות", "Thank you", "Thank you very much", "Thanks for watching",
+        "धन्यवाद", "बहुत बहुत धन्यवाद", "देखने के लिए धन्यवाद", "सब्सक्राइब करें", "चैनल को सब्सक्राइब करें",
     ]
 
     /// 30 seconds, in Whisper's steps of 20 ms.

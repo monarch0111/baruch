@@ -38,6 +38,9 @@ public final class TextReader: Sendable {
         supportedLanguages.contains { $0.hasPrefix("he") || $0.hasPrefix("iw") }
     }
 
+    /// Whether Vision on this Mac reads Devanagari, as names on tiles in Hindi calls may be written.
+    public static var readsHindi: Bool { supportedLanguages.contains { $0.hasPrefix("hi") } }
+
     /// Loads Vision's text models. The first use after each install or build takes a minute or more,
     /// so call this when the app starts.
     public func warmUp() async {
@@ -79,11 +82,11 @@ public final class TextReader: Sendable {
     }
 
     private static func readNow(_ image: CGImage) throws -> TextReading {
-        let hebrew = readsHebrew
+        let hebrew = readsHebrew, hindi = readsHindi
         let words = VNRecognizeTextRequest()
         words.recognitionLevel = .accurate
         words.automaticallyDetectsLanguage = false
-        words.recognitionLanguages = hebrew ? ["en-US", "he-IL"] : ["en-US"]
+        words.recognitionLanguages = ["en-US"] + (hebrew ? ["he-IL"] : []) + (hindi ? ["hi-IN"] : [])
         let places = VNDetectTextRectanglesRequest()
         try VNImageRequestHandler(cgImage: image).perform([words, places])
 
@@ -93,7 +96,7 @@ public final class TextReader: Sendable {
             guard let best = found.topCandidates(1).first, best.confidence >= 0.3 else { continue }
             // Vision turns Hebrew into look-alike letters, often Cyrillic. Drop those words.
             let all = best.string.split(separator: " ")
-            let good = all.filter { isReadable($0, hebrew: hebrew) }
+            let good = all.filter { isReadable($0, hebrew: hebrew, hindi: hindi) }
             let box = flipped(found.boundingBox)
             if good.count == all.count { read.append(box) } else { reading.unreadBoxes.append(box) }
             if !good.isEmpty { reading.lines.append(.init(text: good.joined(separator: " "), box: box)) }
@@ -109,10 +112,11 @@ public final class TextReader: Sendable {
         return reading
     }
 
-    static func isReadable(_ word: Substring, hebrew: Bool) -> Bool {
+    static func isReadable(_ word: Substring, hebrew: Bool, hindi: Bool = false) -> Bool {
         word.unicodeScalars.allSatisfy { scalar in
             guard scalar.properties.isAlphabetic else { return true }
             return scalar.value < 0x0250 || (hebrew && (0x0590...0x05FF).contains(scalar.value))
+                || (hindi && (0x0900...0x097F).contains(scalar.value))
         }
     }
 

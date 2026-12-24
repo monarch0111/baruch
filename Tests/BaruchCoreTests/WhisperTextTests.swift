@@ -8,6 +8,9 @@ struct WhisperTextTests {
         #expect(WhisperServer.isMadeUp("Thank you."))
         #expect(!WhisperServer.isMadeUp("תודה רבה, נדבר מחר בעשר."))
         #expect(!WhisperServer.isMadeUp("כן."))
+        #expect(WhisperServer.isMadeUp("धन्यवाद।"))
+        #expect(WhisperServer.isMadeUp("देखने के लिए धन्यवाद!"))
+        #expect(!WhisperServer.isMadeUp("धन्यवाद, कल दस बजे बात करते हैं।"))
     }
 }
 

@@ -1,7 +1,7 @@
 import Foundation
 
 public enum NotesLanguage: String, Sendable, Codable {
-    case english, hebrew, german, french, spanish, russian, portuguese, japanese, korean, chinese, simplifiedChinese, italian
+    case english, hebrew, german, french, spanish, russian, portuguese, japanese, korean, chinese, simplifiedChinese, italian, hindi
 
     /// As the prompts say it.
     var name: String {

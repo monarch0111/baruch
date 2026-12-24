@@ -41,6 +41,27 @@ struct QuestionDetectorTests {
         #expect(!QuestionDetector.mightBeQuestion(text, language: .hebrew))
     }
 
+    @Test(arguments: [
+        "क्या आप अगले हफ्ते शुरू कर सकते हैं", "इसमें कितना समय लगेगा", "आपने पिछली नौकरी क्यों छोड़ी", "यह कैसे काम करता है",
+        "अपने अनुभव के बारे में बताइए", "आपकी राय क्या है इस प्रस्ताव पर", "डेडलाइन शुक्रवार है ना",
+        "what's the budget इस प्रोजेक्ट के लिए", "हमें बजट भेज सकते हैं",
+    ])
+    func findsHindiQuestionsWithoutMarks(text: String) {
+        #expect(QuestionDetector.mightBeQuestion(text, language: .hindi))
+    }
+
+    @Test(arguments: [
+        "मैंने कल रिपोर्ट भेज दी थी", "अगली मीटिंग मंगलवार को होगी", "हम इस सप्लायर के साथ दो साल से काम कर रहे हैं",
+        "नमस्ते, आप कैसे हैं", "आवाज़ आ रही है?",
+    ])
+    func ignoresHindiStatements(text: String) {
+        #expect(!QuestionDetector.mightBeQuestion(text, language: .hindi))
+    }
+
+    @Test func splitsHindiSentencesAtTheDanda() {
+        #expect(QuestionDetector.question(in: "मैंने कल रिपोर्ट भेज दी। क्या आपने देखी?", language: .hindi) == "क्या आपने देखी?")
+    }
+
     @Test func noticesTheUsersName() {
         func asks(_ text: String, _ name: String, _ language: NotesLanguage = .english) -> Bool {
             QuestionDetector.mightBeQuestion(text, language: language, userName: name)

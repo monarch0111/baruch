@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Asked once after installing; can be reopened later.
+/// Sets up the Whisper model of one language. Asked once after installing for Hebrew; can be reopened later.
 public struct HebrewSetupView: View {
     public struct Actions {
         var download, cancelDownload, checkWhisper, close: @MainActor () -> Void
@@ -19,13 +19,12 @@ public struct HebrewSetupView: View {
     public var body: some View {
         VStack(spacing: 0) {
             MarkTile()
-            Text(isReady ? "Hebrew is ready" : "Do you have calls in Hebrew?")
+            title
                 .font(.system(size: 20, weight: .semibold)).tracking(-0.3)
                 .foregroundStyle(Theme.text)
                 .accessibilityAddTraits(.isHeader)
                 .padding(.top, 16)
-            Text(isReady ? "Hebrew is now transcribed with the ivrit.ai model."
-                 : "The Mac's built-in transcription gets about 4 in 10 Hebrew words wrong. A model tuned by ivrit.ai gets about 1 in 6 wrong, and runs on this Mac.")
+            explanation
                 .font(.system(size: 13)).foregroundStyle(Theme.muted)
                 .lineSpacing(2)
                 .multilineTextAlignment(.center)
@@ -50,11 +49,22 @@ public struct HebrewSetupView: View {
 
     private var modelRow: some View {
         VStack(alignment: .leading, spacing: 8) {
-            stepHeader(String(localized: "Hebrew model"), detail: "1.6 GB download", done: model.download == .done)
+            if isHindi && model.canDownload {
+                stepHeader(String(localized: "Hindi model"), detail: "\(model.gigabytes, specifier: "%.1f") GB download", done: model.download == .done)
+            } else if isHindi {
+                stepHeader(String(localized: "Hindi model"), detail: "Whisper, in ggml format", done: model.download == .done)
+            } else {
+                stepHeader(String(localized: "Hebrew model"), detail: "1.6 GB download", done: model.download == .done)
+            }
+            if !model.canDownload, model.download != .done {
+                Text("Put the model file here, then check again:").font(.system(size: 12)).foregroundStyle(Theme.body)
+                CommandRow(command: model.modelPath)
+            }
             switch model.download {
             case .running(let progress):
                 HStack(spacing: 10) {
-                    ProgressView(value: progress).progressViewStyle(PillProgressStyle()).accessibilityLabel("Downloading the Hebrew model")
+                    ProgressView(value: progress).progressViewStyle(PillProgressStyle())
+                        .accessibilityLabel(isHindi ? "Downloading the Hindi model" : "Downloading the Hebrew model")
                     Text(progress, format: .percent.precision(.fractionLength(0)))
                         .font(.system(size: 12).monospacedDigit()).foregroundStyle(Theme.muted)
                         .frame(width: 34, alignment: .trailing)
@@ -97,6 +107,8 @@ public struct HebrewSetupView: View {
         } else {
             VStack(spacing: 8) {
                 switch model.download {
+                case .notStarted where !model.canDownload: wide("Check again", kind: .primary, action: actions.checkWhisper).keyboardShortcut(.defaultAction)
+                case .notStarted where isHindi: wide("Download Hindi model", kind: .primary, action: actions.download).keyboardShortcut(.defaultAction)
                 case .notStarted: wide("Download Hebrew model", kind: .primary, action: actions.download).keyboardShortcut(.defaultAction)
                 case .failed: wide("Try again", kind: .primary, action: actions.download).keyboardShortcut(.defaultAction)
                 case .running, .done: EmptyView()
@@ -113,6 +125,25 @@ public struct HebrewSetupView: View {
     }
 
     private var isReady: Bool { model.hasWhisper && model.download == .done }
+    private var isHindi: Bool { model.language == .hindi }
+
+    private var title: Text {
+        switch (isHindi, isReady) {
+        case (true, true): Text("Hindi is ready")
+        case (true, false): Text("Do you have calls in Hindi?")
+        case (false, true): Text("Hebrew is ready")
+        case (false, false): Text("Do you have calls in Hebrew?")
+        }
+    }
+
+    private var explanation: Text {
+        switch (isHindi, isReady) {
+        case (true, true): Text("Hindi is now transcribed with the Whisper model tuned for Hindi.")
+        case (true, false): Text("A Whisper model tuned for Hindi runs on this Mac, and gets fewer Hindi words wrong than the Mac's built-in transcription.")
+        case (false, true): Text("Hebrew is now transcribed with the ivrit.ai model.")
+        case (false, false): Text("The Mac's built-in transcription gets about 4 in 10 Hebrew words wrong. A model tuned by ivrit.ai gets about 1 in 6 wrong, and runs on this Mac.")
+        }
+    }
     private var closeTitle: LocalizedStringKey {
         if case .running = model.download { "Continue in the background" } else { "Use the built-in one for now" }
     }

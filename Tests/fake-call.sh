@@ -1,7 +1,7 @@
 #!/bin/bash
 # End-to-end test: Baruch records a fake meeting app. No real call or microphone needed.
-# Usage: Tests/fake-call.sh [english|hebrew]
-#    or: Tests/fake-call.sh <english|hebrew> <them audio> <me audio> <seconds>
+# Usage: Tests/fake-call.sh [english|hebrew|hindi]
+#    or: Tests/fake-call.sh <english|hebrew|hindi> <them audio> <me audio> <seconds>
 set -euo pipefail
 cd "$(dirname "$0")/.."
 language=${1:-english}; script=""

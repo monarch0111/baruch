@@ -2,7 +2,7 @@ import AVFoundation
 import Foundation
 import BaruchCore
 
-// Usage: transcribe-file <automatic|english|hebrew> <audio file> [Whisper model to use instead of the default engine]
+// Usage: transcribe-file <automatic|automaticHindi|english|hebrew|hindi> <audio file> [Whisper model to use instead of the default engine]
 // Feeds the file at real-time speed, like a live call, and prints timings to stderr.
 // --two-sides transcribes it twice at once, like a call in which both sides talk all the time.
 // --fast feeds it as quickly as the engine takes it.
@@ -10,7 +10,7 @@ let isFast = CommandLine.arguments.contains("--fast")
 let hasTwoSides = CommandLine.arguments.contains("--two-sides")
 let args = CommandLine.arguments.filter { !$0.hasPrefix("--") }
 guard args.count == 3 || args.count == 4, let choice = LanguageChoice(rawValue: args[1]) else {
-    FileHandle.standardError.write(Data("usage: transcribe-file <automatic|english|hebrew> <audio file> [whisper model]\n".utf8))
+    FileHandle.standardError.write(Data("usage: transcribe-file <automatic|automaticHindi|english|hebrew|hindi> <audio file> [whisper model]\n".utf8))
     exit(2)
 }
 let file = try AVAudioFile(forReading: URL(fileURLWithPath: args[2]))

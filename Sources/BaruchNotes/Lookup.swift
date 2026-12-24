@@ -168,7 +168,7 @@ public enum LookupCue {
     public static func isIn(_ text: String, language: NotesLanguage, userName: String = "") -> Bool {
         if QuestionDetector.mightBeQuestion(text, language: language, userName: userName) || text.contains(ticket) { return true }
         let text = text.lowercased().replacingOccurrences(of: "’", with: "'")
-        return text.contains(english) || language == .hebrew && text.contains(hebrew)
+        return text.contains(english) || language == .hebrew && text.contains(hebrew) || language == .hindi && text.contains(hindi)
     }
 
     /// Such as BAR-123.
@@ -187,5 +187,9 @@ public enum LookupCue {
     }()
 
     nonisolated(unsafe) private static let hebrew = /\bו?ש?(אבדוק|נבדוק|תבדוק|בודק|בודקת|לבדוק|אחפש|נחפש|מחפש|מחפשת|לחפש|אמצא|למצוא|אסתכל|נסתכל)\b|\bלא (זוכר|זוכרת|זוכרים|מוצא|מוצאת|מוצאים|בטוח|בטוחה|בטוחים)\b|\bאיפה ה/
+        .wordBoundaryKind(.simple)
+
+    /// "मैं चेक करता हूँ", "देख लूँगा", "पता करते हैं", "याद नहीं".
+    nonisolated(unsafe) private static let hindi = /\b(चेक|पता|देख|ढूंढ|ढूँढ|खोज) ?(कर|करता|करती|करते|करूंगा|करूँगा|करूंगी|करूँगी|करेंगे|लेता|लेती|लेते|लूंगा|लूँगा|लूंगी|लूँगी|लेंगे|लो|लें)\b|\b(देखता|देखती|देखते|ढूंढता|ढूंढती|ढूँढता|ढूँढती) (हूं|हूँ|हैं)\b|\b(याद|पता) नहीं\b|\bकहा[ँं] (है|हैं)\b/
         .wordBoundaryKind(.simple)
 }

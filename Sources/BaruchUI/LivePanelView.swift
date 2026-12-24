@@ -245,7 +245,7 @@ public struct LivePanelView: View {
             if let setLanguage = actions.setLanguage {
                 Picker("Language", selection: Binding { call.language } set: { setLanguage($0) }) {
                     ForEach(LanguageSetting.own) { option in
-                        Text(option == .automatic ? call.detectedLanguage.map { String(localized: "Automatic (\($0.label) now)") } ?? option.label : option.label).tag(option)
+                        Text(option.isAutomatic ? call.detectedLanguage.map { String(localized: "Automatic (\($0.label) now)") } ?? option.label : option.label).tag(option)
                     }
                 }
             }

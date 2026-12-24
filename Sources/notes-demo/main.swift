@@ -7,7 +7,7 @@ import Foundation
 let usage = """
     usage: notes-demo [transcript.txt] [options]
       --provider claude|codex|agy|copilot  default claude
-      --language english|hebrew   default english
+      --language english|hebrew|hindi   default english
       --speed N                   play N times faster than the call (default 1)
       --interval N                seconds of call time between notes updates (default 120)
       --background file.txt       what the user wrote before the call

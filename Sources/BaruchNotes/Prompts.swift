@@ -8,8 +8,18 @@ enum Prompts {
     private static func yesAndNo(_ language: NotesLanguage) -> String {
         switch language {
         case .hebrew: "\"כן:\" and \"לא:\""
+        case .hindi: "\"हाँ:\" and \"नहीं:\""
         case .english: "\"Yes:\" and \"No:\""
         default: "\"Yes:\" and \"No:\" in \(language.name)"
+        }
+    }
+
+    /// "Me", "Them" and "by Thursday" in the call's language, where the prompts give them in it.
+    private static func ownWords(_ language: NotesLanguage) -> (me: String, them: String, due: String) {
+        switch language {
+        case .hebrew: ("אני", "הם", "עד יום חמישי")
+        case .hindi: ("मैं", "वे", "गुरुवार तक")
+        default: ("Me", "Them", "by Thursday")
         }
     }
 
@@ -243,9 +253,9 @@ enum Prompts {
         - actionItems: things a particular person or side agreed or was asked to do after the call and didn't turn \
         down. An idea nobody took on is not an action item.
           - task: one short sentence starting with a verb.
-          - owner: the person's name if it was said, otherwise "\(language == .hebrew ? "אני" : "Me")" for the user \
-        or "\(language == .hebrew ? "הם" : "Them")" for the other side. null if it isn't clear who does it.
-          - due: the date or time in the words used on the call, such as "\(language == .hebrew ? "עד יום חמישי" : "by Thursday")"\(language == .english || language == .hebrew ? "" : " in \(language.name)"). \
+          - owner: the person's name if it was said, otherwise "\(ownWords(language).me)" for the user \
+        or "\(ownWords(language).them)" for the other side. null if it isn't clear who does it.
+          - due: the date or time in the words used on the call, such as "\(ownWords(language).due)"\([.english, .hebrew, .hindi].contains(language) ? "" : " in \(language.name)"). \
         null if none was said. Never work one out.
         - corrections: words that speech recognition clearly got wrong in the transcript. heard: the 1 to 4 wrong words exactly \
         as written there; meant: what was really said. Only when the rest of the call or the background leaves no doubt, \

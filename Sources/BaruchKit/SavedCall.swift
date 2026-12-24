@@ -230,7 +230,7 @@ extension SavedCall {
         let summary = (final?.summary ?? notes.summary).split(whereSeparator: \.isNewline).map(String.init)
         let tasks = (final?.actionItems ?? []).map { item in
             // "Me" means nothing to whoever gets it.
-            let isMine = ["Me", "אני"].contains(item.owner ?? "") && !userName.isEmpty
+            let isMine = ["Me", "אני", "मैं"].contains(item.owner ?? "") && !userName.isEmpty
             let details = [isMine ? userName : item.owner, item.due].compactMap { $0 }.joined(separator: ", ")
             return "- \(item.task)" + (details.isEmpty ? "" : " (\(details))")
         }

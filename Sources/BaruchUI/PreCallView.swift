@@ -1,7 +1,7 @@
 import SwiftUI
 
 public struct PreCallActions {
-    var start, refreshApps, improveHebrew, startMicrophoneOnly: @MainActor () -> Void
+    var start, refreshApps, improveHebrew, improveHindi, startMicrophoneOnly: @MainActor () -> Void
     var fix: @MainActor (Problem) -> Void
     var files: FileActions?
     var typeBackground: (@MainActor (String) -> Void)?
@@ -10,8 +10,9 @@ public struct PreCallActions {
     /// in the setup; what comes from elsewhere never goes through it.
     public init(start: @escaping @MainActor () -> Void, refreshApps: @escaping @MainActor () -> Void,
                 improveHebrew: @escaping @MainActor () -> Void, fix: @escaping @MainActor (Problem) -> Void,
-                startMicrophoneOnly: @escaping @MainActor () -> Void, files: FileActions? = nil, typeBackground: (@MainActor (String) -> Void)? = nil) {
-        (self.files, self.typeBackground) = (files, typeBackground)
+                startMicrophoneOnly: @escaping @MainActor () -> Void, files: FileActions? = nil, typeBackground: (@MainActor (String) -> Void)? = nil,
+                improveHindi: @escaping @MainActor () -> Void = {}) {
+        (self.files, self.typeBackground, self.improveHindi) = (files, typeBackground, improveHindi)
         (self.start, self.refreshApps, self.improveHebrew, self.fix) = (start, refreshApps, improveHebrew, fix)
         self.startMicrophoneOnly = startMicrophoneOnly
     }
@@ -127,6 +128,10 @@ public struct PreCallView: View {
                     Button("Improve Hebrew…", action: actions.improveHebrew)
                         .buttonStyle(PillButtonStyle(kind: .quiet))
                         .help("Download a more accurate Hebrew model")
+                } else if setup.language.modelLanguage == .hindi && !model.hindiModelReady {
+                    Button("Improve Hindi…", action: actions.improveHindi)
+                        .buttonStyle(PillButtonStyle(kind: .quiet))
+                        .help("Set up a more accurate Hindi model")
                 }
                 if model.languages.count > 3 {
                     Picker("Language", selection: $setup.language) { ForEach(model.languages) { Text($0.label).tag($0) } }.labelsHidden()

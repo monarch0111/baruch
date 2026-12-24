@@ -6,21 +6,31 @@ import Foundation
 public enum Side: Sendable { case me, them }
 
 public enum SpokenLanguage: String, CaseIterable, Identifiable, Sendable {
-    case english, hebrew
+    case english, hebrew, hindi
     public var id: Self { self }
-    public var label: String { self == .english ? String(localized: "English") : String(localized: "Hebrew") }
+    public var label: String {
+        switch self {
+        case .english: String(localized: "English")
+        case .hebrew: String(localized: "Hebrew")
+        case .hindi: String(localized: "Hindi")
+        }
+    }
 }
 
 public enum LanguageSetting: String, CaseIterable, Identifiable, Sendable {
-    case automatic, english, hebrew, german, french, spanish, russian, portuguese, japanese, korean, chinese, simplifiedChinese, italian
+    /// `automatic` tells English from Hebrew, `automaticHindi` English from Hindi.
+    case automatic, english, hebrew, german, french, spanish, russian, portuguese, japanese, korean, chinese, simplifiedChinese, italian, hindi
+    case automaticHindi
     /// What Baruch itself offers. A host may offer others (`HostSettings.languages`).
-    public static let own: [LanguageSetting] = [.automatic, .english, .hebrew]
+    public static let own: [LanguageSetting] = [.automatic, .english, .hebrew, .automaticHindi, .hindi]
     public var id: Self { self }
     public var label: String {
         switch self {
         case .automatic: String(localized: "Automatic")
+        case .automaticHindi: String(localized: "Automatic (English, Hindi)")
         case .english: String(localized: "English")
         case .hebrew: String(localized: "Hebrew")
+        case .hindi: String(localized: "Hindi")
         case .german: Self.name("de")
         case .french: Self.name("fr")
         case .spanish: Self.name("es")
@@ -31,6 +41,18 @@ public enum LanguageSetting: String, CaseIterable, Identifiable, Sendable {
         case .chinese: Self.name("zh-Hant")
         case .simplifiedChinese: Self.name("zh-Hans")
         case .italian: Self.name("it")
+        }
+    }
+
+    /// Whether Baruch works out the language itself.
+    public var isAutomatic: Bool { self == .automatic || self == .automaticHindi }
+
+    /// The language whose Whisper model would improve this choice, if it has one.
+    public var modelLanguage: SpokenLanguage? {
+        switch self {
+        case .hebrew: .hebrew
+        case .hindi, .automaticHindi: .hindi
+        default: nil
         }
     }
 
@@ -187,6 +209,7 @@ public struct PreCall: Equatable {
     public var account: ClaudeAccount
     public var problems: [Problem]
     public var hebrewModelReady: Bool
+    public var hindiModelReady = true
     /// Whether Baruch can work out the language itself. The choice is hidden until it can.
     public var languages: [LanguageSetting]
     public var isStarting: Bool
@@ -558,6 +581,7 @@ public struct OngoingCall: Equatable, Sendable {
 
 // MARK: Setup
 
+/// Setting up the Whisper model for one language: Hebrew (ivrit.ai) or Hindi.
 public struct HebrewSetup: Equatable, Sendable {
     public enum Download: Equatable, Sendable {
         case notStarted
@@ -567,10 +591,17 @@ public struct HebrewSetup: Equatable, Sendable {
         case done
     }
 
+    public var language: SpokenLanguage
     public var hasWhisper: Bool
     public var download: Download
+    /// False while Baruch has no model of this language to download: the user puts one at `modelPath`.
+    public var canDownload: Bool
+    public var modelPath: String
+    public var gigabytes: Double
 
-    public init(hasWhisper: Bool, download: Download = .notStarted) {
-        (self.hasWhisper, self.download) = (hasWhisper, download)
+    public init(hasWhisper: Bool, download: Download = .notStarted, language: SpokenLanguage = .hebrew, canDownload: Bool = true,
+                modelPath: String = "", gigabytes: Double = 1.6) {
+        (self.hasWhisper, self.download, self.language) = (hasWhisper, download, language)
+        (self.canDownload, self.modelPath, self.gigabytes) = (canDownload, modelPath, gigabytes)
     }
 }

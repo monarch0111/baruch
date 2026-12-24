@@ -67,13 +67,15 @@ public final class AppModel {
     /// The calls the user is asked about, and the title of the first.
     var deleting: (ids: Set<UUID>, title: String)?
     var showsHebrewSetup = false
+    var showsHindiSetup = false
 
     /// What the user gave for the next call, or for the one going on.
     let shelf = FileShelf()
 
     private(set) var account = BaruchUI.ClaudeAccount.checking
     private(set) var permissionProblems: [Problem] = []
-    private(set) var hebrew = HebrewSetup(hasWhisper: HebrewModel.hasWhisper, download: HebrewModel.isDownloaded ? .done : .notStarted)
+    private(set) var hebrew = HebrewSetup(.hebrew)
+    private(set) var hindi = HebrewSetup(.hindi)
     /// The app that seems to have the call, kept up to date by `watchApps`.
     private(set) var automaticApp: AutomaticApp?
     /// The user pressed Start before there was a call.
@@ -82,7 +84,7 @@ public final class AppModel {
     @ObservationIgnored private var unlisted: Set<String> = []
     /// Why the last call left nothing behind.
     private var notice: String?
-    @ObservationIgnored private var download: Task<Void, Never>?
+    @ObservationIgnored private var downloads: [CallLanguage: Task<Void, Never>] = [:]
 
     private enum Key {
         /// Set once the user started without the permission to record apps, so opening the window doesn't ask for it again.
@@ -154,7 +156,9 @@ public final class AppModel {
     /// Looks again at everything that can change outside the app. Without permission, listing the apps makes macOS ask for it,
     /// so `mayAsk` is false when nobody clicked anything; closing that question would otherwise bring it right back.
     func refresh(mayAsk: Bool = true) async {
-        hebrew.hasWhisper = HebrewModel.hasWhisper
+        hebrew.hasWhisper = WhisperModel.hasWhisper
+        hindi.hasWhisper = WhisperModel.hasWhisper
+        if hindi.download == .notStarted, WhisperModel.hindi.isDownloaded { hindi.download = .done }
         if mayAsk || CGPreflightScreenCaptureAccess() { await session.refreshApps() }
         permissionProblems = []
         if !CGPreflightScreenCaptureAccess() { permissionProblems.append(.screenRecordingPermission) }
@@ -219,16 +223,17 @@ public final class AppModel {
             MeetingApp(id: app.bundleIdentifier, name: app.applicationName,
                        icon: NSRunningApplication(processIdentifier: app.processID)?.icon)
         }, automaticApp: automaticApp, account: account, problems: problems, hebrewModelReady: hebrew.hasWhisper && hebrew.download == .done, languages: HostSettings.languages, isStarting: session.state == .preparing, isWaiting: isWaiting)
+        form.hindiModelReady = hindi.hasWhisper && hindi.download == .done
         form.lookupPlaces = lookupPlaces
         if !isLive { (form.files, form.typedFiles) = (shelf.shown, shelf.typed) }  // Then they are those of the call.
         return form
     }
 
     /// Whether anything goes on that would be lost if the host let go of this now: a call or the wait for one, notes being
-    /// written, or the Hebrew model on its way.
+    /// written, or a Whisper model on its way.
     public var isBusy: Bool {
         var isDownloading = false
-        if case .running = hebrew.download { isDownloading = true }
+        for setup in [hebrew, hindi] { if case .running = setup.download { isDownloading = true } }
         return session.state != .idle || isWaiting || !library.writing.isEmpty || isDownloading
     }
 
@@ -618,30 +623,52 @@ public final class AppModel {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(page)") { NSWorkspace.shared.open(url) }
     }
 
-    var hebrewActions: HebrewSetupView.Actions {
-        .init(download: { [self] in downloadHebrew() },
+    var hebrewActions: HebrewSetupView.Actions { modelActions(.hebrew) }
+    var hindiActions: HebrewSetupView.Actions { modelActions(.hindi) }
+
+    private func modelSetup(_ language: CallLanguage) -> HebrewSetup { language == .hindi ? hindi : hebrew }
+
+    private func changeSetup(_ language: CallLanguage, _ change: (inout HebrewSetup) -> Void) {
+        if language == .hindi { change(&hindi) } else { change(&hebrew) }
+    }
+
+    private func modelActions(_ language: CallLanguage) -> HebrewSetupView.Actions {
+        .init(download: { [self] in downloadModel(language) },
               cancelDownload: { [self] in
-                  download?.cancel()
-                  hebrew.download = .notStarted
+                  downloads[language]?.cancel()
+                  changeSetup(language) { $0.download = .notStarted }
               },
-              checkWhisper: { [self] in hebrew.hasWhisper = HebrewModel.hasWhisper },
+              checkWhisper: { [self] in
+                  changeSetup(language) { setup in
+                      setup.hasWhisper = WhisperModel.hasWhisper
+                      // A model the user put in place by hand.
+                      if WhisperModel.for(language)?.isDownloaded == true { setup.download = .done }
+                  }
+              },
               close: { [self] in
-                  defaults.set(true, forKey: Key.setupDone)
-                  showsHebrewSetup = false
+                  if language == .hindi {
+                      showsHindiSetup = false
+                  } else {
+                      defaults.set(true, forKey: Key.setupDone)
+                      showsHebrewSetup = false
+                  }
               })
     }
 
     /// Belongs to the app, not the sheet, so it carries on when the sheet closes.
-    private func downloadHebrew() {
-        hebrew.download = .running(0)
-        download = Task {
+    private func downloadModel(_ language: CallLanguage) {
+        guard let model = WhisperModel.for(language) else { return }
+        changeSetup(language) { $0.download = .running(0) }
+        downloads[language] = Task {
             do {
-                try await HebrewModel.download { progress in
-                    Task { @MainActor in if case .running = self.hebrew.download { self.hebrew.download = .running(progress) } }
+                try await model.download { progress in
+                    Task { @MainActor in
+                        if case .running = self.modelSetup(language).download { self.changeSetup(language) { $0.download = .running(progress) } }
+                    }
                 }
-                hebrew.download = .done
-                await HebrewModel.warmUp()
-            } catch { if !Task.isCancelled { hebrew.download = .failed(error.localizedDescription) } }
+                changeSetup(language) { $0.download = .done }
+                await model.warmUp()
+            } catch { if !Task.isCancelled { changeSetup(language) { $0.download = .failed(error.localizedDescription) } } }
         }
     }
 }
@@ -687,5 +714,15 @@ extension SuggestedAnswer {
         }
         self.init(id: answer.id, question: answer.question, text: answer.text, state: state,
                   hints: answer.hints.map { Hint($0.text, isCovered: $0.isCovered) }, isSpent: answer.repliedAt != nil)
+    }
+}
+
+extension HebrewSetup {
+    /// As the model of this language is on this Mac now.
+    init(_ language: CallLanguage) {
+        let model = WhisperModel.for(language) ?? .hebrew
+        self.init(hasWhisper: WhisperModel.hasWhisper, download: model.isDownloaded ? .done : .notStarted,
+                  language: language == .hindi ? .hindi : .hebrew, canDownload: model.canDownload,
+                  modelPath: model.fileURL.path, gigabytes: model.gigabytes)
     }
 }

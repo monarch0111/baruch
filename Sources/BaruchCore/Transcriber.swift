@@ -2,14 +2,13 @@ import AVFoundation
 import Foundation
 
 public enum CallLanguage: String, CaseIterable, Identifiable, Sendable {
-    case english, hebrew, german, french, spanish, russian, portuguese, japanese, korean, chinese, simplifiedChinese, italian
-    /// The two an automatic call tells apart.
-    static let automatic: [CallLanguage] = [.english, .hebrew]
+    case english, hebrew, german, french, spanish, russian, portuguese, japanese, korean, chinese, simplifiedChinese, italian, hindi
     public var id: String { rawValue }
     public var label: String {
         switch self {
         case .english: String(localized: "English")
         case .hebrew: String(localized: "Hebrew")
+        case .hindi: String(localized: "Hindi")
         default: Locale.current.localizedString(forIdentifier: locale.language.minimalIdentifier) ?? rawValue
         }
     }
@@ -28,6 +27,7 @@ public enum CallLanguage: String, CaseIterable, Identifiable, Sendable {
         case .chinese: "zh_TW"
         case .simplifiedChinese: "zh_CN"
         case .italian: "it_IT"
+        case .hindi: "hi_IN"
         }
         return Locale(identifier: identifier)
     }
@@ -35,11 +35,29 @@ public enum CallLanguage: String, CaseIterable, Identifiable, Sendable {
 
 /// What the user picks before a call.
 public enum LanguageChoice: String, CaseIterable, Identifiable, Sendable {
-    case automatic, english, hebrew, german, french, spanish, russian, portuguese, japanese, korean, chinese, simplifiedChinese, italian
+    /// `automatic` tells English from Hebrew, `automaticHindi` English from Hindi.
+    case automatic, english, hebrew, german, french, spanish, russian, portuguese, japanese, korean, chinese, simplifiedChinese, italian, hindi
+    case automaticHindi
     public var id: String { rawValue }
-    public var label: String { fixed?.label ?? String(localized: "Automatic") }
+    public var label: String {
+        switch self {
+        case .automatic: String(localized: "Automatic")
+        case .automaticHindi: String(localized: "Automatic (English, Hindi)")
+        default: fixed?.label ?? rawValue
+        }
+    }
     /// Nil when the app should work out the language itself.
     public var fixed: CallLanguage? { CallLanguage(rawValue: rawValue) }
+    /// The language an automatic call tells from English. Nil for a fixed one.
+    public var automaticOther: CallLanguage? {
+        switch self {
+        case .automatic: .hebrew
+        case .automaticHindi: .hindi
+        default: nil
+        }
+    }
+    /// The language whose Whisper model this call may use.
+    var whisperLanguage: CallLanguage? { automaticOther ?? fixed }
 }
 
 public struct TranscriptUpdate: Sendable {
@@ -85,10 +103,11 @@ public struct TranscriberError: LocalizedError {
     init(_ message: String) { errorDescription = message }
 }
 
-/// Picks the engines for a call: Apple's by default, or Whisper for Hebrew when the user has installed it.
+/// Picks the engines for a call: Apple's by default, or Whisper for Hebrew or Hindi when the user has installed its model.
 public final class TranscriptionEngine: Sendable {
     private let choice: LanguageChoice
     private let whisper: LazyWhisper?
+    private let model: WhisperModel?
     private let detected: DetectedLanguage
     private let modelName: String?
 
@@ -99,9 +118,20 @@ public final class TranscriptionEngine: Sendable {
         self.choice = choice
         detected = DetectedLanguage(onChange: onLanguage)
         modelName = nil
-        whisper = [.automatic, .hebrew].contains(choice) && HebrewModel.isReady ? LazyWhisper(language: "he", model: HebrewModel.fileURL) : nil
-        // An automatic call may never need Whisper, so it only takes the memory once someone speaks Hebrew.
-        guard choice == .hebrew, let whisper else { return }
+        model = choice.whisperLanguage.flatMap { WhisperModel.for($0) }.flatMap { $0.isReady ? $0 : nil }
+        whisper = model.map { LazyWhisper(language: $0.code, model: $0.fileURL) }
+        let language = choice.fixed ?? .english
+        // Not every Mac may have Hindi in Apple's engines. Telling it from English needs them; Whisper alone can write it.
+        if choice.whisperLanguage == .hindi, !(await AppleTranscriber.supports(.hindi)) {
+            if choice.fixed == nil {
+                throw TranscriberError(String(localized: "Speech recognition on this Mac has no Hindi, so Baruch can't tell it from English. Choose Hindi instead."))
+            }
+            if whisper == nil {
+                throw TranscriberError(String(localized: "This Mac can't transcribe Hindi without the Hindi model. Click \"Improve Hindi…\" before the call."))
+            }
+        }
+        // An automatic call may never need Whisper, so it only takes the memory once someone speaks the other language.
+        guard choice.fixed != nil, language != .english, let whisper else { return }
         _ = try await withTaskCancellationHandler { try await whisper.server() } onCancel: { whisper.stop() }
     }
 
@@ -111,24 +141,26 @@ public final class TranscriptionEngine: Sendable {
 
     /// For measuring other Whisper models.
     package init(language: CallLanguage, whisperModel: URL) async throws {
-        choice = language == .english ? .english : .hebrew
+        choice = LanguageChoice(rawValue: language.rawValue) ?? .english
         detected = DetectedLanguage { _ in }
         modelName = whisperModel.lastPathComponent
-        whisper = LazyWhisper(language: language == .english ? "en" : "he", model: whisperModel)
+        model = nil
+        whisper = LazyWhisper(language: language.locale.language.languageCode?.identifier ?? "en", model: whisperModel)
         _ = try await whisper?.server()
     }
 
     public var name: String {
         if let modelName { return modelName }
-        guard whisper != nil else { return "Apple" }
-        return choice == .automatic ? "Apple and Whisper (ivrit.ai)" : "Whisper (ivrit.ai)"
+        guard let model else { return "Apple" }
+        return choice.fixed == nil ? "Apple and Whisper (\(model.maker))" : "Whisper (\(model.maker))"
     }
 
     public func makeTranscriber(
         onUpdate: @escaping @Sendable (TranscriptUpdate) -> Void
     ) async throws -> any Transcriber {
         guard let language = choice.fixed else {
-            return try await AutomaticTranscriber.start(whisper: whisper, detected: detected, onUpdate: onUpdate)
+            return try await AutomaticTranscriber.start(
+                other: choice.automaticOther ?? .hebrew, whisper: whisper, detected: detected, onUpdate: onUpdate)
         }
         if let whisper {
             return WhisperTranscriber(server: try await whisper.server(), language: language, onUpdate: onUpdate)

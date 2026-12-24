@@ -1,6 +1,7 @@
 import AVFoundation
 import Foundation
 import Speech
+import Synchronization
 
 /// What Apple's engine heard, in pieces of about a word.
 struct Heard: Sendable {
@@ -42,9 +43,11 @@ final class AppleTranscriber: Transcriber, @unchecked Sendable {
     static func start(
         language: CallLanguage, mode: Mode, onHeard: @escaping @Sendable (Heard) -> Void
     ) async throws -> AppleTranscriber {
-        // SpeechTranscriber is the newer engine but has no Hebrew or Russian; DictationTranscriber does.
-        switch language {
-        case .hebrew, .russian:
+        guard let engine = await Self.kind(for: language) else {
+            throw TranscriberError(String(localized: "Apple's speech recognition on this Mac has no \(language.label)."))
+        }
+        switch engine {
+        case .dictation:
             let preset: DictationTranscriber.Preset = mode == .details ? .longDictation : .progressiveLongDictation
             let module = DictationTranscriber(
                 locale: language.locale, contentHints: preset.contentHints,
@@ -53,7 +56,7 @@ final class AppleTranscriber: Transcriber, @unchecked Sendable {
             return try await make(module: module) {
                 for try await r in module.results { onHeard(heard(r.text, isFinal: r.isFinal)) }
             }
-        default:
+        case .speech:
             let preset: SpeechTranscriber.Preset = mode == .details ? .transcription : .progressiveTranscription
             let module = SpeechTranscriber(
                 locale: language.locale, transcriptionOptions: preset.transcriptionOptions,
@@ -63,6 +66,36 @@ final class AppleTranscriber: Transcriber, @unchecked Sendable {
                 for try await r in module.results { onHeard(heard(r.text, isFinal: r.isFinal)) }
             }
         }
+    }
+
+    /// Which of Apple's engines hears a language.
+    enum Kind { case speech, dictation }
+
+    private static let kinds = Mutex<[CallLanguage: Kind?]>([:])
+
+    /// Whether Apple's engines on this Mac can hear a language, downloading its model if needed.
+    static func supports(_ language: CallLanguage) async -> Bool { await kind(for: language) != nil }
+
+    /// SpeechTranscriber is the newer engine but has no Hebrew or Russian; DictationTranscriber does. Hindi is taken
+    /// from whichever one says it has it, the newer first.
+    static func kind(for language: CallLanguage) async -> Kind? {
+        if let known = kinds.withLock({ $0[language] }) { return known }
+        let found: Kind?
+        switch language {
+        case .hebrew, .russian: found = .dictation
+        case .hindi:
+            let code = language.locale.language.languageCode
+            if await SpeechTranscriber.supportedLocales.contains(where: { $0.language.languageCode == code }) {
+                found = .speech
+            } else if await DictationTranscriber.supportedLocales.contains(where: { $0.language.languageCode == code }) {
+                found = .dictation
+            } else {
+                found = nil
+            }
+        default: found = .speech
+        }
+        kinds.withLock { $0[language] = found }
+        return found
     }
 
     private static func heard(_ text: AttributedString, isFinal: Bool) -> Heard {

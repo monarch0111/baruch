@@ -1,7 +1,7 @@
 import Foundation
 import Synchronization
 
-/// Where the optional Hebrew engine's files are. A host sets this once, before any call.
+/// Where the optional Whisper engine's files are. A host sets this once, before any call.
 public enum Engines {
     struct Files: Sendable {
         var modelFolder = URL.applicationSupportDirectory.appending(path: "Baruch")
@@ -15,7 +15,13 @@ public enum Engines {
         set { current.withLock { $0 = newValue } }
     }
 
-    /// `modelFolder` keeps the Hebrew model. With a `whisperServer`, only that one is used, never one the user installed.
+    /// The `whisper-server` to run: the host's, or else Homebrew's.
+    static var serverBinary: String? {
+        (files.whisperServer.map { [$0.path] } ?? ["/opt/homebrew/bin/whisper-server", "/usr/local/bin/whisper-server"])
+            .first(where: FileManager.default.isExecutableFile(atPath:))
+    }
+
+    /// `modelFolder` keeps the Whisper models for Hebrew and Hindi. With a `whisperServer`, only that one is used, never one the user installed.
     public static func configure(modelFolder: URL, whisperServer: URL?) {
         files = Files(modelFolder: modelFolder, whisperServer: whisperServer)
     }

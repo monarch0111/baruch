@@ -27,8 +27,8 @@ public enum QuestionDetector {
         if calls(userName, in: sentence) { return true }
         // "He asked me why it broke" tells a story, unless it goes on to address the listener.
         if sentence.contains(reported), !sentence.contains(secondPerson) { return false }
-        // Calls in Hebrew mix in English sentences, so both sets of rules apply there.
-        return sentence.contains(english) || (language == .hebrew && sentence.contains(hebrew))
+        // Calls in Hebrew and Hindi mix in English sentences, so both sets of rules apply there.
+        return sentence.contains(english) || (language == .hebrew && sentence.contains(hebrew)) || (language == .hindi && sentence.contains(hindi))
     }
 
     /// Whether the sentence uses the user's first name for something other than a greeting or thanks.
@@ -49,7 +49,7 @@ public enum QuestionDetector {
         var result: [String] = [], current = ""
         for character in text {
             current.append(character)
-            if ".?!。？！\n".contains(character) { result.append(current); current = "" }
+            if ".?!。？！।\n".contains(character) { result.append(current); current = "" }
         }
         return (result + [current]).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
     }
@@ -58,13 +58,13 @@ public enum QuestionDetector {
     nonisolated(unsafe) private static let filler = /\b(uh|um|uhm|erm|er|אה|אהה|אמ)\b[,.]? ?/.wordBoundaryKind(.simple)
     nonisolated(unsafe) private static let stutter = /\b([\w']+),? \1\b/.wordBoundaryKind(.simple)
 
-    nonisolated(unsafe) private static let courtesy = /\b(hi|hey|hello|morning|thanks|thank you|bye|welcome|היי|הי|שלום|תודה|ביי|להתראות|נעים|יום טוב)\b/
+    nonisolated(unsafe) private static let courtesy = /\b(hi|hey|hello|morning|thanks|thank you|bye|welcome|היי|הי|שלום|תודה|ביי|להתראות|נעים|יום טוב|नमस्ते|नमस्कार|धन्यवाद|शुक्रिया|हेलो|हाय|बाय)\b/
         .wordBoundaryKind(.simple)
 
     /// Checks about the call itself, which nobody needs help with.
-    nonisolated(unsafe) private static let smallTalk = /\b(can|do) you (hear|see) (me|my|us|the screen)\b|\bhow are you\b|\bhow's it going\b|שומעים אותי|שומע אותי|שומעת אותי|רואים את המסך|מה שלומ|מה נשמע/
+    nonisolated(unsafe) private static let smallTalk = /\b(can|do) you (hear|see) (me|my|us|the screen)\b|\bhow are you\b|\bhow's it going\b|שומעים אותי|שומע אותי|שומעת אותי|רואים את המסך|מה שלומ|מה נשמע|आवाज़ आ रही|आवाज आ रही|स्क्रीन दिख रही|आप कैसे हैं|कैसे हैं आप|कैसे हो|क्या हाल/
 
-    nonisolated(unsafe) private static let tagOnly = /^((and|so|but|yeah|yes|no|okay|ok|well),? )?(right|okay|ok|yeah|yes|no|really|you know|you know what i mean|make sense|נכון|בסדר|אוקיי|באמת|כן|לא|טוב)\?$/
+    nonisolated(unsafe) private static let tagOnly = /^((and|so|but|yeah|yes|no|okay|ok|well),? )?(right|okay|ok|yeah|yes|no|really|you know|you know what i mean|make sense|נכון|בסדר|אוקיי|באמת|כן|לא|טוב|ठीक है|सही|हाँ|हां|नहीं|अच्छा|है ना|ना)\?$/
 
     nonisolated(unsafe) private static let reported = /\b(asked|asks|keeps asking|kept asking|(was|were) like|no idea|no matter|doesn't matter)( me| us| him| her| them)? (what|how|why|when|where|which|who|if|whether)\b|\b(שאל|שאלה|שאלו|שואל|שואלת|שואלים|אשאל|נשאל|לא משנה|אין מה|אין לי מושג|לא (יודע|יודעת|יודעים))\b/
         .wordBoundaryKind(.simple)
@@ -118,6 +118,18 @@ public enum QuestionDetector {
         |\(start)(קיבל|ניסי|שלח|הספק|עבד|ראי|שמע|בדק|דיבר|חשב|סיימ|הגע|מצא|היי|עשי|הכר|השתמש|קרא|פגש)ת\\b\
         |\(start)(נוכל|תוכל|תוכלי|תוכלו|אתה|את|אתם|אתן) [א-ת]+\
         |\(start)זה (כולל|מתאים|אומר|תומך|עובד|אפשרי|מספיק|בסדר מבחינת)\\b
+        """).wordBoundaryKind(.simple)
+    }()
+
+    nonisolated(unsafe) private static let hindi: Regex<AnyRegexOutput> = {
+        // "क्या" opens most spoken yes-or-no questions, and a question word anywhere usually asks. Spoken Hindi also asks
+        // by tone alone, which this can't hear.
+        try! Regex("""
+        \\b(क्या|क्यों|क्यूँ|क्यूं|कैसे|कैसा|कैसी|कब|कहाँ|कहां|किधर|कौन|कौनसा|कौनसी|किसने|किसको|किसे|किसका|किसकी|किसके|कितना|कितनी|कितने)\\b\
+        |\\b(बताइए|बताइये|बताएं|बताएँ|बताओ|बताना|समझाइए|समझाइये|समझाओ)\\b\
+        |\\b(बता|समझा|भेज|दिखा) (सकते|सकती|सकोगे|सकोगी|पाएंगे|पाएँगे|पाओगे)\\b\
+        |\\bआप(को|की|का|के)? (राय|ख्याल|ख़याल|विचार)\\b|\\bआपको (क्या )?लगता\\b\
+        |\\b(है|हैं) ना\\b|\\bठीक रहेगा\\b
         """).wordBoundaryKind(.simple)
     }()
 }

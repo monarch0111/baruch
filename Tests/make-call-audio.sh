@@ -1,9 +1,13 @@
 #!/bin/bash
 # Turns a two-sided script into them.wav and me.wav, silent while the other side talks.
-# Usage: Tests/make-call-audio.sh <script.txt> <english|hebrew> <output folder>
+# Usage: Tests/make-call-audio.sh <script.txt> <english|hebrew|hindi> <output folder>
 set -euo pipefail
 script=$1; language=$2; out=$3
-if [ "$language" = hebrew ]; then them=Carmit; me=Carmit; else them=Samantha; me=Daniel; fi
+case $language in
+  hebrew) them=Carmit; me=Carmit ;;
+  hindi) them=Lekha; me=Lekha ;;  # macOS's Hindi voice; add it in System Settings > Accessibility > Spoken Content.
+  *) them=Samantha; me=Daniel ;;
+esac
 mkdir -p "$out"; tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 n=0
 while IFS= read -r line; do

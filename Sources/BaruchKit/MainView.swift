@@ -11,6 +11,7 @@ public struct MainView: View {
         LibraryView(calls: model.pastCalls, ongoing: model.ongoing, search: $model.search, selection: $model.selected,
                     delete: { model.askToDelete($0) }) { detail }
             .sheet(isPresented: $model.showsHebrewSetup) { HebrewSetupView(model.hebrew, actions: model.hebrewActions) }
+            .sheet(isPresented: $model.showsHindiSetup) { HebrewSetupView(model.hindi, actions: model.hindiActions) }
             .alert(question, isPresented: Binding { model.deleting != nil } set: { if !$0 { model.deleting = nil } },
                    presenting: model.deleting) { calls in
                 Button("Delete", role: .destructive) { model.delete(calls.ids) }
@@ -40,7 +41,8 @@ public struct MainView: View {
             PreCallView(model.preCall, setup: $model.setup, actions: PreCallActions(
                 start: { Task { await model.pressStart() } }, refreshApps: { Task { await model.refresh() } },
                 improveHebrew: { model.showsHebrewSetup = true }, fix: { model.fix($0) },
-                startMicrophoneOnly: { Task { await model.startMicrophoneOnly() } }, files: model.isLive ? nil : model.fileActions, typeBackground: { model.typeBackground($0) }))
+                startMicrophoneOnly: { Task { await model.startMicrophoneOnly() } }, files: model.isLive ? nil : model.fileActions, typeBackground: { model.typeBackground($0) },
+                improveHindi: { model.showsHindiSetup = true }))
                 .task { if !model.isUnattended { await model.openSetup() } }
                 .task { if !model.isUnattended { await model.watchApps() } }
                 // Coming back from System Settings or Terminal, where things get fixed.

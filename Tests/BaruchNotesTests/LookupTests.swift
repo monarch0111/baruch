@@ -112,6 +112,9 @@ struct LookupTests {
     @Test(arguments: [("רגע, אני אבדוק את זה", true), ("אני לא זוכרת מתי זה היה", true), ("איפה החוזה", true), ("קבענו להיפגש ביום שלישי", false)])
     func noticesInHebrew(text: String, expected: Bool) { #expect(LookupCue.isIn(text, language: .hebrew) == expected) }
 
+    @Test(arguments: [("एक मिनट, मैं चेक करता हूँ", true), ("मुझे याद नहीं कि वह कब था", true), ("मैं देख लूँगा", true), ("हमने मंगलवार को मिलना तय किया", false)])
+    func noticesInHindi(text: String, expected: Bool) { #expect(LookupCue.isIn(text, language: .hindi) == expected) }
+
     // MARK: Finding
 
     @Test func aFactIsShownWithItsSourceAndFeedsLaterAnswers() async throws {

@@ -16,6 +16,7 @@ extension NotesLanguage {
         case .chinese: "zh_Hant_TW"
         case .simplifiedChinese: "zh_Hans_CN"
         case .italian: "it_IT"
+        case .hindi: "hi_IN"
         }
         return Locale(identifier: identifier)
     }
@@ -46,5 +47,6 @@ struct CallWords {
         .chinese: ["摘要", "通話中的摘要", "決定", "待辦事項", "逐字稿", "參與者", "我", "對方", "在場", "說的內容不夠多。", "沒有決定。", "沒有待辦事項。", "通話中查到的資料（非通話內容）", "通話用的檔案"],
         .simplifiedChinese: ["摘要", "通话中的摘要", "决定", "待办事项", "文字记录", "参与者", "我", "对方", "在场", "说的内容不够多。", "没有决定。", "没有待办事项。", "通话中查到的资料（非通话内容）", "通话用的文件"],
         .italian: ["Riepilogo", "Riepilogo scritto durante la chiamata", "Decisioni", "Attività", "Trascrizione", "Con", "Io", "Loro", "nella stanza", "Non è stato detto abbastanza.", "Nessuna decisione.", "Nessuna attività.", "Cercato durante la chiamata (non detto)", "File per la chiamata"],
+        .hindi: ["सारांश", "कॉल के दौरान का सारांश", "निर्णय", "कार्य", "ट्रांसक्रिप्ट", "साथ में", "मैं", "वे", "कमरे में", "पर्याप्त बात नहीं हुई।", "कोई निर्णय नहीं।", "कोई कार्य नहीं।", "कॉल के दौरान खोजा गया (कॉल में कहा नहीं गया)", "कॉल की फ़ाइलें"],
     ]
 }
