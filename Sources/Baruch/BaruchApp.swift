@@ -8,6 +8,7 @@ struct BaruchApp: App {
     @State private var model: AppModel
 
     init() {
+        EarlierSettings.take()  // Before anything reads a setting.
         // Test calls never end up among the user's own.
         let model = AppModel(store: AutomatedRun.isRequested ? nil : FolderStore())
         model.isUnattended = AutomatedRun.isRequested

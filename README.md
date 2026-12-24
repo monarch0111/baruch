@@ -26,6 +26,8 @@ The first time, macOS asks for permission to use the microphone and to record th
 
 The build uses your Apple Development certificate if you have one, so macOS remembers those permissions between builds. Set `SIGN_IDENTITY` to choose another.
 
+To make a signed and notarized DMG for other Macs, run `./release.sh 0.2` with the new version. The top of that file says what it needs. It publishes nothing. The build is for Macs with Apple silicon.
+
 ## With only the microphone
 
 For people talking in one room, choose **Microphone only** under **Meeting app**. If you don't want to allow recording the screen and system audio, **Start with the microphone only** works without it, but on a call with headphones the others aren't heard. Listening goes on until you stop it.
@@ -62,7 +64,7 @@ On ivrit.ai's [public 5-minute benchmark](https://huggingface.co/datasets/ivrit-
 With Claude Code selected, Claude may spend up to a minute looking things up with the connectors you already set up in Claude Code, such as your calendar, mail, Slack or Drive: the meeting, recent threads with the people on it, related documents. It may also read files on this Mac, except folders with keys and passwords. Its short briefing helps the answers during the call. Only tools whose names show they read are allowed; anything named for sending, creating, changing or deleting is refused, and so are web search, fetching web pages, file edits and shell commands. Live answers don't use tools, so they stay fast. To turn the briefing off:
 
 ```sh
-defaults write local.baruch.app briefsBeforeCall -bool false
+defaults write com.elashvili.baruch briefsBeforeCall -bool false
 ```
 
 Then quit and reopen Baruch.
@@ -129,7 +131,7 @@ Two kinds of shared rooms are handled:
 - **People in the room with you** are heard on your microphone. Once Baruch knows your voice, it shows their lines as "Dana (in the room)" instead of "Me", and the notes don't take their words for yours. It learns your voice from the first call in which yours is nearly the only one on the microphone for a minute or more, so take one call alone first, with a meeting app: with only the microphone it can't know whose voice it hears.
 - **A meeting room on the other side** has one tile for everyone in it. When the tile is named like a room, or its voices are clearly different people, lines are shown as "Dana · Board Room" or "Speaker 3 · Board Room".
 
-On a podcast from YouTube (clean audio), voices were split correctly: Jason's 6 lines as one voice, and Sacks's 21 lines as another, starting right after Jason handed over to him. On a council meeting recorded in Zoom gallery view, the presenter was named on all 22 of his lines, and the chair on hers. One line was labelled wrong, where speech recognition joined one person's question to the other's answer. When the tile readings disagreed, a speaker stayed "Them". On 8 recordings of 5 [AMI](https://groups.inf.ed.ac.uk/ami/corpus/) meetings, from headsets and from a microphone on the table, 88% of the lines given a voice got the right one; 40% of lines, mostly very short, got none. (An earlier version of this page said about 60%; that test cut the audio at the wrong times.) With three people sharing one microphone, about half of the others' lines were marked as someone in the room and the rest stayed "Me"; 3 to 5% of the user's own lines were marked as someone else. This scores the voice sorting on cut-out lines, not the live app, and the settings were chosen on the same recordings, so expect somewhat less on your calls. Turn it off with `defaults write local.baruch.app tellsVoicesApart -bool false`.
+On a podcast from YouTube (clean audio), voices were split correctly: Jason's 6 lines as one voice, and Sacks's 21 lines as another, starting right after Jason handed over to him. On a council meeting recorded in Zoom gallery view, the presenter was named on all 22 of his lines, and the chair on hers. One line was labelled wrong, where speech recognition joined one person's question to the other's answer. When the tile readings disagreed, a speaker stayed "Them". On 8 recordings of 5 [AMI](https://groups.inf.ed.ac.uk/ami/corpus/) meetings, from headsets and from a microphone on the table, 88% of the lines given a voice got the right one; 40% of lines, mostly very short, got none. (An earlier version of this page said about 60%; that test cut the audio at the wrong times.) With three people sharing one microphone, about half of the others' lines were marked as someone in the room and the rest stayed "Me"; 3 to 5% of the user's own lines were marked as someone else. This scores the voice sorting on cut-out lines, not the live app, and the settings were chosen on the same recordings, so expect somewhat less on your calls. Turn it off with `defaults write com.elashvili.baruch tellsVoicesApart -bool false`.
 
 For names said aloud, on 20 AMI meetings with the voices already told apart, 29% of lines were named correctly and none wrongly; most of those meetings have no introductions. See [docs/speakers.md](docs/speakers.md).
 
