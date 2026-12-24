@@ -133,7 +133,7 @@ public struct AutomaticApp: Equatable, Sendable {
 public enum AssistantProvider: String, CaseIterable, Identifiable, Sendable {
     /// The host's own, only offered when `Brand.current.assistantName` is set.
     case host
-    case claude, codex, agy
+    case claude, codex, agy, copilot
     public var id: Self { self }
     public var label: String {
         switch self {
@@ -141,11 +141,12 @@ public enum AssistantProvider: String, CaseIterable, Identifiable, Sendable {
         case .claude: "Claude Code"
         case .codex: "Codex CLI"
         case .agy: "Antigravity CLI"
+        case .copilot: "GitHub Copilot CLI"
         }
     }
 
     /// What the user can pick from. The first is the default.
-    public static var available: [AssistantProvider] { Brand.current.assistantName == nil ? [.claude, .codex, .agy] : allCases }
+    public static var available: [AssistantProvider] { Brand.current.assistantName == nil ? [.claude, .codex, .agy, .copilot] : allCases }
 
     /// The stored choice, if it is still offered. `useCodex` is how it was stored before there were three.
     public static func picked(stored: String?, useCodex: Bool) -> AssistantProvider {

@@ -100,6 +100,11 @@ public struct PreCallView: View {
                 .labelsHidden()
                 .disabled(model.isStarting || model.isWaiting)
             }
+            if setup.provider == .copilot {
+                Text("On Free, Pro and Pro+ plans, GitHub may use what is sent to train its models, unless you turn that off in [GitHub’s Copilot settings](https://github.com/settings/copilot).")
+                    .font(.system(size: 11)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 16).padding(.bottom, 10)
+            }
             Divider().overlay(Theme.border)
             row("Language") {
                 if setup.language == .hebrew && !model.hebrewModelReady {

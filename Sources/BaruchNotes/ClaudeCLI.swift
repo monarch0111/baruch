@@ -45,6 +45,7 @@ public enum ClaudeError: LocalizedError, Equatable, Sendable {
         case .claude: ("Claude", "claude auth login")
         case .codex: ("Codex", "codex login")
         case .agy: ("Antigravity", "agy login")
+        case .copilot: ("Copilot", "copilot login")
         }
         return switch self {
         case .notInstalled where provider != .claude:
@@ -81,7 +82,7 @@ public struct ClaudeUsage: Equatable, Sendable, Codable {
     }
 }
 
-/// Shared request and process handling for Claude Code, Codex CLI and Antigravity CLI.
+/// Shared request and process handling for Claude Code, Codex CLI, Antigravity CLI and GitHub Copilot CLI.
 public struct ClaudeCLI: Assistant {
     /// What a run that looks things up may use: the user's settings and MCP servers, but only tools that read.
     /// Anything else, and anything that would ask for permission, is refused.
@@ -171,15 +172,17 @@ public struct ClaudeCLI: Assistant {
             """
     }
 
-    public enum Provider: String, Sendable { case claude, codex, agy }
+    public enum Provider: String, Sendable { case claude, codex, agy, copilot }
     public let provider: Provider
     public var model: String
     private let executable: URL
     let environment: [String: String]
     private let standby = Standby()
+    let copilotStandby = CopilotStandby()
 
     /// Finds the command, including when the app was opened from Finder and has almost no PATH.
     public static func find(provider: Provider = .claude, model: String = "claude-opus-5-5") async throws -> ClaudeCLI {
+        CopilotHome.sweepOnce()
         let environment = ProcessInfo.processInfo.environment
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         var found = search(folders(environment: environment, home: home), provider: provider)
@@ -202,6 +205,7 @@ public struct ClaudeCLI: Assistant {
 
     public func account() async throws -> ClaudeAccount {
         if provider == .agy { return try await agyAccount() }
+        if provider == .copilot { return try await copilotAccount() }
         if provider == .codex {
             for try await item in try launch(["login", "status"], timeout: .seconds(15)) {
                 if case .exit(let code, _) = item {
@@ -241,13 +245,17 @@ public struct ClaudeCLI: Assistant {
     /// Starts a `claude` that waits for a request with these instructions. It answers about half a second sooner,
     /// because it has already started. Nothing is sent until then. Does nothing if one is waiting.
     public func prepare(_ request: AssistantRequest) {
+        if provider == .copilot { return prepareCopilot(request) }
         guard provider == .claude, request.lookUp == nil else { return }
         let arguments = arguments(for: request)
         standby.fill(arguments) { try? start(arguments) }
     }
 
     /// Stops the ones that still wait.
-    public func stopWaiting() { standby.empty() }
+    public func stopWaiting() {
+        standby.empty()
+        copilotStandby.empty()
+    }
 
     func arguments(for request: AssistantRequest) -> [String] {
         var arguments = ["-p", "--model", model, "--effort", request.effort.rawValue]
@@ -330,6 +338,7 @@ public struct ClaudeCLI: Assistant {
     private func send(_ request: AssistantRequest, onPart: (AssistantPart) -> Void) async throws {
         if provider == .codex { return try await sendCodex(request, onPart: onPart) }
         if provider == .agy { return try await sendAgy(request, onPart: onPart) }
+        if provider == .copilot { return try await sendCopilot(request, onPart: onPart) }
         let arguments = arguments(for: request)
         var result: StreamLine?
         var resultLine = Data()
@@ -374,7 +383,7 @@ public struct ClaudeCLI: Assistant {
 
     // MARK: Starting the command
 
-    private func start(_ arguments: [String], environment: [String: String]? = nil, directory: URL? = nil) throws -> ChildProcess.Waiting {
+    func start(_ arguments: [String], environment: [String: String]? = nil, directory: URL? = nil) throws -> ChildProcess.Waiting {
         guard FileManager.default.isExecutableFile(atPath: executable.path) else { throw ClaudeError.notInstalled }
         let directory = try directory ?? {
             let folder = FileManager.default.temporaryDirectory.appending(path: "BaruchClaude", directoryHint: .isDirectory)
@@ -436,7 +445,7 @@ public struct ClaudeCLI: Assistant {
     static func cleanEnvironment(_ environment: [String: String], executable: URL) -> [String: String] {
         let keep: Set = [
             "HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE",
-            "CLAUDE_CONFIG_DIR", "CODEX_HOME", "GEMINI_CLI_HOME", "GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_PROJECT_ID",
+            "CLAUDE_CONFIG_DIR", "CODEX_HOME", "COPILOT_HOME", "GEMINI_CLI_HOME", "GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_PROJECT_ID",
             "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",
             "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR",
         ]
