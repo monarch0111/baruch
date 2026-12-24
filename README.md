@@ -4,6 +4,22 @@ A live notetaker for calls on your Mac. Baruch listens to the meeting app you're
 
 > **Early days.** Baruch transcribes a call live, sums it up every couple of minutes, suggests answers and questions, and writes final notes with decisions and action items. A quick question gets a line to say; a big one, such as a system design question, gets hints that follow what you say. The window can sit in a strip at the left or right of the screen. The summaries and suggestions come from your Claude Code, Codex CLI, Antigravity CLI (`agy`) or GitHub Copilot CLI login.
 
+**During a call,** Baruch suggests an answer to what you were asked, and shows facts it found in your email and earlier calls, with their sources:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme-question-dark.png">
+  <img src="docs/images/readme-question-light.png" width="760" alt="Baruch during a call. It answers a question about the price per seat, and a card About this call shows three facts with the email or call each came from.">
+</picture>
+
+**After it,** you get a summary, the action items with who does what by when, and the decisions:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme-notes-dark.png">
+  <img src="docs/images/readme-notes-light.png" width="760" alt="Baruch's notes after the call: a summary, four action items with owners and due dates, and two decisions.">
+</picture>
+
+Both pictures show Baruch's own windows with an invented call. The facts need Claude Code with your accounts connected.
+
 ## Why "Baruch"?
 
 Baruch ben Neriah (ברוך בן נריה) was the scribe of the prophet Jeremiah. In chapter 36 of the Book of Jeremiah, the prophet dictates and Baruch writes every word on a scroll. The king burns the scroll, so Baruch takes a new one and writes it all down again, with more added.

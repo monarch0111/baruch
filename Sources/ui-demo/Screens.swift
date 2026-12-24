@@ -17,7 +17,7 @@ struct Screen: Identifiable {
 }
 
 @MainActor enum Screens {
-    static let all: [Screen] = [
+    static let all: [Screen] = ReadmeShots.screens + [
         // 1. Before a call
         Screen("1-before-call-ready", 620, 720) { pre(PreCall(apps: Samples.apps, account: Samples.account), CallSetup(appID: "chrome", userName: "Dana")) },
         Screen("1-before-call-detected", 620, 780) { pre(PreCall(apps: Samples.apps, automaticApp: .init(id: "chrome", reason: .microphone), account: Samples.account), CallSetup( userName: "Dana", participants: "Maya, Tom", background: Samples.backgroundEnglish)) },
