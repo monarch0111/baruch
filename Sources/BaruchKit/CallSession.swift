@@ -447,6 +447,9 @@ public final class CallSession {
                     answersWithin: 60, microphoneOnly: microphoneOnly != nil)
                 configuration.lookups = lookupKinds
                 configuration.files = files
+                configuration.earlierCalls = { [library, callID] in
+                    Array(library.calls.lazy.filter { $0.id != callID }.compactMap(EarlierCall.init).prefix(EarlierCall.most))
+                }
                 let call = CallNotes(assistant: assistant, configuration: configuration)
                 // Stopped while this was getting ready: the last words are still to come, and nothing is looked up for them.
                 if state != .listening { call.lookups.stop() }

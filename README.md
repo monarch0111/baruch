@@ -69,6 +69,10 @@ Then quit and reopen Baruch.
 
 ## Looking things up during a call
 
+There are two ways, and both show a card with a few facts, each with where it's from: Baruch looks something up when it comes up, and it brings up by itself what helps with the call as a whole.
+
+### When something comes up
+
 When someone asks something, or you or anyone else says they'll check or find it, Baruch may look it up while you go on talking. A small model without tools gets what was just said, with the last minutes and your background to understand it, decides whether looking it up would help, and writes a short query. A second run gets that query, and a card shows one to three lines, each with where it's from. Later answers use them. Questions from others count as well as yours. **Look it up** (⌘K) does it at once for whatever was just said, and also says when nothing was found.
 
 | | Your accounts | The web |
@@ -79,15 +83,25 @@ When someone asks something, or you or anyone else says they'll check or find it
 | GitHub Copilot CLI | no | no |
 
 - **Your accounts** means the connectors you set up in Claude Code and the files on this Mac, under the same rules as the briefing: only tools whose names show they read, listed anew for each lookup, and no web.
-- **The web** means a search and nothing else: no opening of pages, no connectors, no files, no commands. That run gets the query only, never the transcript. The two are never in one run.
+- **The web** means a search and nothing else: no opening of pages, no connectors, no files, no commands. That run gets the query only, never the transcript. For something that comes up, the two are never in one run.
 - A kind is off where a test with the real program couldn't show that a run is held to it. Codex's search tool also opens pages. The connectors of Codex and Antigravity CLI couldn't be tried without real accounts or changed settings. Copilot runs without the user's connectors, and offered no search of its own on the plan it was tried with.
-- One at a time, up to 25 seconds, and at most 12 by themselves in a call. They stop when the call ends.
+- One of these at a time, up to 25 seconds, and at most 12 by themselves in a call. They stop when the call ends.
+
+### What the call is about
+
+With Claude Code, Baruch also works out what a call is about, without a question and without anything filled in, such as the plans your architect owes you, the next round with a company or the daily. Every half minute at most, when there was enough new talk, a model without tools (Sonnet) gets what was said since the last time and its own short summary of what came before. If something from before the call would help, a side agent looks for it while the call goes on, for up to 75 seconds, and a card shows up to four facts. A call without such a history shows nothing. There is no limit on how many topics a call can have; one that was looked up comes up again only if the talk needs something new about it, such as the web, or if the first try failed.
+
+- **It looks** in your accounts and files as above, in the notes of your last 20 calls, and, if **Search the web too** is on and the talk names a company or other public name, on the web. If you have to present yourself, as in an interview, it also looks for your CV. The transcripts of those calls are put in temporary files that only you can read, while it runs. They are removed when it ends or Baruch quits, and after a crash the next time Baruch looks for its assistant.
+- **It gets** the topic, your name, the participants you entered, what the cards already show and the notes of those earlier calls, never the transcript of this one.
+- **Accounts and the web are in one run here**, unlike for something that comes up. It can only read and search: the connectors' tools are allowed one by one, by name, and others are refused when they are called. There is one gap: a connector that was slow to start has tools Baruch couldn't list. One of those is refused too, unless a rule in your own Claude Code settings allows it and its name has no word such as send or delete. Baruch stops the run if Claude Code gives it a built-in tool it shouldn't have, such as a shell. But that an email, a file or a past call can't get something private into a search rests on its instructions (search only for the public name of the organisation, and never for anything else it read), not on a lock. It may read your accounts first, because a name heard on a call is often clear only from there. Turn **Search the web too** off, and it has no web.
+- **It costs** more than the rest: about half a dollar a topic at API list prices with many connectors, or that much of your plan's limits.
+
 
 What was found is saved with the call under **Looked up during the call**, apart from the notes, because nobody said it. It is in the saved Markdown file, but not in what you email, copy or share. Turn lookups, or only those on the web, off in the form before a call or in the **…** menu during it.
 
-After updating one of the programs, `Tests/lookup-lock.sh claude`, `agy` or `codex` checks the limits with the real one and made-up accounts.
+After updating one of the programs, `Tests/lookup-lock.sh claude`, `agy` or `codex` checks the limits with the real one and made-up accounts. `Tests/lookup-lock.sh side` checks the side agent alone, also with an email that asks it to search the web for a secret.
 
-`Tests/decision-check.sh all` plays 17 made-up moments, in English and Hebrew, through the choice of where to look, and counts needless lookups, missed ones and wrong queries. Each takes one short request. Add a model, such as `Tests/decision-check.sh all sonnet`, to try another one for that choice; the app itself uses Haiku with Claude Code.
+`Tests/decision-check.sh all` plays 17 made-up moments, in English and Hebrew, through the choice of where to look, and counts needless lookups, missed ones and wrong queries. Each takes one short request. Add a model, such as `Tests/decision-check.sh all sonnet`, to try another one for that choice; the app itself uses Haiku with Claude Code. `Tests/matter-check.sh all` does the same for telling what a call is about, with made-up openings of calls; `BARUCH_MATTERS_MODEL=haiku` tries another model than Sonnet.
 
 ## Files for a call
 
@@ -125,7 +139,7 @@ Audio is transcribed on your Mac, and voices are told apart there too. The audio
 
 Files you add are read on your Mac and kept in memory for that call only. The parts that matter for a question or a lookup go to your selected provider, a short file as a whole, in requests without tools. Their text is never part of a web search or of a lookup in your accounts; the choice of where to look sees the file's name, length and language, and which words of the talk are in it. The saved call keeps the names of the files and the facts found, not the files. A path in the background notes stays there as text, so it is saved and sent with them. Only paths you write yourself are opened, never one from the call or from what was looked up.
 
-A web search sends its query to your provider and the search service it uses. The query is written from the transcript and your background, by a model told to leave private details out. Baruch refuses queries with an email address, a link or a long number, but it can't recognise every private detail, so turn **Search the web too** off for calls where that matters. Because anyone on a call can ask a question, others can set off a lookup in your accounts. Only you see the result, unless your screen shows it.
+A web search sends its query to your provider and the search service it uses. For what a call is about, the side agent writes it, in a run that can also read your accounts, files and past calls: see [What the call is about](#what-the-call-is-about). Otherwise the query is written from the transcript and your background, by a model told to leave private details out. Baruch refuses these queries, and a name it would give the side agent to search for, when they have an email address, a link or a long number. It doesn't check the searches the side agent then makes, and it can't recognise every private detail, so turn **Search the web too** off for calls where that matters. Because anyone on a call can ask a question, others can set off a lookup in your accounts, and what they talk about can too. Only you see the result, unless your screen shows it.
 
 Baruch's own windows are left out of screen sharing, recordings and screenshots. Its menu bar icon still shows. This was checked on macOS 27.2 with Apple's screen capture and `screencapture`, not on macOS 26 and not in each meeting app, so try it with yours before you rely on it. A camera or someone beside you still sees the screen. To show the windows, for example to take a screenshot of Baruch, turn on **Window > Show in Screen Sharing and Screenshots**.
 

@@ -500,6 +500,7 @@ private struct LookupCard: View {
         case .accounts: ("In your accounts", "tray.full")
         case .web: ("On the web", "globe")
         case .files: ("In your files", "doc.text")
+        case .call: ("About this call", "text.magnifyingglass")
         }
     }
 

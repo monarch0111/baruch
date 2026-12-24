@@ -27,6 +27,9 @@ public final class CallNotes {
         public var lookups: Set<LookupKind> = []
         /// What the user gave for this call. Can be changed during it.
         public var files: [CallFile] = []
+        /// Earlier calls, newest first, for a call that continues one. The first `EarlierCall.most` are used, and only with `.accounts`.
+        /// Asked for each time, so one that is deleted during the call is gone.
+        public var earlierCalls: @MainActor @Sendable () -> [EarlierCall] = { [] }
 
         public init(language: NotesLanguage, background: String = "", userName: String = "",
                     participants: [String] = [], interval: Duration = .seconds(120), answersAutomatically: Bool = true, keepsClaudeReady: Bool = false,
@@ -67,6 +70,9 @@ public final class CallNotes {
     /// What is looked up beside the call. Answers use what was found; the notes don't, because nobody said it.
     public let lookups: CallLookups
 
+    /// For tests.
+    package var earlierCalls: [EarlierCall] { configuration.earlierCalls() }
+
     private let assistant: any Assistant
     private var configuration: Configuration
     /// Follows the language spoken, which can change during the call.
@@ -106,6 +112,7 @@ public final class CallNotes {
         answersAutomatically = configuration.answersAutomatically
         lookups = CallLookups(assistant: assistant, allowed: configuration.lookups)
         lookups.files = CallFiles(files: configuration.files)
+        lookups.earlierCalls = configuration.earlierCalls
         lookups.conversation = { [weak self] in
             guard let self else { return nil }
             var start = lines.endIndex, characters = 0
@@ -150,7 +157,7 @@ public final class CallNotes {
             followed?.newWords += line.text.split(separator: " ").count
             followTalk()
         }
-        if !isLate(line) { lookups.heard(line, language: configuration.language, userName: configuration.userName) }
+        lookups.heard(line, language: configuration.language, userName: configuration.userName, isLate: isLate(line))
     }
 
     /// The talk has moved on since.

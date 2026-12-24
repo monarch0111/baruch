@@ -273,13 +273,30 @@ struct FileLookupTests {
     }
 
     @Test func turningLookupsOffLeavesTheFiles() async throws {
-        let fake = FakeLookups(decisions: [notice], found: "- Sixty days [1]", takes: .milliseconds(200))
+        let fake = FakeLookups(decisions: [notice], found: "- Sixty days [1]")
+        fake.hold(.files)
         let call = call(fake, files: [try file("a.txt", "Notice is sixty days.")])
         call.lookups.lookUpNow()
         #expect(await eventually { fake.running.withLock { $0.now } == 1 })
         call.lookups.allowed = []
+        #expect(call.lookups.isLooking)
+        fake.hold()
         #expect(await eventually { call.lookups.shown.last?.state == .found })
         #expect(fake.runs(.decision)[0].instructions.contains("- files:"))
+        call.cancel()
+    }
+
+    @Test func turningLookupsOffWhileItChoosesLeavesTheFiles() async throws {
+        let fake = FakeLookups(decisions: [notice], found: "- Sixty days [1]")
+        fake.hold(.decision)
+        let call = call(fake, files: [try file("a.txt", "Notice is sixty days.")])
+        call.lookups.lookUpNow()
+        #expect(await eventually { fake.runs(.decision).count == 1 })
+        call.lookups.allowed = []
+        #expect(call.lookups.isLooking)
+        fake.hold()
+        #expect(await eventually { call.lookups.shown.last?.state == .found })
+        #expect(fake.runs(.files).count == 1)
         call.cancel()
     }
 

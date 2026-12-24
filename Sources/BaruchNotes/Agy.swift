@@ -48,7 +48,7 @@ extension ClaudeCLI {
         switch request.tools {
         case .none: break
         case .web: searchesWeb = true
-        case .accounts: throw ClaudeError.failed("it can't look things up in your accounts.")
+        case .accounts, .sideAgent: throw ClaudeError.failed("it can't look things up in your accounts.")
         }
         let files = FileManager.default
         let directory = files.temporaryDirectory.appending(path: UUID().uuidString)

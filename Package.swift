@@ -27,7 +27,7 @@ let package = Package(
         .executableTarget(name: "ui-demo", dependencies: ["BaruchUI"]),
         .target(name: "BaruchNotes"),
         .target(name: "BaruchScreen"),
-        .executableTarget(name: "notes-demo", dependencies: ["BaruchNotes"]),
+        .executableTarget(name: "notes-demo", dependencies: ["BaruchNotes", "BaruchKit"]),
         .executableTarget(name: "name-speakers", dependencies: ["BaruchNotes"]),
         .executableTarget(name: "screen-demo", dependencies: ["BaruchScreen"]),
         .executableTarget(name: "tile-check", dependencies: ["BaruchScreen"]),

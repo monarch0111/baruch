@@ -109,14 +109,15 @@ struct DecisionCheck {
             configuration.files = [try CallFile(reading: maker.text(item.file.name, item.file.text))]
             let call = CallNotes(assistant: assistant, configuration: configuration)
             var isOver = false
+            call.lookups.matterWords = .max  // Its small requests aren't the ones checked here.
             call.lookups.trace = { trace in
                 switch trace {
-                case .cue: break
+                case .cue, .matter: break
                 case .decided(let kind, let query, _):
                     (result.kind, result.query) = (kind, query)
                     if kind == nil { isOver = true }
                 case .dropped: isOver = true
-                case .ended(let lookup, _, _, _):
+                case .ended(let lookup, _, _):
                     if case .failed(let error) = lookup.state { result.problem = "failed: \(error.localizedDescription)" }
                     isOver = true
                 }

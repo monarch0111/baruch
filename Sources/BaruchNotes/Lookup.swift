@@ -1,6 +1,7 @@
 import Foundation
 
-/// Where a lookup during a call goes. One run never has both: words read in the user's email could leave in a web search.
+/// Where a lookup for something said during a call goes. One such run never has both: words read in the user's email could
+/// leave in a web search. Only the one for what the call is about has (`AssistantRequest.Tools.sideAgent`).
 public enum LookupKind: String, Sendable, CaseIterable, Codable {
     /// The files the user gave for this call. Any assistant can do it, because their text comes with the request and there
     /// are no tools.
@@ -19,6 +20,17 @@ public struct Lookup: Identifiable, Equatable, Sendable {
         /// The file it is from, so that it goes when the user takes the file away.
         var file: UUID?
         public init(text: String, source: String) { (self.text, self.source) = (text, source) }
+
+        /// Whether the other says the same, read in the same place: the same words in the same order. One other word can turn a
+        /// fact around, in any language, and the same fact twice does less harm than one that is missing.
+        func isCovered(by other: Fact) -> Bool {
+            func words(_ text: String) -> [String] { text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init) }
+            let months: Set = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec", "re", "fwd"]
+            func place(_ source: String) -> Set<String> { Set(words(source)).filter { !$0.contains(where: \.isNumber) && !months.contains($0) } }
+            let here = place(source), there = place(other.source), mine = words(text)
+            guard !here.isEmpty, !there.isEmpty, here.isSubset(of: there) || there.isSubset(of: here) else { return false }
+            return !mine.isEmpty && mine == words(other.text)
+        }
     }
     public enum State: Equatable, Sendable { case looking, found, nothing, failed(ClaudeError) }
 
@@ -26,21 +38,23 @@ public struct Lookup: Identifiable, Equatable, Sendable {
     /// Nil until it is decided, and when there was nothing to look up.
     public internal(set) var kind: LookupKind?
     public internal(set) var query = ""
-    /// At most three, each with its source.
+    /// At most three, or four about what the call is about, each with its source.
     public internal(set) var facts: [Fact] = []
     public internal(set) var state = State.looking
     /// The user asked for it, so the result shows whatever it is.
     public let isRequested: Bool
+    /// About the call as a whole, from the accounts, files, past calls and the web together. Then `kind` is `.accounts`.
+    public internal(set) var isAboutCall = false
     public let askedAt = Date()
 
     /// The lines of a reply that state a fact and say where it is from. Anything else a model adds is dropped.
     /// The source may have brackets of its own, as in "Gmail: [EXT] Renewal".
-    static func facts(in reply: String) -> [Fact] {
+    static func facts(in reply: String, most: Int = 3) -> [Fact] {
         guard !reply.contains(Prompts.nothingFound) else { return [] }
         return Array(reply.split(whereSeparator: \.isNewline).compactMap { line -> Fact? in
             guard let match = try? /\s*[-•*]\s+(.+?)\s*\[((?:[^\[\]]|\[[^\[\]]*\])+)\]\.?\s*/.wholeMatch(in: line) else { return nil }
             return Fact(text: String(match.1.prefix(300)), source: String(match.2.prefix(100)))
-        }.prefix(3))
+        }.prefix(most))
     }
 
     /// The same for files, where the source is the number of an excerpt. What it points to is filled in here, so a file can't
@@ -75,13 +89,76 @@ struct LookupDecision: Decodable, Equatable {
     init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: Key.self)
         let kind = LookupKind(rawValue: try values.decode(String.self, forKey: .kind))
-        query = String(try values.decode(String.self, forKey: .query).split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(200))
-        // A search never needs an address, a link or a long number, and those are what a planted instruction would send out.
-        // Dates and years are fine: "rate decision 2026-12-16".
-        let isPrivate = query.contains(/\S@\S|https?:|www\./) || query.matches(of: /\d[\d \-]{6,}\d/).contains {
+        query = Self.line(try values.decode(String.self, forKey: .query))
+        self.kind = query.isEmpty || kind == .web && Self.isPrivate(query) ? nil : kind
+    }
+
+    static func line(_ text: String) -> String { String(text.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(200)) }
+
+    /// A search never needs an address, a link or a long number, and those are what a planted instruction would send out.
+    /// Dates and years are fine: "rate decision 2026-12-16".
+    static func isPrivate(_ query: String) -> Bool {
+        query.contains(/\S@\S|https?:|www\./) || query.matches(of: /\d[\d \-]{6,}\d/).contains {
             $0.output.wholeMatch(of: /(?:(?:19|20)\d\d(?:-\d\d?-\d\d?)?|\d\d?-\d\d?-(?:19|20)\d\d)(?:[ \-]+(?:(?:19|20)\d\d(?:-\d\d?-\d\d?)?|\d\d?-\d\d?-(?:19|20)\d\d))?/) == nil
         }
-        self.kind = query.isEmpty || kind == .web && isPrivate ? nil : kind
+    }
+}
+
+/// What a small model without tools makes of the talk since the last time, about the call as a whole.
+struct MatterDecision: Decodable, Equatable {
+    /// The call so far, for its next turn: it never sees the same lines twice.
+    let summary: String
+    /// Nil if nothing from before would help, or not yet.
+    let topic: Topic?
+
+    /// All that the side agent gets to know of the call.
+    struct Topic: Equatable, Sendable {
+        /// The history to look for.
+        var query: String
+        /// The user has to present themselves.
+        var wantsCV = false
+        /// The other side by its public name, for a web search. Empty for none.
+        var web = ""
+        /// Who the other side is, once the accounts told. Only for the next checks.
+        var who = ""
+        /// For the next checks, which must not ask for it again.
+        var remembered: String {
+            let more = [who.isEmpty ? nil : "it is with: \(who)", web.isEmpty ? nil : "looked up on the web: \(web)"].compactMap { $0 }
+            return more.isEmpty ? query : "\(query) (\(more.joined(separator: "; ")))"
+        }
+
+        /// What of this is still to be looked up, or nil. The web or the CV may turn out to be wanted only after the rest was found.
+        func unseen(after earlier: [Topic]) -> Topic? {
+            let same = earlier.last { Lookup.isSame($0.query, query) }
+            let needsWeb = !web.isEmpty && same?.web.isEmpty != false && !earlier.contains { Lookup.isSame($0.web, web) }
+            let needsCV = wantsCV && !earlier.contains(where: \.wantsCV)
+            guard !query.isEmpty && same == nil || needsWeb || needsCV else { return nil }
+            var topic = self
+            if !needsWeb { topic.web = "" }
+            // Once a call: it would only bring the same again.
+            topic.wantsCV = needsCV
+            if query.isEmpty { topic.query = needsWeb ? web : earlier.last?.query ?? "" }
+            return topic.query.isEmpty ? nil : topic
+        }
+    }
+
+    /// Who the other side is, from the side agent's reply. Others may have written what it read, so it is kept short.
+    static func who(in reply: String) -> String {
+        guard let line = reply.split(whereSeparator: \.isNewline).first(where: { $0.hasPrefix(Prompts.who) }) else { return "" }
+        let name = LookupDecision.line(String(line.dropFirst(Prompts.who.count)))
+        return LookupDecision.isPrivate(name) ? "" : String(name.prefix(80))
+    }
+
+    static let summaryLength = 700
+    private enum Key: CodingKey { case summary, query, cv, web }
+
+    init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: Key.self)
+        summary = String(try values.decode(String.self, forKey: .summary).split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(Self.summaryLength))
+        let web = LookupDecision.line(try values.decodeIfPresent(String.self, forKey: .web) ?? "")
+        let topic = Topic(query: LookupDecision.line(try values.decode(String.self, forKey: .query)),
+                          wantsCV: (try? values.decode(Bool.self, forKey: .cv)) ?? false, web: LookupDecision.isPrivate(web) ? "" : web)
+        self.topic = topic.query.isEmpty && topic.web.isEmpty && !topic.wantsCV ? nil : topic
     }
 }
 

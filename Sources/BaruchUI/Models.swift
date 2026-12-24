@@ -318,7 +318,8 @@ public struct LookedUp: Identifiable, Equatable, Sendable {
         public init(text: String, source: String) { (self.text, self.source) = (text, source) }
     }
     public enum State: Equatable, Sendable { case looking, found, nothing, failed(String) }
-    public enum Place: Sendable { case accounts, web, files }
+    /// `call` is what Baruch found by itself about the call as a whole, in more than one place.
+    public enum Place: Sendable { case accounts, web, files, call }
 
     public var id: UUID
     /// Empty until it is known what to look for.

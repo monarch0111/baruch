@@ -499,7 +499,7 @@ public final class AppModel {
             },
             transcript: call.readable.map { .init(id: $0.id, side: $0.isMe ? .me : .them, time: $0.time, text: $0.text, speaker: $0.name) })
         report.lookups = (call.lookups ?? []).map { lookup in
-            .init(id: lookup.id, query: lookup.query, place: lookup.isFile == true ? .files : lookup.isWeb ? .web : .accounts, facts: lookup.facts.map { .init(text: $0.text, source: $0.source) })
+            .init(id: lookup.id, query: lookup.query, place: lookup.isAboutCall == true ? .call : lookup.isFile == true ? .files : lookup.isWeb ? .web : .accounts, facts: lookup.facts.map { .init(text: $0.text, source: $0.source) })
         }
         report.files = call.files ?? []
         return report
@@ -673,7 +673,7 @@ extension LookedUp {
         case .failed(.timedOut): .failed(String(localized: "That took too long."))
         case .failed(let error): .failed(error.message(for: command))
         }
-        self.init(id: lookup.id, query: lookup.query, place: lookup.kind == .web ? .web : lookup.kind == .files ? .files : .accounts, state: state,
+        self.init(id: lookup.id, query: lookup.query, place: lookup.isAboutCall ? .call : lookup.kind == .web ? .web : lookup.kind == .files ? .files : .accounts, state: state,
                   facts: lookup.facts.map { .init(text: $0.text, source: $0.source) })
     }
 }

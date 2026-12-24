@@ -177,6 +177,20 @@ struct FileShelfTests {
         #expect(model.report(id)?.files == ["a.txt", "b b.txt"] && model.report(id)?.lookups.first?.place == .files)
         #expect(model.preCall.files.isEmpty && session.files.isEmpty)  // Not for the next one.
         let old = #"{"id":"6F1D1E0E-0000-4000-8000-000000000001","query":"q","time":0,"isWeb":true,"facts":[]}"#
-        #expect(try JSONDecoder().decode(SavedCall.Lookup.self, from: Data(old.utf8)).isFile == nil)
+        let read = try JSONDecoder().decode(SavedCall.Lookup.self, from: Data(old.utf8))
+        #expect(read.isFile == nil && read.isAboutCall == nil)
+    }
+
+    @Test func whatWasFoundAboutTheCallSaysSoAfterwards() throws {
+        let model = make()
+        var call = SavedCall(id: UUID(), title: "Plans", appName: "Zoom", began: Date(timeIntervalSince1970: 1000), duration: 60, isHebrew: false)
+        let facts = [SavedCall.Lookup.Fact(text: "They build houses", source: "example.com")]
+        call.lookups = [.init(id: UUID(), time: call.began, query: "Joe", isWeb: false, facts: facts, isAboutCall: true),
+                        .init(id: UUID(), time: call.began, query: "price", isWeb: false, facts: facts)]
+        model.library.save(call)
+        #expect(model.report(call.id)?.lookups.map(\.place) == [.call, .accounts])
+        // A Baruch from before reads it too: it knows these fields and skips the new one.
+        struct Before: Decodable { var id: UUID, time: Date, query: String, isWeb: Bool, facts: [SavedCall.Lookup.Fact], isFile: Bool? }
+        #expect(try JSONDecoder().decode([Before].self, from: JSONEncoder().encode(call.lookups)).map(\.isWeb) == [false, false])
     }
 }

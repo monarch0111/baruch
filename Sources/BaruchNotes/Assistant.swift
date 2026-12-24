@@ -44,6 +44,8 @@ public struct AssistantRequest: Sendable {
     public var timeout = Duration.seconds(60)
     /// A quick choice that a small, fast model makes just as well, where the assistant has one.
     var isSmall = false
+    /// Tells what a call is about. Harder than the other quick choices, so it may have a model of its own.
+    var isAboutCall = false
     /// The tools of this run only. An assistant that can't keep a run to exactly these must refuse it.
     enum Tools: Sendable {
         case none
@@ -51,6 +53,9 @@ public struct AssistantRequest: Sendable {
         case accounts(ClaudeCLI.LookUp)
         /// Web search, and nothing else: no opening of pages, no connectors, files or commands.
         case web
+        /// The accounts and files as above, with web search beside them if `searchesWeb`. Only for what a call is about: see
+        /// `Prompts.sideAgentInstructions` for what keeps the user's own things out of a search.
+        case sideAgent(ClaudeCLI.LookUp, searchesWeb: Bool)
     }
     var tools = Tools.none
 }
@@ -63,7 +68,9 @@ public struct AssistantReply: Sendable {
     public var json: Data?
     public var usage: ClaudeUsage
     /// Every tool Claude called, in order.
-    var toolsUsed: [String] = []
+    package var toolsUsed: [String] = []
     /// Tools Claude tried that were refused.
-    var deniedTools: [String] = []
+    package var deniedTools: [String] = []
+    /// What left for the search service, word for word.
+    package var webQueries: [String] = []
 }

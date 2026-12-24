@@ -159,8 +159,13 @@ public struct ClaudeCLI: Assistant {
 
         static var denyPatterns: [String] { writeWords.map { "mcp__*\($0)*" } }
 
-        var arguments: [String] {
-            let files = readsFiles ? Self.builtInTools : []
+        /// The side agent gets the notes of earlier calls from Baruch. In this folder it would also find the call in progress.
+        static let savedCalls = "Read(~/Library/Application Support/Baruch/Calls/**)"
+
+        var arguments: [String] { arguments(searchesWeb: false) }
+
+        func arguments(searchesWeb: Bool, isSideAgent: Bool = false) -> [String] {
+            let files = (readsFiles ? Self.builtInTools : []) + (searchesWeb ? [ClaudeCLI.webTool] : [])
             var arguments = [
                 "--tools", files.joined(separator: ","),
                 "--permission-mode", "dontAsk",
@@ -168,9 +173,16 @@ public struct ClaudeCLI: Assistant {
             if supportsPermissionPrompts { arguments += ["--permission-prompts", "none"] }
             arguments += [
                 "--allowedTools", (files + mcpTools).joined(separator: ","),
-                "--disallowedTools", (Self.deniedBuiltInTools + Self.deniedReads + Self.denyPatterns + deniedMCPTools).joined(separator: ","),
+                "--disallowedTools", (Self.deniedBuiltInTools + (isSideAgent ? ["WebFetch", Self.savedCalls] : []) + Self.deniedReads + Self.denyPatterns + deniedMCPTools).joined(separator: ","),
             ]
             return arguments
+        }
+
+        /// The built-in tools a run got without being given them. A connector's may be there although the listing didn't have them,
+        /// because some are slow to start. Baruch allows only the exact names in `mcpTools`, so such a tool is refused, unless a rule in the
+        /// user's own settings allows it and its name matches none of `denyPatterns`.
+        static func unexpectedBuiltIns(in tools: [String], searchesWeb: Bool) -> [String] {
+            tools.filter { !$0.hasPrefix("mcp__") && !(builtInTools + (searchesWeb ? [ClaudeCLI.webTool] : [])).contains($0) }
         }
 
         /// Added to the instructions of every run that looks things up.
@@ -210,6 +222,7 @@ public struct ClaudeCLI: Assistant {
     /// Finds the command, including when the app was opened from Finder and has almost no PATH.
     public static func find(provider: Provider = .claude, model: String = "claude-opus-5-6") async throws -> ClaudeCLI {
         CopilotHome.sweepOnce()
+        EarlierCallFiles.sweepOnce()
         let environment = ProcessInfo.processInfo.environment
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         var found = search(folders(environment: environment, home: home), provider: provider)
@@ -286,14 +299,12 @@ public struct ClaudeCLI: Assistant {
     }
 
     func arguments(for request: AssistantRequest) -> [String] {
-        var arguments = ["-p", "--model", request.isSmall ? smallModel : model, "--effort", request.effort.rawValue]
+        var model = request.isAboutCall && provider == .claude ? matterModel : request.isSmall ? smallModel : model
+        if case .sideAgent = request.tools { model = sideAgentModel ?? model }
+        var arguments = ["-p", "--model", model, "--effort", request.effort.rawValue]
         switch request.tools {
-        case .accounts(let lookUp):
-            // The user's settings and MCP servers load as usual, so their connectors are there.
-            arguments += lookUp.arguments + serverArguments + [
-                "--disable-slash-commands", "--no-session-persistence",
-                "--system-prompt", request.instructions + "\n\n" + LookUp.rule,
-            ]
+        case .accounts(let lookUp): arguments += self.arguments(for: request, lookUp)
+        case .sideAgent(let lookUp, let searchesWeb): arguments += self.arguments(for: request, lookUp, searchesWeb: searchesWeb, isSideAgent: true)
         case .web:
             // No settings and no MCP servers, as in a run without tools. `send` checks that search is really all there is.
             arguments += [
@@ -316,6 +327,14 @@ public struct ClaudeCLI: Assistant {
         return arguments
     }
 
+    /// The user's settings and MCP servers load as usual, so their connectors are there.
+    private func arguments(for request: AssistantRequest, _ lookUp: LookUp, searchesWeb: Bool = false, isSideAgent: Bool = false) -> [String] {
+        lookUp.arguments(searchesWeb: searchesWeb, isSideAgent: isSideAgent) + serverArguments + [
+            "--disable-slash-commands", "--no-session-persistence",
+            "--system-prompt", request.instructions + "\n\n" + LookUp.rule,
+        ]
+    }
+
     /// Changes for a run that looks things up: every tool's description is sent up front, since the tool that
     /// finds the others is off, and the conversation is cached between its steps.
     static func lookUpEnvironment(_ environment: [String: String]) -> [String: String] {
@@ -336,6 +355,11 @@ public struct ClaudeCLI: Assistant {
 
     /// For quick choices (`AssistantRequest.isSmall`). Tests/decision-check.sh tries others.
     package var smallModel = "haiku"
+    /// For telling what a call is about, with Claude Code (`AssistantRequest.isAboutCall`). Haiku more often took the affairs of
+    /// others for the user's own. Tests/matter-check.sh tries others.
+    package var matterModel = "sonnet"
+    /// For what a call is about (`AssistantRequest.Tools.sideAgent`). Nil is the same as for the answers.
+    package var sideAgentModel: String?
 
     /// For tests: only the MCP servers in this file, without the user's own servers, settings and files.
     package var testServers: URL?
@@ -395,12 +419,16 @@ public struct ClaudeCLI: Assistant {
         var resultLine = Data()
         var limitResets: Date?
         var limitReached = false
-        var toolsUsed: [String] = []
+        var toolsUsed: [String] = [], webQueries: [String] = []
         var isWeb = false, isLimited = false, environment = environment
+        var sideAgentSearches: Bool?
         switch request.tools {
         case .none: break
         case .accounts: environment = Self.lookUpEnvironment(environment)
         case .web: isWeb = true
+        case .sideAgent(_, let searchesWeb):
+            sideAgentSearches = searchesWeb
+            environment = Self.lookUpEnvironment(environment)
         }
         for try await item in try launch(arguments, input: try Self.message(request), timeout: request.timeout,
                                          environment: environment) {
@@ -412,10 +440,19 @@ public struct ClaudeCLI: Assistant {
                     // A later version may bring tools that the options don't cover. Leaving here stops the command.
                     guard event.tools == [Self.webTool] else { throw ClaudeError.failed(String(localized: "its tools couldn't be limited to web search.")) }
                     isLimited = true
+                case "system" where sideAgentSearches != nil && event.subtype == "init":
+                    // As above: a later version may bring one that runs commands or opens pages.
+                    let tools = event.tools ?? [], extra = LookUp.unexpectedBuiltIns(in: tools, searchesWeb: sideAgentSearches == true)
+                    guard event.tools != nil, extra.isEmpty else {
+                        throw ClaudeError.failed(String(localized: "its tools couldn't be limited to reading.") + (extra.isEmpty ? "" : " (\(extra.joined(separator: ", ")))"))
+                    }
+                    isLimited = true
                 case "stream_event":
                     if let text = event.event?.delta?.text { onPart(.text(text)) }
                 case "assistant":
-                    toolsUsed += event.message?.content?.filter { $0.type == "tool_use" }.compactMap(\.name) ?? []
+                    let calls = event.message?.content?.filter { $0.type == "tool_use" } ?? []
+                    toolsUsed += calls.compactMap(\.name)
+                    webQueries += calls.filter { $0.name == Self.webTool }.map { $0.input?.query ?? "?" }
                 case "rate_limit_event":
                     limitReached = event.rate_limit_info?.status == "rejected"
                     limitResets = event.rate_limit_info?.resetsAt.map(Date.init(timeIntervalSince1970:))
@@ -434,10 +471,11 @@ public struct ClaudeCLI: Assistant {
                 }
                 // Without that list nothing shows what it could use.
                 guard !isWeb || isLimited else { throw ClaudeError.failed(String(localized: "its tools couldn't be limited to web search.")) }
+                guard sideAgentSearches == nil || isLimited else { throw ClaudeError.failed(String(localized: "its tools couldn't be limited to reading.")) }
                 let json = Self.structuredOutput(in: resultLine)
                 if request.jsonSchema != nil && json == nil { throw ClaudeError.wrongFormat }
                 onPart(.reply(AssistantReply(text: result.result ?? "", json: json, usage: result.totals, toolsUsed: toolsUsed,
-                                    deniedTools: result.permission_denials?.compactMap(\.tool_name) ?? [])))
+                                    deniedTools: result.permission_denials?.compactMap(\.tool_name) ?? [], webQueries: webQueries)))
             }
         }
         try Task.checkCancellation()
@@ -584,7 +622,13 @@ public struct ClaudeCLI: Assistant {
 private struct StreamLine: Decodable {
     struct Event: Decodable { var delta: Delta? }
     struct Message: Decodable { var content: [Content]? }
-    struct Content: Decodable { var type: String?; var name: String? }
+    struct Content: Decodable { var type: String?; var name: String?; var input: Input? }
+    /// Every tool has its own, so one in another shape must not make the line unreadable.
+    struct Input: Decodable {
+        var query: String?
+        private enum Key: CodingKey { case query }
+        init(from decoder: any Decoder) { query = try? decoder.container(keyedBy: Key.self).decode(String.self, forKey: .query) }
+    }
     struct Denial: Decodable { var tool_name: String? }
     struct Delta: Decodable { var text: String? }
     struct RateLimit: Decodable { var status: String?; var resetsAt: Double? }

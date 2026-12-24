@@ -1,3 +1,4 @@
+import BaruchKit
 import BaruchNotes
 import Foundation
 
@@ -29,6 +30,9 @@ let usage = """
       --servers file.json         only the MCP servers in this file in place of your own, and none of your files, to try
                                   account lookups without your data (Claude Code). Tests/fake-accounts.py is one
       --only-lookups              nothing but lookups: no notes, answers or summary
+      --calls FOLDER              saved calls that this one may continue, as Baruch keeps them
+      --before DATE               only those that began before, such as 2026-12-20T15:00:00Z
+      --side-model MODEL          for looking up what the call is about (default the one for the answers)
       --look-up-now               at the end, look up what was just said, as the button does
     Transcript lines look like: [19:50:12] Them: text
     """
@@ -54,7 +58,7 @@ while let argument = arguments.popFirst() {
         filePaths.append(file)
     } else if argument.hasPrefix("--") {
         let known = ["language", "speed", "interval", "background", "name", "participants", "ask", "slide", "markdown",
-                     "events", "arrival", "summary", "app", "provider", "kinds", "servers"]
+                     "events", "arrival", "summary", "app", "provider", "kinds", "servers", "calls", "before", "side-model"]
         let name = String(argument.dropFirst(2))
         guard known.contains(name), let value = arguments.popFirst() else { fail(usage) }
         options[name] = value
@@ -107,6 +111,19 @@ do {
         guard provider == .claude, FileManager.default.isReadableFile(atPath: servers) else { fail("--servers needs Claude Code and a file that can be read.") }
         cli.testServers = URL(filePath: servers).absoluteURL
     }
+    cli.sideAgentModel = options["side-model"]
+    var earlierCalls: [EarlierCall] = []
+    if let folder = options["calls"] {
+        var before = Date.distantFuture
+        if let text = options["before"] {
+            guard let date = try? Date(text, strategy: .iso8601) else { fail(usage) }
+            before = date
+        }
+        let saved = await FolderStore(folder: URL(filePath: folder)).load()
+        if let problem = saved.problem { print(problem) }
+        earlierCalls = saved.calls.filter { $0.began < before }.sorted { $0.began > $1.began }.compactMap(EarlierCall.init)
+        print("Past calls: \(earlierCalls.map(\.title))")
+    }
     var kinds = provider.lookups
     if let only = options["kinds"] {
         guard let kind = LookupKind(rawValue: only) else { fail(usage) }
@@ -149,6 +166,7 @@ do {
     configuration.answersAutomatically = !onlyLookups
     if wantsLookups { configuration.lookups = kinds }
     configuration.files = files
+    configuration.earlierCalls = { [earlierCalls] in earlierCalls }
     let call = CallNotes(assistant: cli, configuration: configuration)
     if let slide = options["slide"] { call.show(Slide(jpeg: try Data(contentsOf: URL(filePath: slide)))) }
 
@@ -164,19 +182,26 @@ do {
     }
     log.write("start", ["transcript": path, "speed": speed, "interval": interval, "arrival": options["arrival"] ?? "start",
                         "language": language.rawValue, "name": options["name"], "lines": lines.count])
-    var lookupsDone = 0
+    var lookupsDone = 0, looksAbout = false
     call.lookups.trace = { trace in
         func time(_ seconds: Double) -> String { String(format: "%.1f s", seconds) }
         switch trace {
         case .cue(let text): print("  LOOK UP?  \(text)")
         case .decided(let kind, let query, let seconds): print("    \(kind?.rawValue ?? "nothing") after \(time(seconds)): \(query)")
+        case .matter(let query, let web, let wantsCV, let summary, let seconds):
+            looksAbout = query != nil
+            print("  ABOUT  \(query ?? "nothing yet") (\(time(seconds)))"
+                + (web.isEmpty ? "" : "\n    online: \(web)") + (wantsCV ? "\n    with the CV" : "") + "\n    so far: \(summary)")
         case .dropped(let query): print("    already looked up, or over the limit: \(query)")
-        case .ended(let lookup, let seconds, let tools, let denied):
+        case .ended(let lookup, let seconds, let reply):
+            let tools = reply?.toolsUsed ?? [], denied = reply?.deniedTools ?? []
             lookupsDone += 1
-            print("  LOOKED UP in \(time(seconds)) (\(lookup.kind?.rawValue ?? "nowhere"), tools: \(tools.isEmpty ? "none" : tools.joined(separator: ", "))"
+            if lookup.isAboutCall { looksAbout = false }
+            print("  LOOKED UP in \(time(seconds)) (\(lookup.isAboutCall ? "about the call" : lookup.kind?.rawValue ?? "nowhere"), \(String(format: "$%.3f", reply?.usage.listPriceUSD ?? 0)), tools: \(tools.isEmpty ? "none" : tools.joined(separator: ", "))"
                 + (denied.isEmpty ? ")" : ", refused: \(denied.joined(separator: ", ")))"))
             if case .failed(let error) = lookup.state { print("    failed: \(error.message(for: provider))") }
             if lookup.state == .nothing { print("    nothing found") }
+            for query in reply?.webQueries ?? [] { print("    searched the web for: \(query)") }
             for fact in lookup.facts { print("    - \(fact.text) [\(fact.source)]") }
         }
     }
@@ -285,6 +310,7 @@ do {
         addingLine = nil
     }
     try await wait(wantsLookups ? 26 : 6)
+    for _ in 0..<60 where looksAbout { try await wait(1) }
     if looksUpNow {
         call.lookups.lookUpNow()
         while call.lookups.isLooking { try await wait(0.2) }
@@ -292,6 +318,10 @@ do {
     }
     if onlyLookups {
         call.cancel()
+        for lookup in call.lookups.shown where lookup.state == .found {
+            print("  ON SCREEN (\(lookup.isAboutCall ? "about the call" : lookup.kind?.rawValue ?? "")): \(lookup.query)")
+            for fact in lookup.facts { print("    - \(fact.text) [\(fact.source)]") }
+        }
         print("\(lookupsDone) lookups, \(call.usage.calls) calls, \(String(format: "$%.3f", call.usage.listPriceUSD)) at API list prices")
         exit(0)
     }

@@ -49,6 +49,8 @@ public struct SavedCall: Codable, Equatable, Identifiable, Sendable {
         public var facts: [Fact]
         /// In the files the user gave. Then `isWeb` is false.
         public var isFile: Bool?
+        /// About the call as a whole, from several places, of which each fact's source tells. Then `isWeb` is false.
+        public var isAboutCall: Bool?
     }
 
     public struct Fix: Codable, Equatable, Sendable { public var heard, meant: String }
@@ -96,7 +98,21 @@ extension SavedCall.Lookup {
     init?(_ lookup: BaruchNotes.Lookup) {
         guard lookup.state == .found else { return nil }
         self.init(id: lookup.id, time: lookup.askedAt, query: lookup.query, isWeb: lookup.kind == .web,
-                  facts: lookup.facts.map { .init(text: $0.text, source: $0.source) }, isFile: lookup.kind == .files ? true : nil)
+                  facts: lookup.facts.map { .init(text: $0.text, source: $0.source) }, isFile: lookup.kind == .files ? true : nil,
+                  isAboutCall: lookup.isAboutCall ? true : nil)
+    }
+}
+
+extension EarlierCall {
+    /// Nil without notes, which also leaves out a call that was over before anything was said.
+    package init?(_ call: SavedCall) {
+        let summary = call.final?.summary ?? call.notes.summary
+        guard !summary.isEmpty else { return nil }
+        var people = call.participants
+        for name in call.transcript.compactMap(\.name) where !people.contains(name) { people.append(name) }
+        self.init(title: call.title, began: call.began, people: people, summary: summary, decisions: call.final?.decisions ?? call.notes.decisions,
+                  openItems: call.final?.actionItems.map { [$0.owner.map { "\($0):" }, $0.task, $0.due.map { "(\($0))" }].compactMap { $0 }.joined(separator: " ") } ?? call.notes.followUps,
+                  transcript: { call.readable.map { "\($0.isMe ? "Me" : $0.name ?? "Them"): \($0.text)" }.joined(separator: "\n") })
     }
 }
 

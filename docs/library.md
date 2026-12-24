@@ -25,7 +25,7 @@ macOS 26 is the oldest version supported.
 - `AppModel.session` has the `state`, `callID`, `transcript` and `error`, and turns live answers (`answersAutomatically`) and Baruch's own briefing (`writesBriefing`) on or off.
 - Before quitting: `CallSession.save()`, then `Recordings.stopAllForQuit()` if `Recordings.isActive`. macOS can keep recording for an app that skips this. `CallSession.secondsBehind` is how long the text still needs.
 
-- `AppModel.setup.looksThingsUp` and `.searchesWeb` turn lookups during a call on or off, and those on the web. Both are on until the user or the host changes them, and are remembered. They only matter with a command that can look things up (`ClaudeCLI.Provider.lookups`). A `SavedCall` has what was found in `lookups`, which nobody said on the call.
+- `AppModel.setup.looksThingsUp` and `.searchesWeb` turn lookups during a call on or off, and those on the web. Both are on until the user or the host changes them, and are remembered. They only matter with a command that can look things up (`ClaudeCLI.Provider.lookups`). A `SavedCall` has what was found in `lookups`, which nobody said on the call. With a command that can read accounts, Baruch also looks up by itself what the call is about, in one run with the accounts, the notes of the last 20 saved calls but this one and, unless `searchesWeb` is off, the web. `looksThingsUp` turns that off too. A host that shows the interface needs a translation for its card, "About this call".
 
 ## With only the microphone
 For people talking in one room, and for users who refuse the permission to record apps.

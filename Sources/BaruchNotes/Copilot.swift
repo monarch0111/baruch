@@ -319,7 +319,7 @@ struct CopilotHome: Sendable {
     // MARK: Folders left behind
 
     /// A process id alone isn't enough, because macOS uses them again.
-    private static let owner = "\(getpid())-\(startTime(of: getpid()) ?? 0)"
+    static let owner = "\(getpid())-\(startTime(of: getpid()) ?? 0)"
     private static let swept: Void = sweep(parent)
     static func sweepOnce() { swept }
 

@@ -51,6 +51,36 @@ final class CallSessionTests {
         return false
     }
 
+    @Test func anEarlierCallHasItsNotesAndWhoWasThere() throws {
+        var call = SavedCall(id: UUID(), title: "Daily", appName: "Zoom", began: .now, duration: 60, isHebrew: false, participants: ["Omar"])
+        call.transcript = [.init(id: UUID(), isMe: false, time: .now, text: "Done.", name: "Dana"), .init(id: UUID(), isMe: true, time: .now, text: "Great.")]
+        #expect(EarlierCall(call) == nil)  // Nothing is known of it yet.
+        call.notes = .init(summary: "So far", decisions: [], followUps: ["Who signs?"])
+        #expect(EarlierCall(call)?.openItems == ["Who signs?"])
+        call.final = .init(summary: "All done", decisions: ["Ship it"], actionItems: [.init(task: "Send it", owner: "Dana", due: "Friday")])
+        let earlier = try #require(EarlierCall(call))
+        #expect(earlier.summary == "All done" && earlier.people == ["Omar", "Dana"] && earlier.decisions == ["Ship it"])
+        #expect(earlier.openItems == ["Dana: Send it (Friday)"] && earlier.transcript?() == "Dana: Done.\nMe: Great.")
+    }
+
+    @Test func theCallInProgressIsNeverAmongTheEarlierOnes() async throws {
+        let (session, library) = try make()
+        var old = SavedCall(id: UUID(), title: "Daily", appName: "Zoom", began: Date(timeIntervalSinceNow: -86_400), duration: 60, isHebrew: false)
+        old.notes.summary = "Old notes"
+        library.save(old)
+        session.beginCall()
+        #expect(await eventually { session.notes != nil })
+        let notes = try #require(session.notes)
+        say("We start on Monday.", .them, in: session)
+        await notes.updateNotes()
+        session.save()
+        #expect(library.call(session.callID)?.notes.summary == "Beta went well.")  // It has notes, so only its id keeps it out.
+        #expect(notes.earlierCalls.map(\.summary) == ["Old notes"])
+        library.delete([old.id])
+        #expect(notes.earlierCalls.isEmpty)
+        await session.stop()
+    }
+
     @Test func aCallIsOnDiskWhileItIsStillRunning() async throws {
         let (session, _) = try make()
         session.takesNotes = false

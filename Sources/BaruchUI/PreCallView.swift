@@ -114,7 +114,7 @@ public struct PreCallView: View {
             }
             Divider().overlay(Theme.border)
             if !model.lookupPlaces.isEmpty {
-                switchRow("Look things up", detail: model.lookupPlaces.accounts ? "In your calendar, email, chat and files, during the call. Read-only." : "During the call, when someone needs a fact.",
+                switchRow("Look things up", detail: model.lookupPlaces.accounts ? "In your calendar, email, chat, files and past calls, during the call, also without a question. Read-only." : "During the call, when someone needs a fact.",
                           isOn: $setup.looksThingsUp)
                 Divider().overlay(Theme.border)
                 if setup.looksThingsUp, model.lookupPlaces.web {

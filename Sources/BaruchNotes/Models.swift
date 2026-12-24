@@ -44,6 +44,12 @@ public struct TranscriptLine: Identifiable, Equatable, Sendable, Codable {
         return speaker == .me ? "In the room (\(name))" : "\(speaker.rawValue) (\(name))"
     }
 
+    /// About how many words it has. Japanese and Chinese have no spaces between them, and take about two characters a word.
+    var wordCount: Int {
+        let dense = text.unicodeScalars.count { (0x3040...0x30FF).contains($0.value) || (0x3400...0x9FFF).contains($0.value) }
+        return text.split(whereSeparator: \.isWhitespace).count + dense / 2
+    }
+
     /// Reads a transcript saved as "[19:50:12] Them: text" lines, skipping anything else.
     public static func parse(_ transcript: String, on day: Date = Date()) -> [TranscriptLine] {
         let pattern = /^\[(\d{1,2}):(\d{2}):(\d{2})\s*(AM|PM)?\] (Me|Them): (.+)$/

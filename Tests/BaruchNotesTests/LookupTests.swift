@@ -5,8 +5,8 @@ import Testing
 
 /// Answers by what kind of run it is, and keeps what it was asked. No process is started.
 final class FakeLookups: Assistant {
-    enum Run: Equatable { case answer, decision, accounts, web, files, notes }
-    struct Asked { var run: Run, prompt: String, instructions: String, timeout: Duration, hasNoTools: Bool }
+    enum Run: Equatable { case answer, decision, accounts, web, sideAgent, files, notes }
+    struct Asked { var run: Run, prompt: String, instructions: String, timeout: Duration, hasNoTools: Bool, searchesWeb = false }
 
     let lookups: Set<LookupKind>
     let asked = Mutex<[Asked]>([])
@@ -16,8 +16,16 @@ final class FakeLookups: Assistant {
     let decisions: Mutex<[String]>
     let found: String
     let takes: Duration
+    /// As a request arrives, for what is only there while it runs.
+    let onRun: (@Sendable (Asked) -> Void)?
+    /// Runs of these kinds wait until the test lets them go on.
+    let held = Mutex<[Run]>([])
+    /// How many of the next side agents fail.
+    let failures = Mutex(0)
+    func hold(_ runs: Run...) { held.withLock { $0 = runs } }
 
-    init(_ lookups: Set<LookupKind> = [.accounts, .web], decisions: [String], found: String = "- 42 dollars a seat [Mail: Renewal]", takes: Duration = .zero) {
+    init(_ lookups: Set<LookupKind> = [.accounts, .web], decisions: [String], found: String = "- 42 dollars a seat [Mail: Renewal]", takes: Duration = .zero, onRun: (@Sendable (Asked) -> Void)? = nil) {
+        self.onRun = onRun
         self.lookups = lookups
         self.decisions = Mutex(decisions)
         self.found = found
@@ -42,20 +50,28 @@ final class FakeLookups: Assistant {
         let run: Run = switch request.tools {
         case .accounts: .accounts
         case .web: .web
+        case .sideAgent: .sideAgent
         case .none: request.isSmall ? .decision : request.jsonSchema != nil ? .notes : request.prompt.contains("<query>") ? .files : .answer
         }
-        asked.withLock { $0.append(.init(run: run, prompt: request.prompt, instructions: request.instructions, timeout: request.timeout, hasNoTools: hasNoTools)) }
+        var one = Asked(run: run, prompt: request.prompt, instructions: request.instructions, timeout: request.timeout, hasNoTools: hasNoTools)
+        if case .sideAgent(_, let searchesWeb) = request.tools { one.searchesWeb = searchesWeb }
+        onRun?(one)
+        asked.withLock { [one] in $0.append(one) }
         return AsyncThrowingStream { continuation in
             let task = Task {
                 var text = "Say this.", json: Data?
+                func waitForTheTest() async throws { while held.withLock({ $0.contains(run) }) { try await Task.sleep(for: .milliseconds(2)) } }
                 switch run {
-                case .decision: text = "```json\n" + decisions.withLock { $0.count > 1 ? $0.removeFirst() : $0[0] } + "\n```"
+                case .decision:
+                    do { try await waitForTheTest() } catch { return continuation.finish(throwing: error) }
+                    text = "```json\n" + decisions.withLock { $0.count > 1 ? $0.removeFirst() : $0[0] } + "\n```"
                 case .notes: json = Data(#"{"summary":"S","decisions":[],"followUps":[],"actionItems":[]}"#.utf8)
-                case .accounts, .web, .files:
+                case .accounts, .web, .sideAgent, .files:
                     running.withLock { $0.now += 1; $0.most = max($0.most, $0.now) }
                     defer { running.withLock { $0.now -= 1 } }
                     text = found
-                    do { try await Task.sleep(for: takes) } catch { return continuation.finish(throwing: error) }
+                    if run == .sideAgent, failures.withLock({ left in defer { left = max(0, left - 1) }; return left > 0 }) { text = "FAIL" }
+                    do { try await waitForTheTest(); try await Task.sleep(for: takes) } catch { return continuation.finish(throwing: error) }
                 case .answer: break
                 }
                 if text == "FAIL" { return continuation.finish(throwing: ClaudeError.failed("Overloaded")) }
@@ -76,6 +92,7 @@ struct LookupTests {
         configuration.lookups = allowed
         let call = CallNotes(assistant: fake, configuration: configuration)
         call.lookups.settling = .milliseconds(10)
+        call.lookups.matterWords = .max  // See MatterTests.
         return call
     }
 
@@ -454,6 +471,8 @@ struct LookupToolTests {
         let fake = try FakeClaude(FakeClaude.result("ok"))
         _ = try await fake.cli.run(.init(instructions: "Decide", prompt: "x", isSmall: true))
         #expect(values(fake)("--model") == ["haiku"])
+        _ = try await fake.cli.run(.init(instructions: "Decide", prompt: "x", isSmall: true, isAboutCall: true))
+        #expect(fake.saved("arguments", run: 2).contains("--model\nsonnet\n"))
         #expect(fake.saved("arguments").contains("--tools\n\n--strict-mcp-config\n--setting-sources\n\n"))
     }
 
