@@ -2,7 +2,7 @@
 
 A live notetaker for calls on your Mac. Baruch listens to the meeting app you're using and your microphone, and writes down who said what. It works with Zoom, Google Meet, Teams, Slack or anything else, because it uses the Mac's sound instead of joining the call as a bot.
 
-> **Early days.** Baruch transcribes a call live, sums it up every couple of minutes, suggests answers and questions, and writes final notes with decisions and action items. A quick question gets a line to say; a big one, such as a system design question, gets hints that follow what you say. The window can sit in a strip at the left or right of the screen. The summaries and suggestions come from your Claude Code, Codex CLI or Antigravity CLI (`agy`) login.
+> **Early days.** Baruch transcribes a call live, sums it up every couple of minutes, suggests answers and questions, and writes final notes with decisions and action items. A quick question gets a line to say; a big one, such as a system design question, gets hints that follow what you say. The window can sit in a strip at the left or right of the screen. The summaries and suggestions come from your Claude Code, Codex CLI, Antigravity CLI (`agy`) or GitHub Copilot CLI login.
 
 ## Why "Baruch"?
 
@@ -34,9 +34,11 @@ Baruch then tells people apart by voice alone. A line is "Me" only if Baruch kno
 
 ## Notes and answers
 
-Choose **Claude Code** (default), **Codex CLI** or **Antigravity CLI** under **Notes and answers** before starting a call. Baruch remembers your choice. For Codex, use a recent CLI and run `codex login` in Terminal. Baruch also checks for the CLI bundled with ChatGPT or Codex on macOS. For Antigravity CLI, install `agy` and run `agy login` in Terminal.
+Choose **Claude Code** (default), **Codex CLI**, **Antigravity CLI** or **GitHub Copilot CLI** under **Notes and answers** before starting a call. Baruch remembers your choice. For Codex, use a recent CLI and run `codex login` in Terminal. Baruch also checks for the CLI bundled with ChatGPT or Codex on macOS. For Antigravity CLI, install `agy` and run `agy login` in Terminal. For GitHub Copilot CLI, run `npm install -g @github/copilot`, then `copilot login`, and let it save the login in the Keychain. A login of GitHub's other command, `gh`, isn't used.
 
-To test with a sample transcript, run `swift run notes-demo transcript.txt --provider codex` or `--provider agy`. Codex answers appear when complete; Claude Code and Antigravity CLI stream answers as they arrive.
+With Copilot, everything during a call uses GPT-6 Luna, or Copilot's own choice (`auto`) if your plan doesn't offer that model, as on Copilot Free. The final notes always use `auto`. An hour's call makes one to a few hundred requests, which count toward your plan; on older plans billed by premium requests, each one counts as a request.
+
+To test with a sample transcript, run `swift run notes-demo transcript.txt --provider codex`, `--provider agy` or `--provider copilot`. Codex answers appear when complete; the others stream answers as they arrive.
 
 ## Languages
 
@@ -84,7 +86,7 @@ For names said aloud, on 20 AMI meetings with the voices already told apart, 29%
 
 ## Privacy
 
-Audio is transcribed on your Mac, and voices are told apart there too. The audio isn't uploaded or saved to disk, and neither are the pictures of the meeting window used to read names. To tell you from people in the room, Baruch keeps a description of your voice (192 numbers, no audio) in `~/Library/Application Support/Baruch/my-voice.json`; it never leaves your Mac, and you can delete it. Transcripts and notes are saved in `~/Library/Application Support/Baruch/Calls` until you delete them, which moves them to the Trash. For notes and answers, Baruch sends transcript text, call context and any included slide images to your selected provider. Codex runs in ephemeral mode. Antigravity CLI saves every conversation, so Baruch deletes each of its own right after the answer; if Baruch quits or crashes in the middle of one, that copy stays in `~/.gemini/antigravity-cli`. Baruch refuses every tool to Antigravity CLI, so it can't read or change files; `Tests/agy-lock.sh` checks that against the version you have. It gets the text of slides, not the pictures. Baruch removes temporary slide files after each request. With Claude Code, the optional briefing can also read connected services and local files as described above. Tell people when you're taking notes of a call; in some places the law requires it.
+Audio is transcribed on your Mac, and voices are told apart there too. The audio isn't uploaded or saved to disk, and neither are the pictures of the meeting window used to read names. To tell you from people in the room, Baruch keeps a description of your voice (192 numbers, no audio) in `~/Library/Application Support/Baruch/my-voice.json`; it never leaves your Mac, and you can delete it. Transcripts and notes are saved in `~/Library/Application Support/Baruch/Calls` until you delete them, which moves them to the Trash. For notes and answers, Baruch sends transcript text, call context and any included slide images to your selected provider. Codex runs in ephemeral mode. Antigravity CLI saves every conversation, so Baruch deletes each of its own right after the answer; if Baruch quits or crashes in the middle of one, that copy stays in `~/.gemini/antigravity-cli`. Baruch refuses every tool to Antigravity CLI, so it can't read or change files; `Tests/agy-lock.sh` checks that against the version you have. It gets the text of slides, not the pictures. GitHub Copilot CLI also saves every conversation, and by default copies it to your GitHub account. Baruch turns the copying off and gives each request a temporary folder of its own, removed right after the answer; if Baruch quits or crashes in the middle of one, the folder is removed the next time Baruch looks for its assistant. Copilot gets no tools; `Tests/copilot-lock.sh` checks that against the version you have. On the Free, Pro and Pro+ plans, GitHub [may use what is sent to Copilot to train its models](https://blog.github.com/news-insights/company-news/updates-to-github-copilot-interaction-data-usage-policy/) unless you turn that off in [your Copilot settings](https://github.com/settings/copilot); GitHub's announcement doesn't mention the CLI by name. Baruch removes temporary slide files after each request. With Claude Code, the optional briefing can also read connected services and local files as described above. Tell people when you're taking notes of a call; in some places the law requires it.
 
 ## Testing without a call
 
@@ -113,7 +115,7 @@ Most of the rest were missed because you replied within 2.5 seconds of the quest
 practice/start.sh
 ```
 
-Opens a call with an AI companion in Chrome: an architect for a house renovation, a system design interviewer or a recruiter. You talk, it talks back, and Baruch takes notes as on any call. Your speech is turned into text on your Mac and answered through your own `claude` login by default. Run `practice/start.sh --codex` or `practice/start.sh --agy` to use Codex or Antigravity CLI for the companion. This choice is separate from the notes provider in Baruch. Wear headphones.
+Opens a call with an AI companion in Chrome: an architect for a house renovation, a system design interviewer or a recruiter. You talk, it talks back, and Baruch takes notes as on any call. Your speech is turned into text on your Mac and answered through your own `claude` login by default. Run `practice/start.sh` with `--codex`, `--agy` or `--copilot` to use Codex, Antigravity CLI or GitHub Copilot CLI for the companion. This choice is separate from the notes provider in Baruch. Wear headphones.
 
 ## License
 
