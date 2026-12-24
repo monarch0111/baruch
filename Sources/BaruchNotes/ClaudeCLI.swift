@@ -201,7 +201,7 @@ public struct ClaudeCLI: Assistant {
     let copilotStandby = CopilotStandby()
 
     /// Finds the command, including when the app was opened from Finder and has almost no PATH.
-    public static func find(provider: Provider = .claude, model: String = "claude-opus-5-5") async throws -> ClaudeCLI {
+    public static func find(provider: Provider = .claude, model: String = "claude-opus-5-6") async throws -> ClaudeCLI {
         CopilotHome.sweepOnce()
         let environment = ProcessInfo.processInfo.environment
         let home = FileManager.default.homeDirectoryForCurrentUser.path
@@ -215,7 +215,7 @@ public struct ClaudeCLI: Assistant {
         return ClaudeCLI(executable: found, provider: provider, model: model, environment: environment)
     }
 
-    public init(executable: URL, provider: Provider = .claude, model: String = "claude-opus-5-5",
+    public init(executable: URL, provider: Provider = .claude, model: String = "claude-opus-5-6",
                 environment: [String: String] = ProcessInfo.processInfo.environment) {
         self.provider = provider
         self.executable = executable
