@@ -5,6 +5,8 @@ struct Screen: Identifiable {
     let name: String
     var size: CGSize?
     var windowChrome = false
+    /// Drawn as Baruch's strip next to a video call.
+    var meeting: MeetingScene.Moment?
     let view: AnyView
     var id: String { name }
 
@@ -13,6 +15,11 @@ struct Screen: Identifiable {
         if let width, let height { size = CGSize(width: width, height: height) }
         windowChrome = chrome
         self.view = AnyView(view())
+    }
+
+    @MainActor init(_ name: String, besideMeeting moment: MeetingScene.Moment, @ViewBuilder _ view: @MainActor () -> some View) {
+        self.init(name, MeetingScene.strip.width, MeetingScene.strip.height, chrome: true, view)
+        meeting = moment
     }
 }
 

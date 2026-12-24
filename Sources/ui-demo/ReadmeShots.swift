@@ -4,8 +4,8 @@ import SwiftUI
 /// The pictures in the README: one invented call, during and after. `swift run ui-demo --shots docs/images readme-` draws them again.
 @MainActor enum ReadmeShots {
     static let screens: [Screen] = [
-        Screen("readme-question", 760, 650, chrome: true) { Window(isLive: true) },
-        Screen("readme-notes", 760, 690, chrome: true) { Window(isLive: false) },
+        Screen("readme-question", besideMeeting: .talking) { Window(isLive: true) },
+        Screen("readme-notes", besideMeeting: .ended) { Window(isLive: false) },
     ]
 
     private static let title = "Renewal with Harbor Books"

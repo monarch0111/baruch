@@ -2,23 +2,21 @@
 
 A live notetaker for calls on your Mac. Baruch listens to the meeting app you're using and your microphone, and writes down who said what. It works with Zoom, Google Meet, Teams, Slack or anything else, because it uses the Mac's sound instead of joining the call as a bot.
 
-> **Early days.** Baruch transcribes a call live, sums it up every couple of minutes, suggests answers and questions, and writes final notes with decisions and action items. A quick question gets a line to say; a big one, such as a system design question, gets hints that follow what you say. The window can sit in a strip at the left or right of the screen. The summaries and suggestions come from your Claude Code, Codex CLI, Antigravity CLI (`agy`) or GitHub Copilot CLI login.
-
-**During a call,** Baruch suggests an answer to what you were asked, and shows facts it found in your email and earlier calls, with their sources:
+**During a call,** Baruch sits beside the meeting. It suggests an answer to what you were asked, and shows facts it found in your email and earlier calls, with their sources:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme-question-dark.png">
-  <img src="docs/images/readme-question-light.png" width="760" alt="Baruch during a call. It answers a question about the price per seat, and a card About this call shows three facts with the email or call each came from.">
+  <img src="docs/images/readme-question-light.png" width="1120" alt="A video call with Baruch in a strip at its right. It answers a question about the price per seat, and a card About this call shows three facts with the email or call each came from.">
 </picture>
 
 **After it,** you get a summary, the action items with who does what by when, and the decisions:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme-notes-dark.png">
-  <img src="docs/images/readme-notes-light.png" width="760" alt="Baruch's notes after the call: a summary, four action items with owners and due dates, and two decisions.">
+  <img src="docs/images/readme-notes-light.png" width="1120" alt="The meeting has ended, and Baruch shows its notes beside it: a summary, four action items with owners and due dates, and two decisions.">
 </picture>
 
-Both pictures show Baruch's own windows with an invented call. The facts need Claude Code with your accounts connected.
+Both pictures show Baruch's own window beside a drawn meeting, with an invented call. The facts need Claude Code with your accounts connected.
 
 ## Why "Baruch"?
 

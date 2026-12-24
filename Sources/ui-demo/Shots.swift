@@ -9,7 +9,11 @@ import SwiftUI
         for shot in Screens.all where filter.map({ shot.name.contains($0) }) ?? true {
             for dark in [false, true] {
                 let url = folder.appending(path: "\(shot.name)-\(dark ? "dark" : "light").png")
-                try await render(shot.view, size: shot.size, dark: dark, chrome: shot.windowChrome).write(to: url)
+                var png = try await render(shot.view, size: shot.size, dark: dark, chrome: shot.windowChrome)
+                if let moment = shot.meeting, let strip = NSImage(data: png) {
+                    png = try await render(AnyView(MeetingScene(baruch: strip, moment: moment)), size: MeetingScene.size, dark: dark, chrome: false)
+                }
+                try png.write(to: url)
                 print(url.path)
             }
         }
