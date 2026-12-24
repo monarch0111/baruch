@@ -164,6 +164,9 @@ public final class CallNotes {
         set { if newValue != files { lookups.files = CallFiles(files: newValue) } }
     }
 
+    /// Once the call is over: the text of the files goes, and what was found in them stays.
+    public func letGoOfFiles() { lookups.letGoOfFiles() }
+
     /// What the files say about a question, found here so that the answer needn't wait. Little enough not to slow it down.
     private func fileText(for question: String?) -> [CallFiles.Excerpt] {
         guard !lookups.files.isEmpty else { return [] }

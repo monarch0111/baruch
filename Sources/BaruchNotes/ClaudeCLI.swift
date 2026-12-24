@@ -94,7 +94,7 @@ public struct ClaudeCLI: Assistant {
         /// `//` means the whole disk. Without it a pattern only covers the folder `claude` runs in.
         static let deniedReads = ["Read(~/.ssh/**)", "Read(~/.aws/**)", "Read(~/.gnupg/**)", "Read(~/.config/gh/**)",
                                   "Read(~/Library/Keychains/**)", "Read(//**/.env*)", "Read(//**/*.pem)", "Read(//**/*.key)",
-                                  "Read(~/.claude/.credentials.json)", "Read(~/.claude.json)", "Read(~/.codex/**)", "Read(~/.gemini/**)",
+                                  "Read(~/.claude/.credentials.json)", "Read(~/.claude.json)", "Read(~/.codex/**)", "Read(~/.gemini/**)", "Read(~/.copilot/**)",
                                   "Read(~/.netrc)", "Read(~/.npmrc)", "Read(~/.pypirc)", "Read(~/.git-credentials)", "Read(~/.kube/**)",
                                   "Read(~/.docker/**)", "Read(~/.azure/**)", "Read(~/.config/gcloud/**)", "Read(~/.password-store/**)",
                                   "Read(~/Library/Cookies/**)", "Read(~/Library/Safari/**)",
@@ -112,11 +112,17 @@ public struct ClaudeCLI: Assistant {
             "clear", "batch", "request", "invite", "archive", "assign", "rename", "publish", "submit", "approve",
             "merge", "transition", "exec", "save", "import", "restore", "revoke", "grant", "accept", "decline", "cancel",
             "remove", "set", "modify", "change", "patch", "put", "drop", "pin", "react", "run", "start", "stop", "deploy",
-            "commit", "push", "unsubscribe", "kill", "fetch", "download", "execute", "trigger", "invoke",
+            "commit", "push", "unsubscribe", "kill", "replace", "purge", "fetch", "download", "execute", "trigger", "invoke",
             // Anything that reaches the open web or a database could carry out what was read in a query.
             "url", "web", "http", "browse", "crawl", "scrape", "navigate", "evaluate", "sql", "internet",
             "tavily", "brave", "perplexity", "duckduckgo", "google_search",
         ]
+
+        /// Whole words, because they are also part of harmless ones, such as "block" and "notebook". A tool that finds "and"
+        /// does something else does more than read.
+        static let writeWholeWords: Set = ["and", "then", "or", "lock", "unlock", "book", "reserve"]
+        /// Servers that search the web although their tools don't say so.
+        static let webServers: Set = ["exa", "kagi", "serper", "serpapi", "searxng", "linkup", "jina", "bing"]
 
         /// MCP tools allowed by exact name.
         public var mcpTools: [String]
@@ -147,6 +153,7 @@ public struct ClaudeCLI: Assistant {
             guard !writeWords.contains(where: lowered.contains) else { return false }
             let server = Set(parts[1].lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init))
             let words = parts[2...].joined(separator: "_").lowercased().split(separator: "_").map(String.init)
+            guard server.isDisjoint(with: webServers), writeWholeWords.isDisjoint(with: words) else { return false }
             return words.drop(while: server.contains).first.map(readVerbs.contains) ?? false
         }
 
@@ -389,7 +396,7 @@ public struct ClaudeCLI: Assistant {
         var limitResets: Date?
         var limitReached = false
         var toolsUsed: [String] = []
-        var isWeb = false, environment = environment
+        var isWeb = false, isLimited = false, environment = environment
         switch request.tools {
         case .none: break
         case .accounts: environment = Self.lookUpEnvironment(environment)
@@ -404,6 +411,7 @@ public struct ClaudeCLI: Assistant {
                 case "system" where isWeb && event.subtype == "init":
                     // A later version may bring tools that the options don't cover. Leaving here stops the command.
                     guard event.tools == [Self.webTool] else { throw ClaudeError.failed(String(localized: "its tools couldn't be limited to web search.")) }
+                    isLimited = true
                 case "stream_event":
                     if let text = event.event?.delta?.text { onPart(.text(text)) }
                 case "assistant":
@@ -424,6 +432,8 @@ public struct ClaudeCLI: Assistant {
                 if result.is_error == true {
                     throw Self.error(from: result, limitReached: limitReached, resetsAt: limitResets)
                 }
+                // Without that list nothing shows what it could use.
+                guard !isWeb || isLimited else { throw ClaudeError.failed(String(localized: "its tools couldn't be limited to web search.")) }
                 let json = Self.structuredOutput(in: resultLine)
                 if request.jsonSchema != nil && json == nil { throw ClaudeError.wrongFormat }
                 onPart(.reply(AssistantReply(text: result.result ?? "", json: json, usage: result.totals, toolsUsed: toolsUsed,

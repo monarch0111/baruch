@@ -25,6 +25,7 @@ struct TypedPathsTests {
         ("\"~/My Docs/Renewal offer (2).pdf\"", ["/My Docs/Renewal offer (2).pdf"]), ("'HOME/My Docs/Renewal offer (2).pdf' is it", ["/My Docs/Renewal offer (2).pdf"]),
         ("“~/offer.pdf”", ["/offer.pdf"]),
         ("~/My Docs/Renewal offer (2).pdf has the prices", ["/My Docs/Renewal offer (2).pdf"]), (#"~/My\ Docs/Renewal\ offer\ \(2\).pdf"#, ["/My Docs/Renewal offer (2).pdf"]),
+        ("המחיר ב-~/offer.pdf וגם ב~/a.txt", ["/offer.pdf", "/a.txt"]), ("x-~/offer.pdf x~/offer.pdf", []), ("Tom / Dana will bring agenda.md", []),
         ("המחיר ב ~/הצעת מחיר.docx כרגיל", ["/הצעת מחיר.docx"]), ("\u{200F}~/הצעת מחיר.docx\u{200F}", ["/הצעת מחיר.docx"]),
         ("~/offer.pdf ~/a.txt and\n~/הצעת מחיר.docx", ["/offer.pdf", "/a.txt", "/הצעת מחיר.docx"]),
         ("~/gone.pdf and more", ["missing /gone.pdf"]), ("\"~/My Docs/gone too.docx\"", ["missing /My Docs/gone too.docx"]), ("~/My Docs", ["/My Docs"]),
@@ -113,6 +114,24 @@ struct FileShelfTests {
         model.shelf.check(model.setup.background)
         await settle()
         #expect(model.session.files.map(\.name) == ["b b.txt"] && model.preCall.typedFiles.map(\.name) == ["b b.txt"])
+    }
+
+    @Test func whatIsWrittenDuringACallIsForTheNext() async throws {
+        let model = make(assistant: HostAssistant { _ in AsyncThrowingStream { $0.yield(#"{"title":"T","summary":"S","decisions":[],"followUps":[],"actionItems":[],"corrections":[]}"#); $0.finish() } })
+        model.typeBackground(a)
+        #expect(await eventually { model.session.files.count == 1 })
+        model.shelf.check(model.setup.background)  // As at the start, which empties the form.
+        model.setup.background = ""
+        model.session.beginCall()
+        #expect(await eventually { model.session.notes?.files.count == 1 })
+        #expect(model.preCall.files.isEmpty && model.preCall.typedFiles.isEmpty && model.liveCall?.files.count == 1)
+        model.typeBackground("See \(b)")
+        await settle()
+        #expect(model.session.files.map(\.name) == ["a.txt"] && model.session.notes?.files.count == 1)
+        await model.stop()
+        #expect(model.session.notes?.files.isEmpty != false)
+        #expect(await eventually { model.session.files.map(\.name) == ["b b.txt"] })
+        #expect(model.preCall.typedFiles.map(\.name) == ["b b.txt"])
     }
 
     @Test func onlySoManyFilesFit() async throws {

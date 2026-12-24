@@ -77,9 +77,19 @@ struct BriefingTests {
         #expect(!environment.contains("DISABLE_PROMPT_CACHING"))
     }
 
+    @Test func refusesToolsThatReadAndThenDoMore() {
+        for tool in ["mcp__google_workspace__find_and_replace_doc", "mcp__docs__search_and_replace", "mcp__docs__find_one_and_replace",
+                     "mcp__db__find_and_lock", "mcp__cal__find_and_book", "mcp__cal__get_or_reserve", "mcp__mail__list_then_purge"] {
+            #expect(!ClaudeCLI.LookUp.onlyReads(tool), "\(tool)")
+        }
+        for tool in ["mcp__notion__get_block_children", "mcp__jupyter__read_notebook", "mcp__crm__list_orders"] {
+            #expect(ClaudeCLI.LookUp.onlyReads(tool), "\(tool)")
+        }
+    }
+
     @Test func refusesToolsThatReachTheOpenWebOrADatabase() {
         for tool in ["mcp__jina__read_url", "mcp__jina__search_web", "mcp__firecrawl__firecrawl_search", "mcp__mysql__query",
-                     "mcp__tavily__search", "mcp__playwright__browser_click"] {
+                     "mcp__tavily__search", "mcp__playwright__browser_click", "mcp__exa__search", "mcp__kagi__search"] {
             #expect(!ClaudeCLI.LookUp.onlyReads(tool), "\(tool)")
         }
         #expect(ClaudeCLI.LookUp.onlyReads("mcp__claude_ai_Google_Drive__search_files"))

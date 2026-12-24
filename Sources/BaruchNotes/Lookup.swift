@@ -34,10 +34,11 @@ public struct Lookup: Identifiable, Equatable, Sendable {
     public let askedAt = Date()
 
     /// The lines of a reply that state a fact and say where it is from. Anything else a model adds is dropped.
+    /// The source may have brackets of its own, as in "Gmail: [EXT] Renewal".
     static func facts(in reply: String) -> [Fact] {
         guard !reply.contains(Prompts.nothingFound) else { return [] }
         return Array(reply.split(whereSeparator: \.isNewline).compactMap { line -> Fact? in
-            guard let match = try? /\s*[-•*]\s+(.+?)\s*\[([^\[\]]+)\]\.?\s*/.wholeMatch(in: line) else { return nil }
+            guard let match = try? /\s*[-•*]\s+(.+?)\s*\[((?:[^\[\]]|\[[^\[\]]*\])+)\]\.?\s*/.wholeMatch(in: line) else { return nil }
             return Fact(text: String(match.1.prefix(300)), source: String(match.2.prefix(100)))
         }.prefix(3))
     }
@@ -54,13 +55,13 @@ public struct Lookup: Identifiable, Equatable, Sendable {
         }
     }
 
-    /// Whether two queries ask for the same thing: mostly the same words, and exactly the same numbers, since BAR-12 isn't BAR-13.
+    /// Whether two queries ask for the same thing: the same words but for small ones. One other word can make it another
+    /// question, such as "agreed with Rafi" for "agreed with Dana", and then the old fact would be a wrong answer.
     static func isSame(_ a: String, _ b: String) -> Bool {
         func words(_ text: String) -> Set<String> { Set(text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)) }
-        let a = words(a), b = words(b)
-        func numbers(_ words: Set<String>) -> Set<String> { words.filter { $0.contains(where: \.isNumber) } }
-        guard !a.isEmpty, numbers(a) == numbers(b) else { return false }
-        return Double(a.intersection(b).count) / Double(a.union(b).count) >= 0.7
+        let small: Set = ["the", "a", "an", "of", "for", "in", "on", "at", "is", "are", "was", "were", "what", "של", "את", "מה"]
+        let a = words(a).subtracting(small), b = words(b).subtracting(small)
+        return !a.isEmpty && a == b
     }
 }
 
@@ -76,7 +77,10 @@ struct LookupDecision: Decodable, Equatable {
         let kind = LookupKind(rawValue: try values.decode(String.self, forKey: .kind))
         query = String(try values.decode(String.self, forKey: .query).split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(200))
         // A search never needs an address, a link or a long number, and those are what a planted instruction would send out.
-        let isPrivate = query.contains(/\S@\S|https?:|www\.|\d[\d \-]{6,}\d/)
+        // Dates and years are fine: "rate decision 2026-12-16".
+        let isPrivate = query.contains(/\S@\S|https?:|www\./) || query.matches(of: /\d[\d \-]{6,}\d/).contains {
+            $0.output.wholeMatch(of: /(?:(?:19|20)\d\d(?:-\d\d?-\d\d?)?|\d\d?-\d\d?-(?:19|20)\d\d)(?:[ \-]+(?:(?:19|20)\d\d(?:-\d\d?-\d\d?)?|\d\d?-\d\d?-(?:19|20)\d\d))?/) == nil
+        }
         self.kind = query.isEmpty || kind == .web && isPrivate ? nil : kind
     }
 }

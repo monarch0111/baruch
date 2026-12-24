@@ -73,11 +73,13 @@ final class FileShelf {
         if item.file != nil { onChange(ready) }
     }
 
-    /// For the next call.
-    func clear() {
-        (items, typed, mentions, removed, foreign, known) = ([], [], [], [], [], "")
+    /// For the next call, whose notes the user may have begun during this one.
+    func clear(notes: String) {
+        setAside(notes)
+        (items, typed, mentions, removed) = ([], [], [], [])
         typing?.cancel()
         onChange([])
+        look()
     }
 
     // MARK: Paths in the notes before a call
@@ -92,11 +94,13 @@ final class FileShelf {
     @ObservationIgnored private var typing: Task<Void, Never>?
     @ObservationIgnored var pause = Duration.milliseconds(800)
 
-    /// The user changed the notes. A path is half written for a while, so it waits until they pause.
-    func userTyped(_ new: String, over old: String) {
+    /// The user changed the notes. A path is half written for a while, so it waits until they pause, and during a call until
+    /// that is over, because the file is for the next one.
+    func userTyped(_ new: String, over old: String, isDuringCall: Bool = false) {
         setAside(old)
         known = new
         typing?.cancel()
+        if isDuringCall { return foreign.formIntersection(TypedPaths.find(in: new).map(\.raw)) }
         typing = Task { [weak self, pause] in
             try? await Task.sleep(for: pause)
             if !Task.isCancelled { self?.look() }

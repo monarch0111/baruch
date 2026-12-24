@@ -220,7 +220,7 @@ public final class AppModel {
                        icon: NSRunningApplication(processIdentifier: app.processID)?.icon)
         }, automaticApp: automaticApp, account: account, problems: problems, hebrewModelReady: hebrew.hasWhisper && hebrew.download == .done, languages: HostSettings.languages, isStarting: session.state == .preparing, isWaiting: isWaiting)
         form.lookupPlaces = lookupPlaces
-        (form.files, form.typedFiles) = (shelf.shown, shelf.typed)
+        if !isLive { (form.files, form.typedFiles) = (shelf.shown, shelf.typed) }  // Then they are those of the call.
         return form
     }
 
@@ -419,12 +419,12 @@ public final class AppModel {
 
     /// Only for what the user writes in the field: a path in it stands for the file.
     func typeBackground(_ text: String) {
-        shelf.userTyped(text, over: setup.background)
+        shelf.userTyped(text, over: setup.background, isDuringCall: isLive)
         setup.background = text
     }
 
     private func callEnded() {
-        shelf.clear()
+        shelf.clear(notes: setup.background)
         WindowPlace.callEnded()
         if let id = session.callID { events.ended(id) }
         guard library.call(session.callID) == nil else { return }

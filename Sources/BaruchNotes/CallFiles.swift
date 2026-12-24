@@ -20,7 +20,7 @@ struct CallFiles: Sendable {
     func excerpts(for words: String, length: Int, fills: Bool) -> [Excerpt] {
         var chosen: Set<Place> = [], left = length
         // With what goes around it.
-        func size(_ place: Place) -> Int { files[place.file].parts[place.part].text.count + 80 }
+        func size(_ place: Place) -> Int { files[place.file].parts[place.part].length + 80 }
         func add(_ place: Place) {
             guard files[place.file].parts.indices.contains(place.part), !chosen.contains(place), size(place) <= left else { return }
             chosen.insert(place)

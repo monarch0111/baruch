@@ -80,11 +80,12 @@ extension ClaudeCLI {
         }
     }
 
-    /// Any request without a picture can use the one that waits, because the instructions go in with the rest of the text.
+    /// The instructions go in with the rest of the text, so one can wait for all kinds of requests that were prepared for.
+    /// Others start their own: a lookup or an update of the notes would leave the next answer to start cold.
     func prepareCopilot(_ request: AssistantRequest) {
         guard request.jpeg == nil, let login = copilotLogin() else { return }
         let choice = copilotChoice(for: request, login: login)
-        copilotStandby.fill(choice.arguments + [login.key]) { try? startCopilot(choice.arguments, login: login) }
+        copilotStandby.fill(choice.arguments + [login.key], for: request.instructions) { try? startCopilot(choice.arguments, login: login) }
     }
 
     /// `auto` takes no effort. The final notes use it: there Copilot's own choice is worth its price.
@@ -117,7 +118,7 @@ extension ClaudeCLI {
 
     private func runCopilot(_ request: AssistantRequest, _ choice: (model: String, arguments: [String]), login: CopilotLogin,
                             onPart: (AssistantPart) -> Void) async throws {
-        let run = try (request.jpeg == nil ? copilotStandby.take(choice.arguments + [login.key]) : nil)
+        let run = try (request.jpeg == nil ? copilotStandby.take(choice.arguments + [login.key], for: request.instructions) : nil)
             ?? startCopilot(choice.arguments, login: login, jpeg: request.jpeg)
         defer { run.end() }
         let started = ContinuousClock.now
@@ -372,8 +373,11 @@ struct CopilotRun: Sendable {
 /// The one `copilot` that waits for a request. Each takes about 250 MB, so there is never a second.
 final class CopilotStandby: Sendable {
     private let waiting = Mutex<(key: [String], run: CopilotRun)?>(nil)
+    /// The instructions of the requests it is kept for.
+    private let kept = Mutex<Set<String>>([])
 
-    func fill(_ key: [String], start: () -> CopilotRun?) {
+    func fill(_ key: [String], for instructions: String, start: () -> CopilotRun?) {
+        kept.withLock { _ = $0.insert(instructions) }
         waiting.withLock {
             if let old = $0 {
                 if old.key == key, old.run.program.isRunning { return }
@@ -384,8 +388,9 @@ final class CopilotStandby: Sendable {
     }
 
     /// Nil if there is none like this, or it has stopped by itself.
-    func take(_ key: [String]) -> CopilotRun? {
-        waiting.withLock {
+    func take(_ key: [String], for instructions: String) -> CopilotRun? {
+        guard kept.withLock({ $0.contains(instructions) }) else { return nil }
+        return waiting.withLock {
             guard let found = $0, found.key == key else { return nil }
             $0 = nil
             if found.run.program.isRunning { return found.run }

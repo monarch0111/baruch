@@ -210,6 +210,19 @@ struct LookupTests {
         #expect(try decision("accounts").kind == .accounts)  // Nothing leaves there.
     }
 
+    @Test(arguments: ["Fed rate decision 2026-12-16", "VAT rate Israel 2025 2026", "strike on 16-12-2026", "sales 2025-2026"])
+    func aSearchMayHaveDates(query: String) throws {
+        #expect(try JSONDecoder().decode(LookupDecision.self, from: Data(FakeLookups.decide("web", query).utf8)).kind == .web)
+    }
+
+    @Test(arguments: [
+        ("- 42 dollars a seat [Gmail: [EXT] Renewal]", "42 dollars a seat", "Gmail: [EXT] Renewal"),
+        ("- It is merged [Gmail: Re: [acme/app] Fix login (PR #12)].", "It is merged", "Gmail: Re: [acme/app] Fix login (PR #12)"),
+        ("- Item [a] is late [Jira: BAR-12]", "Item [a] is late", "Jira: BAR-12"),
+    ]) func aSourceMayHaveBrackets(line: String, text: String, source: String) {
+        #expect(Lookup.facts(in: line) == [.init(text: text, source: source)])
+    }
+
     @Test func aQueryStaysOneShortLine() throws {
         let long = String(repeating: "word ", count: 200)
         let decision = try JSONDecoder().decode(LookupDecision.self, from: Data(FakeLookups.decide("web", #"one\n\ntwo "# + long).utf8))
@@ -283,6 +296,25 @@ struct LookupTests {
         #expect(await eventually { call.lookups.shown.last?.isRequested == true && !call.lookups.isLooking })
         #expect(fake.runs(.accounts).count == 1 && call.lookups.shown.count == 1 && call.lookups.shown[0].facts.count == 1)
         call.cancel()
+    }
+
+    @Test func whatWasCalledOffCanBeAskedFor() async {
+        let fake = FakeLookups(decisions: [price], takes: .milliseconds(300))
+        let call = call(fake)
+        call.add(line(.them, "What did we agree on pricing?"))
+        #expect(await eventually { fake.runs(.accounts).count == 1 })  // Nothing shows yet.
+        call.add(line(.me, "Good question."))
+        call.lookups.lookUpNow()
+        #expect(await eventually { fake.runs(.decision).count == 2 })
+        let justSaid = fake.runs(.decision)[1].prompt.components(separatedBy: "<just_said>").last
+        #expect(justSaid?.contains("agree on pricing?") == true && justSaid?.contains("Good question.") == true)
+        call.cancel()
+    }
+
+    @Test func oneOtherWordIsAnotherQuestion() {
+        #expect(!Lookup.isSame("price per seat agreed with Dana", "price per seat agreed with Rafi"))
+        #expect(!Lookup.isSame("start date of the Leeds pilot", "end date of the Leeds pilot"))
+        #expect(!Lookup.isSame("of the", "the of"))
     }
 
     @Test func numbersTellQueriesApart() {

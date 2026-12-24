@@ -113,7 +113,12 @@ enum ChildProcess {
             guard process.isRunning else { return }
             process.terminate()
             DispatchQueue.global().asyncAfter(deadline: .now() + 1) {
-                if process.isRunning { Darwin.kill(process.processIdentifier, SIGKILL) }
+                guard process.isRunning else { return }
+                // `copilot` is a launcher, and what it started would live on without it.
+                var children = [pid_t](repeating: 0, count: 64)
+                let count = proc_listchildpids(process.processIdentifier, &children, Int32(children.count * MemoryLayout<pid_t>.stride))
+                for child in children.prefix(max(0, Int(count))) where child > 0 { Darwin.kill(child, SIGKILL) }
+                Darwin.kill(process.processIdentifier, SIGKILL)
             }
         }
     }

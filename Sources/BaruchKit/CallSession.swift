@@ -340,6 +340,7 @@ public final class CallSession {
         saving?.cancel()
         saving = nil
         save()
+        notes?.letGoOfFiles()
         state = .idle
         onEnd()
         // The final notes should know who said what, or someone else's promise becomes the user's.
@@ -447,6 +448,8 @@ public final class CallSession {
                 configuration.lookups = lookupKinds
                 configuration.files = files
                 let call = CallNotes(assistant: assistant, configuration: configuration)
+                // Stopped while this was getting ready: the last words are still to come, and nothing is looked up for them.
+                if state != .listening { call.lookups.stop() }
                 self.assistant = assistant
                 watchNotes(of: call)
                 notes = call

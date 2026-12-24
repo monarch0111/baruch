@@ -196,7 +196,7 @@ public struct LivePanelView: View {
             if let lookUp = actions.lookUp, call.canLookUp {
                 Button("Look it up", systemImage: "magnifyingglass", action: lookUp)
                     .buttonStyle(PillButtonStyle()).fixedSize().disabled(!canLookUpNow)
-                    .help("Look up what was just said (⌘L)")
+                    .help("Look up what was just said (⌘K)")
                     .accessibilityHint("Looks up what was just said")
             }
         }
@@ -274,7 +274,7 @@ public struct LivePanelView: View {
         Group {
             Button(String()) { if canAsk { actions.answerNow() } }.keyboardShortcut(.return)
             Button(String()) { if canAsk && !call.isUpdatingNotes { actions.updateNotes() } }.keyboardShortcut("r")
-            Button(String()) { if canLookUpNow { actions.lookUp?() } }.keyboardShortcut("l")
+            Button(String()) { if canLookUpNow { actions.lookUp?() } }.keyboardShortcut("k")
             Button(String()) { stepAnswer(by: -1) }.keyboardShortcut("[")
             Button(String()) { stepAnswer(by: 1) }.keyboardShortcut("]")
             if let toggle = call.status == .paused ? actions.resume : call.status == .listening ? actions.pause : nil {

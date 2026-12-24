@@ -26,7 +26,13 @@ public struct CallFile: Identifiable, Equatable, Sendable {
         var page: Int?
         var heading: String?
         var line: Int?
-        var text: String
+        let text: String
+        /// Counted once: for a long file in Hebrew it takes a while, and every answer needs it.
+        let length: Int
+
+        init(page: Int?, heading: String?, line: Int?, text: String) {
+            (self.page, self.heading, self.line, self.text, length) = (page, heading, line, text, text.count)
+        }
     }
 
     public let id: UUID

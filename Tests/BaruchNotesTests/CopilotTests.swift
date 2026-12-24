@@ -197,6 +197,23 @@ struct CopilotTests {
         #expect(await eventually { fake.pid(run: 1) != nil })
         #expect(try await fake.cli.run(.init(instructions: "Hints", prompt: "PRIVATE")).text == "Hi")
         #expect(fake.runs == 1 && fake.saved("input").contains("Hints"))
+    }
+
+    @Test func theOneThatWaitsIsLeftForAnswers() async throws {
+        let fake = try FakeCopilot(FakeCopilot.answer("Hi"))
+        fake.cli.prepare(.init(instructions: "Answer", prompt: ""))
+        #expect(await eventually { fake.pid(run: 1) != nil })
+        _ = try await fake.cli.run(.init(instructions: "Look in the files", prompt: "PRIVATE"))
+        #expect(fake.runs == 2)
+        _ = try await fake.cli.run(.init(instructions: "Answer", prompt: "PRIVATE"))
+        #expect(fake.runs == 2)
+    }
+
+    @Test func whatWaitsEndsWithTheCall() async throws {
+        let fake = try FakeCopilot(FakeCopilot.answer("Hi"))
+        fake.cli.prepare(.init(instructions: "Answer", prompt: ""))
+        #expect(await eventually { fake.pid(run: 1) != nil })
+        _ = try await fake.cli.run(.init(instructions: "Answer", prompt: "PRIVATE"))
 
         fake.cli.prepare(request)
         #expect(await eventually { fake.pid(run: 2) != nil })

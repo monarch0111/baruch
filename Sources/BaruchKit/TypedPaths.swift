@@ -12,14 +12,14 @@ enum TypedPaths {
 
     static func find(in text: String, home: String = NSHomeDirectory()) -> [Mention] {
         text.split(whereSeparator: \.isNewline).flatMap { line -> [Mention] in
-            var found: [Mention] = [], rest = line[...], before: Character?
+            var found: [Mention] = [], rest = line[...], before: Character?, earlier: Character?
             while let first = rest.first {
-                if before.map({ !$0.isLetter && !$0.isNumber && !"/\\.~_-".contains($0) }) ?? true, let mention = mention(at: rest, after: before, home: home) {
+                if before.map({ !$0.isLetter && !$0.isNumber && !"/\\.~_-".contains($0) }) ?? true || isHebrewPrefix(earlier, before, of: rest), let mention = mention(at: rest, after: before, home: home) {
                     found.append(mention)
                     rest = rest.dropFirst(mention.raw.count)
-                    before = " "
+                    (earlier, before) = (nil, " ")
                 } else {
-                    before = first
+                    (earlier, before) = (before, first)
                     rest = rest.dropFirst()
                 }
             }
@@ -58,8 +58,15 @@ enum TypedPaths {
         return nil
     }
 
+    /// "In", "to" and such are letters in front of the word: ב~/offer.pdf, or ב-~/offer.pdf.
+    private static func isHebrewPrefix(_ earlier: Character?, _ before: Character?, of text: Substring) -> Bool {
+        guard text.hasPrefix("~/") || text.lowercased().hasPrefix("file://"), let letter = before == "-" ? earlier : before else { return false }
+        return ("\u{05D0}"..."\u{05EA}").contains(letter)
+    }
+
     private static func starts(_ text: Substring) -> Bool {
-        text.hasPrefix("~/") || text.lowercased().hasPrefix("file://") || text.hasPrefix("/") && !text.hasPrefix("//")
+        // Not "Tom / Dana".
+        text.hasPrefix("~/") || text.lowercased().hasPrefix("file://") || text.hasPrefix("/") && !text.hasPrefix("//") && text.dropFirst().first?.isWhitespace != true
     }
 
     /// Nil for something that isn't a path to anything, such as "/" or "/month".

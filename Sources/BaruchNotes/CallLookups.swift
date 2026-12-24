@@ -27,6 +27,7 @@ public final class CallLookups {
     /// What the user gave for this call. They are used whatever `allowed` says: they were added to be used.
     @ObservationIgnored var files = CallFiles() {
         didSet {
+            guard !isLettingGo else { return }
             let gone = Set(oldValue.files.map(\.id)).subtracting(files.files.map(\.id))
             if !gone.isEmpty {
                 if run?.kind == .files || kinds.isEmpty { cancelRun() }
@@ -45,6 +46,15 @@ public final class CallLookups {
             done.removeAll { $0.kind == .files && $0.state != .found }
         }
     }
+    @ObservationIgnored private var isLettingGo = false
+
+    /// Once the call is over: their text goes, and what was found in them stays.
+    func letGoOfFiles() {
+        stop()
+        isLettingGo = true
+        files = CallFiles()
+    }
+
     /// Where the next lookup may go.
     private var kinds: [LookupKind] { LookupKind.allCases.filter { $0 == .files ? !files.isEmpty : allowed.contains($0) } }
 
@@ -91,7 +101,8 @@ public final class CallLookups {
     @ObservationIgnored private var waiting: Date?
     /// The first line that called for a lookup since the last decision.
     @ObservationIgnored private var cued: TranscriptLine.ID?
-    /// The last line there was when something was looked up. What was said until then has been dealt with.
+    /// The last line there was when something was found. What was said until then has been dealt with. What came to nothing or
+    /// was called off hasn't: the user may never have seen that it was tried, and ask for just that.
     @ObservationIgnored private var dealtWith: TranscriptLine.ID?
     @ObservationIgnored private var done: [Lookup] = []
     @ObservationIgnored private(set) var automaticCount = 0
@@ -185,8 +196,8 @@ public final class CallLookups {
                 return show(lookup)
             }
             (lookup.kind, lookup.query) = (kind, decision.query)
-            dealtWith = conversation.recent.last?.id
             if let earlier = done.last(where: { $0.kind == kind && Lookup.isSame($0.query, lookup.query) }) {
+                if earlier.state == .found { dealtWith = conversation.recent.last?.id }
                 // Asked for again, a fact comes back at once, and what wasn't found is worth another try.
                 if !lookup.isRequested { trace?(.dropped(query: lookup.query)); return }
                 if earlier.state == .found {
@@ -206,6 +217,7 @@ public final class CallLookups {
             onUsage(reply.usage)
             lookup.facts = kind == .files ? Lookup.facts(in: reply.text, from: excerpts) : Lookup.facts(in: reply.text)
             lookup.state = lookup.facts.isEmpty ? .nothing : .found
+            if lookup.state == .found { dealtWith = conversation.recent.last?.id }
             trace?(.ended(lookup, seconds: seconds(), toolsUsed: reply.toolsUsed, deniedTools: reply.deniedTools))
         } catch {
             guard !Task.isCancelled else { return }
