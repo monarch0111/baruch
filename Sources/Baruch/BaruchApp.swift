@@ -23,6 +23,7 @@ struct BaruchApp: App {
     var body: some Scene {
         Window("Baruch", id: "main") {
             MainView(model: model).frame(minWidth: 340, minHeight: 480)
+                .onAppear { ScreenPrivacy.shared.start() }
                 .onChange(of: model.session.callID, initial: true) { _, id in
                     guard AutomatedRun.isRequested, let id else { return }
                     model.selection = id
@@ -30,7 +31,10 @@ struct BaruchApp: App {
                 }
         }
         .defaultSize(width: 1120, height: 760)
-        .commands { WindowPlaceCommands() }
+        .commands {
+            WindowPlaceCommands()
+            ScreenPrivacyCommands()
+        }
         MenuBarExtra {
             MenuBarContent(model: model)
         } label: {
@@ -52,6 +56,7 @@ private struct MenuBarContent: View {
                 if isOnCall { Task { await model.pressStart() } }
             }, stop: { Task { await model.stop() } },
             openMain: { show(model.ongoing?.id ?? model.selection) }, quit: { NSApp.terminate(nil) }, open: { show($0) }))
+            .onAppear { ScreenPrivacy.shared.start() }
             .task { if !AutomatedRun.isRequested { await model.watchApps() } }
     }
 
