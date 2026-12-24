@@ -1,0 +1,10 @@
+# Temporary: shows whether any runner picks up jobs for this repository.
+name: Runner check
+on:
+  push:
+    branches: ["claude/**"]
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "A Linux runner picked this up."
