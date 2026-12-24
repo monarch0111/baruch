@@ -177,6 +177,7 @@ public struct ClaudeCLI: Assistant {
     private let executable: URL
     let environment: [String: String]
     private let standby = Standby()
+    let codexTools = CodexTools()
 
     /// Finds the command, including when the app was opened from Finder and has almost no PATH.
     public static func find(provider: Provider = .claude, model: String = "claude-opus-5-5") async throws -> ClaudeCLI {
