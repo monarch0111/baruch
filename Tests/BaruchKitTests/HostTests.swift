@@ -142,6 +142,58 @@ struct HostTests {
         #expect(store.saved.withLock { $0.values.first?.language } == .german)
     }
 
+    /// An assistant of the app's own, seen from outside `BaruchNotes`: only what is public.
+    private final class Looker: Assistant {
+        let prompts = Mutex<[String]>([])
+        var lookups: Set<LookupKind> { [.web] }
+        var canLookUp: Bool { false }
+        func account() async throws -> BaruchNotes.ClaudeAccount { try await HostAssistant { _ in AsyncThrowingStream { $0.finish() } }.account() }
+        func prepare(_ request: AssistantRequest) {}
+        func stopWaiting() {}
+        func lookUpTools(timeout: Duration) async throws -> ClaudeCLI.LookUp { throw ClaudeError.notInstalled }
+        func stream(_ request: AssistantRequest) -> AsyncThrowingStream<AssistantPart, any Error> {
+            prompts.withLock { $0.append(request.prompt) }
+            let text = request.prompt.hasPrefix("<query>") ? "- Swift 6.4 [swift.org]"
+                : request.instructions.contains("decide whether looking something up") ? #"{"kind":"web","query":"latest Swift release"}"#
+                : request.jsonSchema == nil ? "Let me see." : HostTests.summary
+            return HostAssistant { _ in AsyncThrowingStream { $0.yield(text); $0.finish() } }.stream(request)
+        }
+    }
+
+    @Test func whatIsLookedUpIsShownAndSavedButNotInTheNotes() async throws {
+        let assistant = Looker(), store = FakeStore(), library = CallLibrary(store: store) { assistant }
+        let session = CallSession(library: library), model = AppModel(session: session, library: library)
+        (session.looksThingsUp, session.searchesWeb) = (true, true)
+        session.beginCall()
+        let id = try #require(session.callID)
+        #expect(await eventually { session.notes != nil })
+        #expect(model.liveCall?.lookupPlaces == .init(web: true))
+        say("What is the latest Swift release?", .them, in: session)
+        #expect(await eventually { model.liveCall?.lookups.last?.state == .found })
+        #expect(model.liveCall?.lookups.last?.facts == [.init(text: "Swift 6.4", source: "swift.org")])
+
+        session.searchesWeb = false  // Nowhere left to look.
+        model.liveActions.lookUp?()
+        #expect(session.notes?.lookups.isLooking == false)
+        session.searchesWeb = true
+
+        await model.stop()
+        let saved = try #require(store.saved.withLock { $0[id] })
+        #expect(saved.lookups?.map(\.query) == ["latest Swift release"] && saved.lookups?.first?.isWeb == true)
+        #expect(saved.final != nil && model.report(id)?.lookups.first?.facts.first?.source == "swift.org")
+        #expect(assistant.prompts.withLock { $0.last?.contains("6.4") } == false)
+        session.notes?.lookups.lookUpNow()
+        #expect(session.notes?.lookups.isLooking == false)  // Over with the call.
+    }
+
+    @Test func aHostsAssistantOffersNoLookups() async {
+        let model = make(FakeStore(), assistant: HostAssistant { _ in AsyncThrowingStream { $0.finish() } })
+        model.session.beginCall()
+        #expect(await eventually { model.session.notes != nil })
+        #expect(model.liveCall?.lookupPlaces.isEmpty == true)
+        await model.stop()
+    }
+
     @Test func anEchoIsNeverReported() async {
         let model = make(FakeStore(), assistant: HostAssistant { _ in AsyncThrowingStream { $0.finish() } })
         var heard: [String] = []

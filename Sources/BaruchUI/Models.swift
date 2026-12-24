@@ -169,6 +169,8 @@ public struct CallSetup: Equatable, Sendable {
     /// As typed: names separated by commas.
     public var participants: String
     public var background: String
+    /// Whether Baruch may look things up during the call, and also on the web. The user can change both during it.
+    public var looksThingsUp = true, searchesWeb = true
 
     public init(appID: String? = nil, microphoneOnly: Bool = false, windowID: String? = nil, language: LanguageSetting = .english, userName: String = "",
                 participants: String = "", background: String = "") {
@@ -189,6 +191,8 @@ public struct PreCall: Equatable {
     public var isStarting: Bool
     /// The user pressed Start before there was a call, so Baruch starts when one begins.
     public var isWaiting: Bool
+    /// What the picked assistant can look up during a call. Empty hides the choice.
+    public var lookupPlaces = LookupPlaces()
 
     public init(apps: [MeetingApp] = [], automaticApp: AutomaticApp? = nil, account: ClaudeAccount = .checking,
                 problems: [Problem] = [], hebrewModelReady: Bool = true, languages: [LanguageSetting] = [.english, .hebrew], isStarting: Bool = false, isWaiting: Bool = false) {
@@ -302,6 +306,35 @@ public struct CatchingUp: Equatable, Sendable {
     private static func minutes(_ seconds: Double) -> Int? { seconds < 60 ? nil : Int((seconds / 60).rounded()) }
 }
 
+/// Something found for the user during a call, or being looked for. Nobody on the call said it.
+public struct LookedUp: Identifiable, Equatable, Sendable {
+    public struct Fact: Equatable, Sendable {
+        /// Where it was read, in words. Never a link: it may come from a stranger's message or page.
+        public var text, source: String
+        public init(text: String, source: String) { (self.text, self.source) = (text, source) }
+    }
+    public enum State: Equatable, Sendable { case looking, found, nothing, failed(String) }
+
+    public var id: UUID
+    /// Empty until it is known what to look for.
+    public var query: String
+    /// On the web, or else in the user's own accounts.
+    public var isWeb: Bool
+    public var state: State
+    public var facts: [Fact]
+
+    public init(id: UUID = UUID(), query: String = "", isWeb: Bool = false, state: State = .found, facts: [Fact] = []) {
+        (self.id, self.query, self.isWeb, self.state, self.facts) = (id, query, isWeb, state, facts)
+    }
+}
+
+/// Where the assistant can look things up during a call.
+public struct LookupPlaces: Equatable, Sendable {
+    public var accounts, web: Bool
+    public init(accounts: Bool = false, web: Bool = false) { (self.accounts, self.web) = (accounts, web) }
+    public var isEmpty: Bool { !accounts && !web }
+}
+
 public struct LiveCall: Equatable, Sendable {
     public var title: String
     public var language: LanguageSetting
@@ -330,6 +363,14 @@ public struct LiveCall: Equatable, Sendable {
     /// The call seems to be over, and listening stops then.
     public var endsAt: Date?
     public var catchingUp: CatchingUp?
+    /// Oldest first.
+    public var lookups: [LookedUp] = []
+    /// Empty hides everything about lookups.
+    public var lookupPlaces = LookupPlaces()
+    public var looksThingsUp = true, searchesWeb = true
+
+    /// Whether a lookup has anywhere to go.
+    var canLookUp: Bool { looksThingsUp && (lookupPlaces.accounts || lookupPlaces.web && searchesWeb) }
 
     public init(title: String, language: LanguageSetting = .automatic, detectedLanguage: SpokenLanguage? = nil, status: CallStatus = .listening, clock: CallClock = CallClock(),
                 answers: [SuggestedAnswer] = [], currentAnswerID: SuggestedAnswer.ID? = nil, answersAutomatically: Bool = true, notes: LiveNotes = LiveNotes(), notesUpdatedAt: Date? = nil,
@@ -434,6 +475,8 @@ public struct CallReport: Identifiable, Equatable, Sendable {
     public var progress: String?
     public var translation: Translation?
     public var questions: [CallQuestion] = []
+    /// What was found during the call.
+    public var lookups: [LookedUp] = []
 
     public init(id: UUID = UUID(), title: String, appName: String, date: Date, duration: TimeInterval?,
                 state: State = .ready, problem: Problem? = nil, summary: String = "", decisions: [String] = [], actionItems: [ActionItem] = [], transcript: [TranscriptLine] = []) {

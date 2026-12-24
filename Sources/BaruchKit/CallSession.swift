@@ -101,6 +101,12 @@ public final class CallSession {
     /// On unless the user turned it off. Set before the call; a host that gives its own background turns it off.
     public var writesBriefing = HostSettings.defaults.object(forKey: CallSession.briefingKey) as? Bool ?? true
     static let briefingKey = "briefsBeforeCall"
+    /// Whether things are looked up during the call, read-only, by an assistant that can; and whether also on the web. Both
+    /// can change during the call. `AppModel.setup` has the same choices for the user.
+    public var looksThingsUp = HostSettings.defaults.object(forKey: CallSession.lookupsKey) as? Bool ?? true { didSet { notes?.lookups.allowed = lookupKinds } }
+    public var searchesWeb = HostSettings.defaults.object(forKey: CallSession.webKey) as? Bool ?? true { didSet { notes?.lookups.allowed = lookupKinds } }
+    static let lookupsKey = "looksThingsUp", webKey = "searchesWeb"
+    private var lookupKinds: Set<LookupKind> { !looksThingsUp ? [] : searchesWeb ? [.accounts, .web] : [.accounts] }
     /// What was looked up for this call. It is added to what Claude knows once it is ready; answers don't wait for it.
     private(set) var briefing: String?
     private var briefingRun: Task<Void, Never>?
@@ -318,6 +324,7 @@ public final class CallSession {
         }
         guard state == .listening else { return }
         state = .stopping
+        notes?.lookups.stop()
         let awake = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Writing down the rest of a call")
         defer { ProcessInfo.processInfo.endActivity(awake) }
         await tearDown()
@@ -412,7 +419,11 @@ public final class CallSession {
         call.background = background
         let names = speakerNames
         call.transcript = lines.map { .init(id: $0.id, isMe: side(of: $0) == .me, time: $0.time, text: $0.text, name: names[$0.id]) }
-        if let notes { call.notes = .init(notes.notes) }
+        if let notes {
+            call.notes = .init(notes.notes)
+            let found = notes.lookups.shown.compactMap(SavedCall.Lookup.init)
+            call.lookups = found.isEmpty ? nil : found
+        }
         guard call != old || state == .stopping else { return }
         call.duration = Date().timeIntervalSince(began)
         library.save(call)
@@ -426,10 +437,12 @@ public final class CallSession {
                 guard let assistant = try await self?.library.findAssistant() else { return }
                 guard try await assistant.account().isLoggedIn else { throw ClaudeError.notLoggedIn }
                 guard let self, !Task.isCancelled else { return }
-                let call = CallNotes(assistant: assistant, configuration: .init(
+                var configuration = CallNotes.Configuration(
                     language: language, background: background, userName: userName, participants: participants,
                     interval: .seconds(60), answersAutomatically: answersAutomatically, keepsClaudeReady: true,
-                    answersWithin: 60, microphoneOnly: microphoneOnly != nil))
+                    answersWithin: 60, microphoneOnly: microphoneOnly != nil)
+                configuration.lookups = lookupKinds
+                let call = CallNotes(assistant: assistant, configuration: configuration)
                 self.assistant = assistant
                 watchNotes(of: call)
                 notes = call

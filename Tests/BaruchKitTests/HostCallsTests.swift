@@ -115,7 +115,7 @@ struct HostCallsTests {
     }
 
     @Test func everyLanguageHasTheWordsForAFile() {
-        #expect(CallWords.table.count == 12 && CallWords.table.values.allSatisfy { $0.count == 12 && !$0.contains("") })
+        #expect(CallWords.table.count == 12 && CallWords.table.values.allSatisfy { $0.count == 13 && !$0.contains("") })
         var call = SavedCall(id: UUID(), title: "Appel", appName: "Zoom", began: Date(), duration: 60, isHebrew: false)
         #expect(call.markdown.contains("## Transcript"))
         call.language = .french

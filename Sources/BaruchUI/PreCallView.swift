@@ -101,6 +101,15 @@ public struct PreCallView: View {
                 .disabled(model.isStarting || model.isWaiting)
             }
             Divider().overlay(Theme.border)
+            if !model.lookupPlaces.isEmpty {
+                switchRow("Look things up", detail: model.lookupPlaces.accounts ? "In your calendar, email, chat and files, during the call. Read-only." : "During the call, when someone needs a fact.",
+                          isOn: $setup.looksThingsUp)
+                Divider().overlay(Theme.border)
+                if setup.looksThingsUp, model.lookupPlaces.web {
+                    switchRow("Search the web too", detail: "What to search for goes to a search service.", isOn: $setup.searchesWeb)
+                    Divider().overlay(Theme.border)
+                }
+            }
             row("Language") {
                 if setup.language == .hebrew && !model.hebrewModelReady {
                     Button("Improve Hebrew…", action: actions.improveHebrew)
@@ -202,6 +211,18 @@ public struct PreCallView: View {
             content()
         }
         .padding(.horizontal, 16)
+        .frame(minHeight: 46)
+    }
+
+    private func switchRow(_ label: LocalizedStringKey, detail: LocalizedStringKey, isOn: Binding<Bool>) -> some View {
+        Toggle(isOn: isOn) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(label).font(.system(size: 13)).foregroundStyle(Theme.text)
+                Text(detail).font(.system(size: 11)).foregroundStyle(Theme.muted).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .toggleStyle(PillSwitchStyle())
+        .padding(.horizontal, 16).padding(.vertical, 8)
         .frame(minHeight: 46)
     }
 

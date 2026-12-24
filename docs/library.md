@@ -25,6 +25,8 @@ macOS 26 is the oldest version supported.
 - `AppModel.session` has the `state`, `callID`, `transcript` and `error`, and turns live answers (`answersAutomatically`) and Baruch's own briefing (`writesBriefing`) on or off.
 - Before quitting: `CallSession.save()`, then `Recordings.stopAllForQuit()` if `Recordings.isActive`. macOS can keep recording for an app that skips this. `CallSession.secondsBehind` is how long the text still needs.
 
+- `AppModel.setup.looksThingsUp` and `.searchesWeb` turn lookups during a call on or off, and those on the web. Both are on until the user or the host changes them, and are remembered. They only matter with a command that can look things up (`ClaudeCLI.Provider.lookups`). A `SavedCall` has what was found in `lookups`, which nobody said on the call.
+
 ## With only the microphone
 For people talking in one room, and for users who refuse the permission to record apps.
 - `CallSession.microphoneOnly` is nil when an app is recorded, and otherwise says why not: `.chosen`, or `.noPermission` when macOS doesn't allow it. It stays after the call. The saved call has `SavedCall.microphoneOnly`.
@@ -35,7 +37,8 @@ For people talking in one room, and for users who refuse the permission to recor
 
 ## The assistant
 - `Assistant` (`BaruchNotes`) is what `CallNotes`, `Briefing` and `SpeakerNames` talk to: `account()`, `stream(_:)`, `run(_:)`, `prepare(_:)`, `stopWaiting()`, and `canLookUp` with `lookUpTools(timeout:)` for the briefing. `ClaudeCLI` is one.
-- `HostAssistant` is another, made from a closure the host gives: an `AssistantRequest` in, pieces of text out. When the request has a `jsonSchema` the host has to pass it on to its model; Baruch finds the JSON in the text. It never looks things up, so there is no briefing. The prompt holds what others said on the call, so the host must give its model no tools.
+- `Assistant.lookups` says what can be looked up during a call, and is empty unless an assistant says otherwise. One that returns a kind must hold a run to exactly the tools in `AssistantRequest.tools`, and refuse a run it can't hold to them. Add a check with the real program to `Tests/lookup-lock.sh` before turning a kind on.
+- `HostAssistant` is another, made from a closure the host gives: an `AssistantRequest` in, pieces of text out. When the request has a `jsonSchema` the host has to pass it on to its model; Baruch finds the JSON in the text. It never looks things up, so there is no briefing and there are no lookups during a call. The prompt holds what others said on the call, so the host must give its model no tools.
 - Give it to `AppModel`. It is the default then, until the user picks another ("provider" in the defaults, where it is "host"). It is offered as `AssistantProvider.host` when `Brand.current.assistantName` is set, so set both or neither.
 
 ## Calls
@@ -45,6 +48,9 @@ For people talking in one room, and for users who refuse the permission to recor
 
 ## The window during a call
 `WindowPlace.staysWithCalls = true` is for a host without a Dock icon, whose window would be lost under the meeting's. When a call begins, the window becomes the strip at the side of the screen and floats above other apps, full-screen ones too, without taking the keyboard from them. When it ends, the window is as it was. A pin in the toolbar turns the floating off; that choice and the side are remembered. A host that raises the window itself calls `WindowPlace.settle()` after, for its level. Baruch's own window doesn't do this.
+
+## Screen sharing
+The Baruch app keeps its windows out of screen sharing with `ScreenPrivacy.shared.start()`. That covers every window of the app, so a host's are never touched unless it calls this itself. A host that wants it for only one window sets that window's `sharingType` to `.none`.
 
 ## A host's own calls
 For a host that keeps past calls in files of its own. Give `HostCalls` to `AppModel(store: nil, assistant:hostCalls:)`; nothing of a call is then kept by Baruch.

@@ -36,6 +36,14 @@ public final class AppModel {
     public var setup: CallSetup {
         didSet {
             remember()
+            if setup.looksThingsUp != oldValue.looksThingsUp {
+                defaults.set(setup.looksThingsUp, forKey: CallSession.lookupsKey)
+                session.looksThingsUp = setup.looksThingsUp
+            }
+            if setup.searchesWeb != oldValue.searchesWeb {
+                defaults.set(setup.searchesWeb, forKey: CallSession.webKey)
+                session.searchesWeb = setup.searchesWeb
+            }
             if setup.provider != oldValue.provider {
                 defaults.set(setup.provider.rawValue, forKey: "provider")
                 account = .checking
@@ -98,6 +106,7 @@ public final class AppModel {
         setup = CallSetup(language: defaults.string(forKey: Key.language).flatMap(LanguageSetting.init).flatMap { HostSettings.languages.contains($0) ? $0 : nil } ?? HostSettings.languages.first ?? .automatic,
                           userName: defaults.string(forKey: Key.userName) ?? NSFullUserName())
         setup.provider = Self.picked
+        (setup.looksThingsUp, setup.searchesWeb) = (session.looksThingsUp, session.searchesWeb)
         session.onBegin = { [weak self] in self?.callBegan() }
         session.onLine = { [weak self] line in
             guard let self, let id = self.session.callID else { return }
@@ -119,6 +128,9 @@ public final class AppModel {
 
     /// The command in use. Nil is the host's assistant.
     private var command: ClaudeCLI.Provider? { .init(rawValue: setup.provider.rawValue) }
+
+    /// Empty for the host's assistant, which looks nothing up.
+    private var lookupPlaces: LookupPlaces { .init(command?.lookups ?? []) }
 
     private func remember() {
         defaults.set(setup.language.rawValue, forKey: Key.language)
@@ -199,10 +211,12 @@ public final class AppModel {
         if session.callID == nil, let error = session.error { problems.append(.other(error)) }
         if let notice { problems.append(.other(notice)) }
         if let problem = library.problem { problems.append(.other(problem)) }
-        return PreCall(apps: session.apps.map { app in
+        var form = PreCall(apps: session.apps.map { app in
             MeetingApp(id: app.bundleIdentifier, name: app.applicationName,
                        icon: NSRunningApplication(processIdentifier: app.processID)?.icon)
         }, automaticApp: automaticApp, account: account, problems: problems, hebrewModelReady: hebrew.hasWhisper && hebrew.download == .done, languages: HostSettings.languages, isStarting: session.state == .preparing, isWaiting: isWaiting)
+        form.lookupPlaces = lookupPlaces
+        return form
     }
 
     /// Whether anything goes on that would be lost if the host let go of this now: a call or the wait for one, notes being
@@ -351,7 +365,7 @@ public final class AppModel {
         if let error = session.notesError { problems.append(Problem(error, from: command)) }
         if let problem = library.problem { problems.append(.other(problem)) }
         let notes = session.notes
-        return LiveCall(
+        var call = LiveCall(
             title: title, language: LanguageSetting(rawValue: session.languageChoice.rawValue) ?? .automatic,
             detectedLanguage: SpokenLanguage(rawValue: session.language.rawValue), status: status, clock: clock,
             answers: notes?.answers.map { SuggestedAnswer($0, from: command) } ?? [], currentAnswerID: notes?.currentAnswerID, answersAutomatically: session.answersAutomatically,
@@ -360,12 +374,17 @@ public final class AppModel {
             transcript: session.transcript,
             problems: problems, microphoneOnly: session.microphoneOnly, knowsUserVoice: session.knowsUserVoice, endsAt: session.endsAt,
             catchingUp: CatchingUp(sound: session.backlog.sound, timeLeft: session.backlog.timeLeft, isOver: session.state == .stopping))
+        call.lookups = notes?.lookups.shown.map { LookedUp($0, from: command) } ?? []
+        // Of the assistant this call began with, whatever is picked for the next.
+        call.lookupPlaces = notes.map { LookupPlaces($0.lookups.possible) } ?? .init()
+        (call.looksThingsUp, call.searchesWeb) = (session.looksThingsUp, session.searchesWeb)
+        return call
     }
 
     var levels: AudioLevels { AudioLevels(me: session.level[.me] ?? 0, them: session.level[.them] ?? 0) }
 
     var liveActions: LiveCallActions {
-        LiveCallActions(
+        var actions = LiveCallActions(
             stop: { [self] in Task { await stop() } },
             answerNow: { [self] in session.notes?.answerNow() },
             updateNotes: { [self] in Task { await session.notes?.updateNotes() } },
@@ -373,6 +392,10 @@ public final class AppModel {
             copy: { Self.copy($0) },
             fix: { [self] in fix($0) },
             keepListening: { [self] in session.keepListening() })
+        actions.lookUp = { [self] in session.notes?.lookups.lookUpNow() }
+        actions.setLooksThingsUp = { [self] in setup.looksThingsUp = $0 }
+        actions.setSearchesWeb = { [self] in setup.searchesWeb = $0 }
+        return actions
     }
 
     private func callBegan() {
@@ -444,7 +467,7 @@ public final class AppModel {
             else if call.final != nil { .ready }
             else if let failure = library.failures[id] { .failed(Problem(failure, from: command)) }
             else { .notWritten }
-        return CallReport(
+        var report = CallReport(
             id: id, title: call.title, appName: call.appName, date: call.began, duration: call.duration, state: state,
             problem: id == session.callID ? session.error.map(Problem.other) : nil,
             summary: call.final?.summary ?? call.notes.summary, decisions: call.final?.decisions ?? call.notes.decisions,
@@ -454,6 +477,10 @@ public final class AppModel {
                                     task: item.task, owner: item.owner, due: item.due)
             },
             transcript: call.readable.map { .init(id: $0.id, side: $0.isMe ? .me : .them, time: $0.time, text: $0.text, speaker: $0.name) })
+        report.lookups = (call.lookups ?? []).map { lookup in
+            .init(id: lookup.id, query: lookup.query, isWeb: lookup.isWeb, facts: lookup.facts.map { .init(text: $0.text, source: $0.source) })
+        }
+        return report
     }
 
     func reportActions(_ id: UUID) -> CallReportActions {
@@ -607,6 +634,25 @@ extension Problem {
         case .unavailable(let reason): .transcriptOnly(reason)
         default: .other(error.localizedDescription)
         }
+    }
+}
+
+extension LookupPlaces {
+    init(_ kinds: Set<LookupKind>) { self.init(accounts: kinds.contains(.accounts), web: kinds.contains(.web)) }
+}
+
+extension LookedUp {
+    init(_ lookup: Lookup, from command: ClaudeCLI.Provider?) {
+        let state: State = switch lookup.state {
+        case .looking: .looking
+        case .found: .found
+        case .nothing: .nothing
+        // Its own time limit is short, so this says little about the connection.
+        case .failed(.timedOut): .failed(String(localized: "That took too long."))
+        case .failed(let error): .failed(error.message(for: command))
+        }
+        self.init(id: lookup.id, query: lookup.query, isWeb: lookup.kind == .web, state: state,
+                  facts: lookup.facts.map { .init(text: $0.text, source: $0.source) })
     }
 }
 

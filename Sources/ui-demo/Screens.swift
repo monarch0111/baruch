@@ -65,6 +65,17 @@ struct Screen: Identifiable {
         Screen("1-window-side-before-call", 360, 820, chrome: true) { HistoryDemo(calls: Samples.history, selection: []) },
         Screen("2-window-live-reading-old-call", 1120, 760, chrome: true) { LiveWindowDemo(call: Samples.live(), selection: Samples.report.id) },
 
+        // Lookups
+        live("2-lookup-accounts", Samples.lookingUp([Samples.foundInAccounts])),
+        live("2-lookup-web", Samples.lookingUp([Samples.foundOnWeb], answers: [])),
+        live("2-lookup-looking", Samples.lookingUp([LookedUp(state: .looking)])),
+        live("2-lookup-nothing", Samples.lookingUp([LookedUp(query: "when the Leeds contract ends", state: .nothing)])),
+        live("2-lookup-failed", Samples.lookingUp([LookedUp(query: "when the Leeds contract ends", state: .failed("That took too long."))])),
+        live("2-lookup-hebrew", Samples.edited(Samples.live(.hebrew)) { $0.lookupPlaces = .init(accounts: true, web: true); $0.lookups = [Samples.foundHebrew] }),
+        Screen("2-lookup-window-side", 340, 820, chrome: true) { LiveWindowDemo(call: Samples.lookingUp([Samples.foundInAccounts])) },
+        Screen("1-before-call-lookups", 620, 800) { pre(Samples.edited(PreCall(apps: Samples.apps, account: Samples.account)) { $0.lookupPlaces = .init(accounts: true, web: true) }, CallSetup(appID: "chrome", userName: "Dana")) },
+        Screen("3-after-call-lookups", 760, 980) { report(Samples.edited(Samples.report) { $0.lookups = [Samples.foundInAccounts, Samples.foundOnWeb] }) },
+
         // 3. After a call
         Screen("3-after-call", 760, 780) { report(Samples.report) },
         Screen("3-after-call-transcript", 760, 780) { report(Samples.report, tab: .transcript) },
@@ -120,7 +131,13 @@ struct Screen: Identifiable {
         Screen("8-app-icon") { AppIconDemo() },
     ]
 
-    static let liveActions = LiveCallActions(stop: {}, answerNow: {}, updateNotes: {}, answerAutomatically: { _ in }, copy: { _ in }, fix: { _ in })
+    static let liveActions = {
+        var actions = LiveCallActions(stop: {}, answerNow: {}, updateNotes: {}, answerAutomatically: { _ in }, copy: { _ in }, fix: { _ in })
+        actions.lookUp = {}
+        actions.setLooksThingsUp = { _ in }
+        actions.setSearchesWeb = { _ in }
+        return actions
+    }()
     static let reportActions = CallReportActions(copy: {}, email: {}, shared: { "" }, exportMarkdown: {}, retry: {}, delete: {}, rename: { _ in }, fix: { _ in })
 
     private static func pre(_ model: PreCall, _ setup: CallSetup) -> PreCallDemo { PreCallDemo(model: model, setup: setup) }
@@ -221,8 +238,7 @@ struct LiveWindowDemo: View {
             if selection == [Samples.report.id] {
                 CallReportView(Samples.report, actions: Screens.reportActions)
             } else {
-                LivePanelView(call, levels: { Samples.levels }, foldDelay: foldDelay, actions: LiveCallActions(
-                    stop: {}, answerNow: {}, updateNotes: {}, answerAutomatically: { _ in }, copy: { _ in }, fix: { _ in }))
+                LivePanelView(call, levels: { Samples.levels }, foldDelay: foldDelay, actions: Screens.liveActions)
             }
         }
     }

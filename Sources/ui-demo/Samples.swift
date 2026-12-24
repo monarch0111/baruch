@@ -149,6 +149,21 @@ import SwiftUI
         }
     }
 
+    static func lookingUp(_ lookups: [LookedUp], answers: [SuggestedAnswer]? = nil) -> LiveCall {
+        edited(live(answers: answers)) { $0.lookupPlaces = .init(accounts: true, web: true); $0.lookups = lookups }
+    }
+
+    static let foundInAccounts = LookedUp(query: "price per seat agreed with Maya", facts: [
+        .init(text: "42 dollars a seat for 120 seats, fixed until March 31.", source: "Gmail: Renewal terms"),
+        .init(text: "The Leeds pilot starts on February 2 with 14 users.", source: "Calendar: Leeds pilot kickoff"),
+    ])
+    static let foundOnWeb = LookedUp(query: "latest stable Swift release", isWeb: true, facts: [
+        .init(text: "Swift 6.4 came out on September 15, 2026.", source: "swift.org"),
+    ])
+    static let foundHebrew = LookedUp(query: "מחיר למשתמש שסוכם עם מאיה", facts: [
+        .init(text: "42 דולר למשתמש ל-120 משתמשים, קבוע עד 31 במרץ.", source: "Gmail: Renewal terms"),
+    ])
+
     static let levels = AudioLevels(me: 0.002, them: 0.09)
 
     // MARK: After a call

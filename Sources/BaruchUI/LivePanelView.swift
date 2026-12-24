@@ -10,6 +10,10 @@ public struct LiveCallActions {
     var share: (@MainActor (ShareSource.ID?) -> Void)?
     var setLanguage: (@MainActor (LanguageSetting) -> Void)?
     var keepListening: @MainActor () -> Void
+    /// Looks up what was just said.
+    public var lookUp: (@MainActor () -> Void)?
+    /// Turn lookups, and those on the web, on or off.
+    public var setLooksThingsUp, setSearchesWeb: (@MainActor (Bool) -> Void)?
 
     /// `share(nil)` means the user stopped presenting.
     public init(stop: @escaping @MainActor () -> Void, answerNow: @escaping @MainActor () -> Void, updateNotes: @escaping @MainActor () -> Void,
@@ -40,6 +44,8 @@ public struct LivePanelView: View {
     @State private var foldedAnswer: SuggestedAnswer.ID?
     /// Opened again by the user, so it stays open.
     @State private var openedAnswer: SuggestedAnswer.ID?
+    /// The result the user put away. The next one shows again.
+    @State private var hiddenLookup: LookedUp.ID?
     private let foldDelay: Double
     private struct FoldKey: Equatable { let id: UUID, isSpent: Bool }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -81,6 +87,10 @@ public struct LivePanelView: View {
                         if !Task.isCancelled { foldedAnswer = answer.id }
                     }
                 }
+                if let lookup = call.lookups.last, lookup.id != hiddenLookup {
+                    LookupCard(lookup: lookup, maxHeight: height * 0.3) { hiddenLookup = lookup.id }
+                        .padding(.horizontal, 12).padding(.bottom, 12)
+                }
                 if tab == .notes {
                     if !call.notes.followUps.isEmpty { FollowUps(items: Array(call.notes.followUps.prefix(2))) }
                     NotesTab(call: call).frame(maxHeight: .infinity)
@@ -91,6 +101,7 @@ public struct LivePanelView: View {
             .frame(maxWidth: 640).frame(maxWidth: .infinity)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: answerIndex)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: foldedAnswer)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: call.lookups.last?.id)
             footer
         }
         .frame(minWidth: 320, idealWidth: 360, minHeight: 420, idealHeight: 740)
@@ -103,6 +114,8 @@ public struct LivePanelView: View {
     private var currentIndex: Int? { call.answers.firstIndex { $0.id == call.currentAnswerID } ?? call.answers.indices.last }
     private var answerIndex: Int? { call.answers.firstIndex { $0.id == heldAnswer } ?? currentIndex }
     private var canAsk: Bool { call.status == .listening && call.hasClaude }
+    /// One at a time.
+    private var canLookUpNow: Bool { canAsk && call.canLookUp && call.lookups.last?.state != .looking }
 
     private func stepAnswer(by step: Int) {
         guard let index = answerIndex, call.answers.indices.contains(index + step) else { return }
@@ -158,11 +171,19 @@ public struct LivePanelView: View {
 
     /// Always in sight, so it is plain whether answers will come by themselves. Off, they still come when asked for.
     private var answersSwitch: some View {
-        Toggle("Proactive mode", isOn: Binding { call.answersAutomatically } set: { actions.answerAutomatically($0) })
-            .toggleStyle(PillSwitchStyle())
-            .help("Suggests answers when someone asks you a question")
-            .accessibilityHint("Suggests answers when someone asks you a question")
-            .padding(.horizontal, 16).padding(.bottom, 10)
+        HStack(spacing: 14) {
+            Toggle("Proactive mode", isOn: Binding { call.answersAutomatically } set: { actions.answerAutomatically($0) })
+                .toggleStyle(PillSwitchStyle())
+                .help("Suggests answers when someone asks you a question")
+                .accessibilityHint("Suggests answers when someone asks you a question")
+            if let lookUp = actions.lookUp, call.canLookUp {
+                Button("Look it up", systemImage: "magnifyingglass", action: lookUp)
+                    .buttonStyle(PillButtonStyle()).fixedSize().disabled(!canLookUpNow)
+                    .help("Look up what was just said (⌘L)")
+                    .accessibilityHint("Looks up what was just said")
+            }
+        }
+        .padding(.horizontal, 16).padding(.bottom, 10)
     }
 
     /// Stays all through the call, or it would look as if the others on a call said nothing.
@@ -197,6 +218,13 @@ public struct LivePanelView: View {
             Divider()
             Button("Update the summary now", action: actions.updateNotes).disabled(!canAsk || call.isUpdatingNotes)
             if let pause = actions.pause { Button("Pause listening", action: pause).disabled(call.status != .listening) }
+            if !call.lookupPlaces.isEmpty, let setLooksThingsUp = actions.setLooksThingsUp {
+                Divider()
+                Toggle("Look things up", isOn: Binding { call.looksThingsUp } set: { setLooksThingsUp($0) })
+                if call.lookupPlaces.web, let setSearchesWeb = actions.setSearchesWeb {
+                    Toggle("Search the web too", isOn: Binding { call.searchesWeb } set: { setSearchesWeb($0) }).disabled(!call.looksThingsUp)
+                }
+            }
             if let setLanguage = actions.setLanguage {
                 Picker("Language", selection: Binding { call.language } set: { setLanguage($0) }) {
                     ForEach(LanguageSetting.own) { option in
@@ -229,6 +257,7 @@ public struct LivePanelView: View {
         Group {
             Button(String()) { if canAsk { actions.answerNow() } }.keyboardShortcut(.return)
             Button(String()) { if canAsk && !call.isUpdatingNotes { actions.updateNotes() } }.keyboardShortcut("r")
+            Button(String()) { if canLookUpNow { actions.lookUp?() } }.keyboardShortcut("l")
             Button(String()) { stepAnswer(by: -1) }.keyboardShortcut("[")
             Button(String()) { stepAnswer(by: 1) }.keyboardShortcut("]")
             if let toggle = call.status == .paused ? actions.resume : call.status == .listening ? actions.pause : nil {
@@ -404,6 +433,63 @@ private struct AnswerCard: View {
         var caret = AttributedString(" ▍")
         caret.foregroundColor = Theme.accent
         return Text(AttributedString(answer.text) + caret)
+    }
+}
+
+// MARK: Looked up
+
+/// What was found while people talked. It looks unlike an answer, because it isn't something to say.
+private struct LookupCard: View {
+    let lookup: LookedUp
+    let maxHeight: CGFloat
+    let hide: @MainActor () -> Void
+    @State private var contentHeight: CGFloat = 20
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                SectionLabel("Looked up")
+                if !lookup.query.isEmpty {
+                    Label(lookup.isWeb ? "On the web" : "In your accounts", systemImage: lookup.isWeb ? "globe" : "tray.full")
+                        .font(.system(size: 11)).foregroundStyle(Theme.muted).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                if lookup.state != .looking {
+                    Button("Hide", systemImage: "xmark", action: hide).buttonStyle(IconButtonStyle()).help("Hide this result")
+                }
+            }
+            .frame(minHeight: 28)
+            if !lookup.query.isEmpty {
+                Text(lookup.query).font(.system(size: 11)).foregroundStyle(Theme.muted).lineLimit(2)
+                    .directed(by: lookup.query).help(lookup.query)
+                    .accessibilityLabel(String(localized: "Looked for: \(lookup.query)"))
+            }
+            ScrollView {
+                content.frame(maxWidth: .infinity, alignment: .leading)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+            }
+            .frame(height: min(contentHeight, maxHeight))
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        .padding(.leading, 14).padding(.trailing, 8).padding(.top, 4).padding(.bottom, 12)
+        .card()
+        .accessibilityElement(children: .contain)
+        .id(lookup.id)
+        .transition(.opacity)
+    }
+
+    @ViewBuilder private var content: some View {
+        switch lookup.state {
+        case .looking:
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text("Looking it up…").font(.system(size: 13)).foregroundStyle(Theme.muted)
+            }
+        case .nothing: Text("Nothing found.").font(.system(size: 13)).foregroundStyle(Theme.muted)
+        case .failed(let reason):
+            Text(reason).font(.system(size: 13)).foregroundStyle(Theme.redText).fixedSize(horizontal: false, vertical: true)
+        case .found: LookedUpFacts(facts: lookup.facts)
+        }
     }
 }
 

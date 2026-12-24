@@ -38,6 +38,17 @@ public struct SavedCall: Codable, Equatable, Identifiable, Sendable {
         public var corrections: [Fix]?
     }
 
+    /// Something Baruch found during the call. Nobody said it.
+    public struct Lookup: Codable, Equatable, Sendable {
+        public struct Fact: Codable, Equatable, Sendable { public var text, source: String }
+        public var id: UUID
+        public var time: Date
+        public var query: String
+        /// On the web, or else in the user's own accounts.
+        public var isWeb: Bool
+        public var facts: [Fact]
+    }
+
     public struct Fix: Codable, Equatable, Sendable { public var heard, meant: String }
 
     public var id: UUID
@@ -58,6 +69,8 @@ public struct SavedCall: Codable, Equatable, Identifiable, Sendable {
     /// Only the microphone was heard. Then `isMe` is true only for lines in the user's own voice, and every other line has a
     /// name. Missing in calls that recorded an app.
     public var microphoneOnly: Bool?
+    /// What was looked up during the call and found. Missing when there was nothing, and in calls saved before there were lookups.
+    public var lookups: [Lookup]?
 }
 
 // MARK: From and to BaruchNotes
@@ -71,6 +84,15 @@ extension SavedCall.Final {
         self.init(summary: summary.summary, decisions: summary.decisions,
                   actionItems: summary.actionItems.map { .init(task: $0.task, owner: $0.owner, due: $0.due) },
                   corrections: summary.corrections?.map { .init(heard: $0.heard, meant: $0.meant) })
+    }
+}
+
+extension SavedCall.Lookup {
+    /// Nil unless it found something.
+    init?(_ lookup: BaruchNotes.Lookup) {
+        guard lookup.state == .found else { return nil }
+        self.init(id: lookup.id, time: lookup.askedAt, query: lookup.query, isWeb: lookup.kind == .web,
+                  facts: lookup.facts.map { .init(text: $0.text, source: $0.source) })
     }
 }
 
@@ -117,7 +139,8 @@ extension SavedCall {
         let summary = final?.summary ?? notes.summary
         let decisions = final?.decisions ?? notes.decisions
         let tasks = final?.actionItems.map { [$0.task, $0.owner, $0.due].compactMap { $0 }.joined(separator: " · ") } ?? []
-        return ([appName, participants.joined(separator: ", ")] + [summary] + decisions + tasks + readable.map(\.text) + [background])
+        let found = (lookups ?? []).flatMap { [$0.query] + $0.facts.map(\.text) }
+        return ([appName, participants.joined(separator: ", ")] + [summary] + decisions + tasks + readable.map(\.text) + found + [background])
             .first(where: has).map { Self.excerpt($0, around: query) }
     }
 
@@ -154,6 +177,12 @@ extension SavedCall {
         } else if !notes.summary.isEmpty {
             parts += ["## \(words.liveSummary)", notes.summary]
             if !notes.decisions.isEmpty { parts += ["## \(words.decisions)", list(notes.decisions, none: "")] }
+        }
+        if let lookups, !lookups.isEmpty {
+            parts.append("## \(words.lookedUp)")
+            parts += lookups.map { lookup in
+                "**\(lookup.query)**\n\n" + lookup.facts.map { "- \($0.text) (\($0.source))" }.joined(separator: "\n")
+            }
         }
         parts.append("## \(words.transcript)")
         parts += readable.map { line in

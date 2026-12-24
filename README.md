@@ -65,6 +65,25 @@ defaults write local.baruch.app briefsBeforeCall -bool false
 
 Then quit and reopen Baruch.
 
+## Looking things up during a call
+
+When someone asks something, or you or anyone else says they'll check or find it, Baruch may look it up while you go on talking. A small model without tools reads the last minutes and your background, decides whether that would help, and writes a short query. A second run gets that query, and a card shows one to three lines, each with where it's from. Later answers use them. Questions from others count as well as yours. **Look it up** (⌘L) does it at once for whatever was just said, and also says when nothing was found.
+
+| | Your accounts | The web |
+|---|---|---|
+| Claude Code | yes | yes |
+| Antigravity CLI | no | yes |
+| Codex CLI | no | no |
+
+- **Your accounts** means the connectors you set up in Claude Code and the files on this Mac, under the same rules as the briefing: only tools whose names show they read, listed anew for each lookup, and no web.
+- **The web** means a search and nothing else: no opening of pages, no connectors, no files, no commands. That run gets the query only, never the transcript. The two are never in one run.
+- A kind is off where a test with the real program couldn't show that a run is held to it. Codex's search tool also opens pages. The connectors of Codex and Antigravity CLI couldn't be tried without real accounts or changed settings.
+- One at a time, up to 25 seconds, and at most 12 by themselves in a call. They stop when the call ends.
+
+What was found is saved with the call under **Looked up during the call**, apart from the notes, because nobody said it. It is in the saved Markdown file, but not in what you email, copy or share. Turn lookups, or only those on the web, off in the form before a call or in the **…** menu during it.
+
+After updating one of the programs, `Tests/lookup-lock.sh claude`, `agy` or `codex` checks the limits with the real one and made-up accounts.
+
 ## Who is speaking
 
 The meeting app's sound arrives as one mix, so Baruch tells people apart in three ways:
@@ -84,7 +103,15 @@ For names said aloud, on 20 AMI meetings with the voices already told apart, 29%
 
 ## Privacy
 
-Audio is transcribed on your Mac, and voices are told apart there too. The audio isn't uploaded or saved to disk, and neither are the pictures of the meeting window used to read names. To tell you from people in the room, Baruch keeps a description of your voice (192 numbers, no audio) in `~/Library/Application Support/Baruch/my-voice.json`; it never leaves your Mac, and you can delete it. Transcripts and notes are saved in `~/Library/Application Support/Baruch/Calls` until you delete them, which moves them to the Trash. For notes and answers, Baruch sends transcript text, call context and any included slide images to your selected provider. Codex runs in ephemeral mode. Antigravity CLI saves every conversation, so Baruch deletes each of its own right after the answer; if Baruch quits or crashes in the middle of one, that copy stays in `~/.gemini/antigravity-cli`. Baruch refuses every tool to Antigravity CLI, so it can't read or change files; `Tests/agy-lock.sh` checks that against the version you have. It gets the text of slides, not the pictures. Baruch removes temporary slide files after each request. With Claude Code, the optional briefing can also read connected services and local files as described above. Tell people when you're taking notes of a call; in some places the law requires it.
+Audio is transcribed on your Mac, and voices are told apart there too. The audio isn't uploaded or saved to disk, and neither are the pictures of the meeting window used to read names. To tell you from people in the room, Baruch keeps a description of your voice (192 numbers, no audio) in `~/Library/Application Support/Baruch/my-voice.json`; it never leaves your Mac, and you can delete it. Transcripts and notes are saved in `~/Library/Application Support/Baruch/Calls` until you delete them, which moves them to the Trash. For notes and answers, Baruch sends transcript text, call context and any included slide images to your selected provider. Codex runs in ephemeral mode. Antigravity CLI saves every conversation, so Baruch deletes each of its own right after the answer; if Baruch quits or crashes in the middle of one, that copy stays in `~/.gemini/antigravity-cli`. Baruch refuses every tool to Antigravity CLI, so it can't read or change files; `Tests/agy-lock.sh` checks that against the version you have. It gets the text of slides, not the pictures. Baruch removes temporary slide files after each request. With Claude Code, the optional briefing and the lookups during a call can also read connected services and local files as described above; what they read goes to Anthropic, like the transcript.
+
+A web search sends its query to your provider and the search service it uses. The query is written from the transcript and your background, by a model told to leave private details out. Baruch refuses queries with an email address, a link or a long number, but it can't recognise every private detail, so turn **Search the web too** off for calls where that matters. Because anyone on a call can ask a question, others can set off a lookup in your accounts. Only you see the result, unless your screen shows it.
+
+Baruch's own windows are left out of screen sharing, recordings and screenshots. Its menu bar icon still shows. This was checked on macOS 27.2 with Apple's screen capture and `screencapture`, not on macOS 26 and not in each meeting app, so try it with yours before you rely on it. A camera or someone beside you still sees the screen. To show the windows, for example to take a screenshot of Baruch, turn on **Window > Show in Screen Sharing and Screenshots**.
+
+With Codex, Baruch turns off every feature it knows to bring tools, connectors of your ChatGPT account included. Versions of Baruch before this left those connectors within Codex's reach while it read a call.
+
+Tell people when you're taking notes of a call; in some places the law requires it.
 
 ## Testing without a call
 

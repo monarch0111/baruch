@@ -242,6 +242,24 @@ public struct CallReportView: View {
                 if report.decisions.isEmpty { none("Nothing was decided.") } else { BulletList(items: report.decisions, size: 13) }
             }
         }
+        if report.state != .loading, !report.lookups.isEmpty { lookedUp }
+    }
+
+    /// Apart from the notes, because nobody said it.
+    private var lookedUp: some View {
+        section("Looked up during the call", count: report.lookups.count) {
+            VStack(alignment: .leading, spacing: 14) {
+                ForEach(report.lookups) { lookup in
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(verbatim: lookup.query).font(.system(size: 12)).foregroundStyle(Theme.muted)
+                            .fixedSize(horizontal: false, vertical: true).textSelection(.enabled).directed(by: lookup.query)
+                        LookedUpFacts(facts: lookup.facts)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                none("\(Brand.current.name) found these. Nobody said them on the call, and they aren't in what you email, copy or share.")
+            }
+        }
     }
 
     private func writeNow(_ text: LocalizedStringKey) -> some View {

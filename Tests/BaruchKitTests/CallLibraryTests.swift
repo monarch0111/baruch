@@ -257,6 +257,26 @@ final class CallLibraryTests {
         #expect(!text.contains("during the call"))
     }
 
+    @Test func whatWasLookedUpIsKeptApartAndNeverSent() throws {
+        var call = call("Review")
+        call.final = .init(summary: "All agreed.", decisions: [], actionItems: [])
+        #expect(!call.markdown.contains("Looked up"))
+        call.lookups = [.init(id: UUID(), time: Date(timeIntervalSince1970: 1000), query: "price with Dana", isWeb: false,
+                              facts: [.init(text: "42 dollars [here](http://example.com)", source: "Mail: Renewal")])]
+        #expect(call.markdown.contains("## Looked up during the call (not said on it)\n\n**price with Dana**\n\n- 42 dollars [here] (http://example.com) (Mail: Renewal)\n\n## Transcript"))
+        #expect(call.match("42 dollars") != nil)
+        for text in [call.plainText, call.html, call.email?.absoluteString.removingPercentEncoding ?? "42"] { #expect(!text.contains("42")) }
+        #expect(!call.linesForNotes.contains { $0.text.contains("42") } && !call.notesConfiguration.background.contains("42"))
+        #expect(try JSONDecoder().decode(SavedCall.self, from: JSONEncoder().encode(call)) == call)
+    }
+
+    @Test func callsSavedBeforeLookupsStillOpen() throws {
+        let old = #"{"id":"6F1D1E0E-0000-4000-8000-000000000001","title":"Old","appName":"Zoom","began":0,"duration":60,"isHebrew":false,"userName":"","participants":[],"background":"","transcript":[],"notes":{"summary":"","decisions":[],"followUps":[]}}"#
+        let call = try JSONDecoder().decode(SavedCall.self, from: Data(old.utf8))
+        #expect(call.title == "Old" && call.lookups == nil)
+        #expect(try !String(decoding: JSONEncoder().encode(call), as: UTF8.self).contains("lookups"))
+    }
+
     @Test func sharedNotesAreReadableAndSafe() throws {
         var call = call("Review & plans", ["A secret aside"])
         call.userName = "Dana"
