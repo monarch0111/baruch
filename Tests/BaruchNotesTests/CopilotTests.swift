@@ -79,7 +79,9 @@ struct CopilotTests {
         for try await part in fake.cli.stream(request) {
             switch part {
             case .text(let piece): pieces.append(piece)
-            case .reply(let whole): reply = whole
+            case .reply(let whole):
+                reply = whole
+                #expect(!FileManager.default.fileExists(atPath: fake.root()))
             }
         }
         #expect(pieces == ["Write to ", "dana@example.com"])
@@ -173,7 +175,7 @@ struct CopilotTests {
     @Test func endsSilentRetriesAsAUsageLimit() async throws {
         let fake = try FakeCopilot(#"echo '{"type":"model.call_failure","data":{"statusCode":429}}'; exec sleep 30"#)
         var request = request
-        request.timeout = .seconds(1)
+        request.timeout = .seconds(4)
         await #expect(throws: ClaudeError.usageLimit(resetsAt: nil)) { try await fake.cli.run(request) }
         let pid = try #require(fake.pid(run: 1))
         #expect(await eventually { kill(pid, 0) != 0 && !FileManager.default.fileExists(atPath: fake.root()) })

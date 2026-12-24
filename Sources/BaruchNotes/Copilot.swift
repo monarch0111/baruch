@@ -167,6 +167,7 @@ extension ClaudeCLI {
                         usage.outputTokens = tokens["output"]?.tokenCount ?? 0
                         usage.inputTokens = tokens.filter { $0.key != "output" }.values.reduce(0) { $0 + $1.tokenCount }
                     }
+                    run.end()  // Before the reply is passed on, because the app may quit right after it.
                     var json: Data?
                     if let schema = request.jsonSchema {
                         json = Self.json(in: reply, schema: schema)
