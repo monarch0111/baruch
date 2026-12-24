@@ -18,6 +18,10 @@ public final class CallLookups {
         /// The last minutes.
         var recent: [TranscriptLine]
         var microphoneOnly: Bool
+        /// How many of the last lines to look something up for. The ones before only tell what they are about.
+        var newCount = 0
+        var earlier: ArraySlice<TranscriptLine> { recent.dropLast(newCount) }
+        var justSaid: ArraySlice<TranscriptLine> { recent.suffix(newCount) }
     }
 
     /// What the user gave for this call. They are used whatever `allowed` says: they were added to be used.
@@ -85,6 +89,10 @@ public final class CallLookups {
     @ObservationIgnored var touchInterval: TimeInterval = 20
     /// When a line that came during a lookup was heard. Only the latest counts.
     @ObservationIgnored private var waiting: Date?
+    /// The first line that called for a lookup since the last decision.
+    @ObservationIgnored private var cued: TranscriptLine.ID?
+    /// The last line there was when something was looked up. What was said until then has been dealt with.
+    @ObservationIgnored private var dealtWith: TranscriptLine.ID?
     @ObservationIgnored private var done: [Lookup] = []
     @ObservationIgnored private(set) var automaticCount = 0
     @ObservationIgnored private var isOver = false
@@ -103,6 +111,7 @@ public final class CallLookups {
         }
         trace?(.cue(line.text))
         waiting = Date()
+        cued = cued ?? line.id
         startWaiting()
     }
 
@@ -110,7 +119,7 @@ public final class CallLookups {
     public func lookUpNow() {
         guard !isOver, !kinds.isEmpty, !isLooking else { return }
         cancelRun()
-        waiting = nil
+        (waiting, cued) = (nil, nil)
         start(isRequested: true)
     }
 
@@ -119,6 +128,17 @@ public final class CallLookups {
         isOver = true
         cancelRun()
     }
+
+    /// For tests: as if these had been looked up and found, for the talk so far.
+    func remember(_ lookups: [(kind: LookupKind, query: String)]) {
+        if !lookups.isEmpty { dealtWith = conversation()?.recent.last?.id }
+        done += lookups.map { found in
+            var lookup = Lookup(isRequested: false)
+            (lookup.kind, lookup.query, lookup.state) = (found.kind, found.query, .found)
+            return lookup
+        }
+    }
+    var isBusy: Bool { run != nil }
 
     private func cancelRun() {
         run?.task.cancel()
@@ -130,7 +150,7 @@ public final class CallLookups {
         guard run == nil, !isOver, let heard = waiting else { return }
         waiting = nil
         // The talk has moved on.
-        if Date().timeIntervalSince(heard) < 20 { start(isRequested: false) }
+        if Date().timeIntervalSince(heard) < 20 { start(isRequested: false) } else { cued = nil }
     }
 
     private func start(isRequested: Bool) {
@@ -152,7 +172,9 @@ public final class CallLookups {
         let began = ContinuousClock.now, end = began + limit
         func seconds() -> Double { (ContinuousClock.now - began).seconds }
         do {
-            guard let conversation = conversation() else { return }
+            guard var conversation = conversation() else { return }
+            conversation.newCount = newCount(in: conversation.recent, isRequested: lookup.isRequested)
+            cued = nil
             let decision = try await decide(from: conversation, isRequested: lookup.isRequested, before: end)
             try Task.checkCancellation()
             // It can only pick from what is allowed; this makes sure.
@@ -163,6 +185,7 @@ public final class CallLookups {
                 return show(lookup)
             }
             (lookup.kind, lookup.query) = (kind, decision.query)
+            dealtWith = conversation.recent.last?.id
             if let earlier = done.last(where: { $0.kind == kind && Lookup.isSame($0.query, lookup.query) }) {
                 // Asked for again, a fact comes back at once, and what wasn't found is worth another try.
                 if !lookup.isRequested { trace?(.dropped(query: lookup.query)); return }
@@ -200,13 +223,24 @@ public final class CallLookups {
         else if lookup.state == .found { shown.append(lookup) }
     }
 
+    /// From the line that called for a lookup, or the last few when the user asks, but never what led to an earlier lookup.
+    /// Told apart here, because a small model asked about "the end" of the talk takes the last question along with the new one.
+    private func newCount(in lines: [TranscriptLine], isRequested: Bool) -> Int {
+        func count(from id: TranscriptLine.ID?) -> Int? { lines.lastIndex { $0.id == id }.map { lines.count - $0 } }
+        let said = isRequested ? 3 : min(count(from: cued) ?? 3, 6)
+        // Nothing new since: the user asks about the same lines again.
+        guard let new = count(from: dealtWith).map({ $0 - 1 }), new > 0 else { return min(said, lines.count) }
+        return min(said, new, lines.count)
+    }
+
     private func decide(from conversation: Conversation, isRequested: Bool, before end: ContinuousClock.Instant) async throws -> LookupDecision {
         let kinds = kinds
         let reply = try await assistant.run(AssistantRequest(
             instructions: Prompts.lookupInstructions(kinds, microphoneOnly: conversation.microphoneOnly),
             // What was found and what is in the files stay out: words from either must not end up in a web search.
-            prompt: Prompts.lookupPrompt(conversation, files: files.overview(talk: conversation.recent.suffix(6).map(\.text)),
-                                         earlier: done.map(\.query), isRequested: isRequested),
+            prompt: Prompts.lookupPrompt(conversation, files: files.overview(talk: conversation.justSaid.map(\.text)),
+                                         // Asked for again, it should come back, not be left out.
+                                         earlier: isRequested ? [] : done.map(\.query), isRequested: isRequested),
             timeout: min(.seconds(10), try left(until: end)), isSmall: true))
         onUsage(reply.usage)
         // Asked for in words: Claude Code's own way to return JSON took a second turn, 7.7 seconds in place of 1.6.

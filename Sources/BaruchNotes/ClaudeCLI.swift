@@ -279,7 +279,7 @@ public struct ClaudeCLI: Assistant {
     }
 
     func arguments(for request: AssistantRequest) -> [String] {
-        var arguments = ["-p", "--model", request.isSmall ? "haiku" : model, "--effort", request.effort.rawValue]
+        var arguments = ["-p", "--model", request.isSmall ? smallModel : model, "--effort", request.effort.rawValue]
         switch request.tools {
         case .accounts(let lookUp):
             // The user's settings and MCP servers load as usual, so their connectors are there.
@@ -326,6 +326,9 @@ public struct ClaudeCLI: Assistant {
     public var lookups: Set<LookupKind> { provider.lookups }
 
     static let webTool = "WebSearch"
+
+    /// For quick choices (`AssistantRequest.isSmall`). Tests/decision-check.sh tries others.
+    package var smallModel = "haiku"
 
     /// For tests: only the MCP servers in this file, without the user's own servers, settings and files.
     package var testServers: URL?

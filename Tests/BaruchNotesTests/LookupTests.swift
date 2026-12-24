@@ -141,6 +141,56 @@ struct LookupTests {
         call.cancel()
     }
 
+    // MARK: What is new
+
+    private func section(_ name: String, of prompt: String) -> String {
+        (prompt.components(separatedBy: "<\(name)>\n").last ?? "").components(separatedBy: "\n</\(name)>").first ?? ""
+    }
+
+    @Test func onlyWhatWasSaidSinceTheLastLookupIsLookedUp() async {
+        let fake = FakeLookups(decisions: [FakeLookups.decide("web", "notice period"), FakeLookups.decide("web", "call-out price"), FakeLookups.decide("none")])
+        let call = call(fake)
+        call.add(line(.them, "Let's begin."))
+        call.add(line(.them, "How much notice do we have to give?"))
+        #expect(await eventually { call.lookups.shown.count == 1 && !call.lookups.isBusy })
+        call.add(line(.me, "Good to know."))
+        call.add(line(.them, "And what does a call-out cost?"))
+        #expect(await eventually { call.lookups.shown.count == 2 && !call.lookups.isBusy })
+        let asked = fake.runs(.decision).map(\.prompt)
+        #expect(section("just_said", of: asked[0]).contains("notice") && !section("just_said", of: asked[0]).contains("begin"))
+        #expect(section("just_said", of: asked[1]).contains("call-out") && !section("just_said", of: asked[1]).contains("notice"))
+        // It still tells what the new question is about.
+        #expect(section("transcript", of: asked[1]).contains("notice"))
+        call.cancel()
+    }
+
+    @Test func aRequestTakesTheLastLinesAlsoWhenTheyWereLookedUpBefore() async {
+        let fake = FakeLookups(decisions: [FakeLookups.decide("web", "notice period")])
+        let call = call(fake)
+        for text in ["One.", "Two.", "Three."] { call.add(line(.me, text)) }
+        call.add(line(.them, "How much notice do we have to give?"))
+        #expect(await eventually { call.lookups.shown.count == 1 && !call.lookups.isBusy })
+        call.lookups.lookUpNow()
+        #expect(await eventually { fake.runs(.decision).count == 2 && !call.lookups.isBusy })
+        let again = section("just_said", of: fake.runs(.decision)[1].prompt)
+        #expect(again.contains("notice") && again.contains("Two.") && !again.contains("One."))
+        // Listed as looked up, it would come to nothing in place of the fact found before.
+        #expect(!fake.runs(.decision)[1].prompt.contains("<already_looked_up>"))
+        call.cancel()
+    }
+
+    @Test func aQuestionThatLedNowhereIsStillThereForARequest() async {
+        let fake = FakeLookups(decisions: [FakeLookups.decide("none")])
+        let call = call(fake)
+        call.add(line(.them, "How much notice do we have to give?"))
+        #expect(await eventually { fake.runs(.decision).count == 1 && !call.lookups.isBusy })
+        call.add(line(.me, "Let me think."))
+        call.lookups.lookUpNow()
+        #expect(await eventually { fake.runs(.decision).count == 2 })
+        #expect(section("just_said", of: fake.runs(.decision)[1].prompt).contains("notice"))
+        call.cancel()
+    }
+
     // MARK: Planted instructions
 
     @Test func wordsFromTheCallCannotPoseAsAnythingElse() async {

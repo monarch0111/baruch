@@ -69,7 +69,7 @@ Then quit and reopen Baruch.
 
 ## Looking things up during a call
 
-When someone asks something, or you or anyone else says they'll check or find it, Baruch may look it up while you go on talking. A small model without tools reads the last minutes and your background, decides whether that would help, and writes a short query. A second run gets that query, and a card shows one to three lines, each with where it's from. Later answers use them. Questions from others count as well as yours. **Look it up** (⌘L) does it at once for whatever was just said, and also says when nothing was found.
+When someone asks something, or you or anyone else says they'll check or find it, Baruch may look it up while you go on talking. A small model without tools gets what was just said, with the last minutes and your background to understand it, decides whether looking it up would help, and writes a short query. A second run gets that query, and a card shows one to three lines, each with where it's from. Later answers use them. Questions from others count as well as yours. **Look it up** (⌘L) does it at once for whatever was just said, and also says when nothing was found.
 
 | | Your accounts | The web |
 |---|---|---|
@@ -86,6 +86,8 @@ When someone asks something, or you or anyone else says they'll check or find it
 What was found is saved with the call under **Looked up during the call**, apart from the notes, because nobody said it. It is in the saved Markdown file, but not in what you email, copy or share. Turn lookups, or only those on the web, off in the form before a call or in the **…** menu during it.
 
 After updating one of the programs, `Tests/lookup-lock.sh claude`, `agy` or `codex` checks the limits with the real one and made-up accounts.
+
+`Tests/decision-check.sh all` plays 17 made-up moments, in English and Hebrew, through the choice of where to look, and counts needless lookups, missed ones and wrong queries. Each takes one short request. Add a model, such as `Tests/decision-check.sh all sonnet`, to try another one for that choice; the app itself uses Haiku with Claude Code.
 
 ## Files for a call
 
