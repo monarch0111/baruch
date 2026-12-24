@@ -116,6 +116,10 @@ public struct ProblemBanner: View {
             return String(localized: "Install Antigravity CLI, then run “agy login” in Terminal to enable notes and answers.")
         case .claudeNotLoggedIn where provider == .agy:
             return String(localized: "Run “agy login” in Terminal to enable notes and answers.")
+        case .claudeNotInstalled where provider == .copilot:
+            return String(localized: "Install GitHub Copilot CLI, then run “copilot login” in Terminal to enable notes and answers.")
+        case .claudeNotLoggedIn where provider == .copilot:
+            return String(localized: "Run “copilot login” in Terminal to enable notes and answers.")
         case .claudeNotInstalled where callEnded: return String(localized: "To write the notes, install \(provider.label) by pasting this in Terminal:")
         case .claudeNotLoggedIn where callEnded: return String(localized: "To write the notes, paste this in Terminal and log in:")
         case .claudeNotInstalled:
@@ -141,9 +145,11 @@ public struct ProblemBanner: View {
         case (.claudeNotInstalled, .claude): "curl -fsSL https://claude.ai/install.sh | bash"
         case (.claudeNotInstalled, .codex): "brew install --cask codex"
         case (.claudeNotInstalled, .agy): "curl -fsSL https://antigravity.google/cli/install.sh | bash"
+        case (.claudeNotInstalled, .copilot): "npm install -g @github/copilot"
         case (.claudeNotLoggedIn, .claude): "claude auth login"
         case (.claudeNotLoggedIn, .codex): "codex login"
         case (.claudeNotLoggedIn, .agy): "agy login"
+        case (.claudeNotLoggedIn, .copilot): "copilot login"
         default: nil
         }
     }

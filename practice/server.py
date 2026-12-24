@@ -1,9 +1,9 @@
 """A practice call: you talk to an AI companion in the browser, and Baruch takes notes as on any call.
 
-Your words are turned into text on this Mac, Claude, Codex or Antigravity answers, and the Mac's voice speaks.
+Your words are turned into text on this Mac, Claude, Codex, Antigravity or Copilot answers, and the Mac's voice speaks.
 Started by practice/start.sh. Only answers to this Mac's own browser.
 """
-import base64, http.server, json, os, shutil, subprocess, sys, tempfile, threading, uuid
+import base64, http.server, json, os, shutil, subprocess, sys, tempfile, threading, time, uuid
 
 ROOT = sys.argv[1]
 HERE = os.path.join(ROOT, "practice")
@@ -168,6 +168,74 @@ class AgyCall(Call):
         shutil.rmtree(os.path.expanduser(f"~/.gemini/antigravity-cli/brain/{conversation}"), ignore_errors=True)
 
 
+class CopilotCall(CodexCall):
+    """Like Codex, a `copilot` for each turn. It gets a folder of its own, because it saves every conversation. See Copilot.swift."""
+
+    AGENT = """---
+name: baruch
+description: Talks in a call.
+tools: []
+---
+You are not a coding assistant here and you have no tools. Play the person described at the start of the message, and write only
+the words they say next."""
+
+    def reply(self, text):
+        self.history.append("User: " + text)
+        executable = shutil.which("copilot") or "/opt/homebrew/bin/copilot"
+        with tempfile.TemporaryDirectory() as folder:
+            home, work, programs, gh = (os.path.join(folder, name) for name in ("home", "work", "bin", "gh"))
+            for path in (os.path.join(home, "agents"), work, programs, gh):
+                os.makedirs(path)
+            for path, content in (("home/config.json", json.dumps(self.account())), ("home/agents/baruch.agent.md", self.AGENT),
+                                  ("home/settings.json", '{"remoteExport":false,"memory":false,"autoUpdate":false}'),
+                                  ("bin/gh", "#!/bin/sh\nexit 1\n")):  # Otherwise it would use the login of GitHub's own command.
+                with open(os.path.join(folder, path), "w") as file:
+                    file.write(content)
+            os.chmod(os.path.join(programs, "gh"), 0o700)
+            keep = ("HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY")  # No tokens.
+            environment = {name: os.environ[name] for name in keep if name in os.environ}
+            environment.update(COPILOT_HOME=home, GH_CONFIG_DIR=gh, COPILOT_DISABLE_LOGIN_SHELL_ENV="1", COPILOT_AUTO_UPDATE="false",
+                               PATH=os.pathsep.join([programs, os.path.dirname(executable), os.environ.get("PATH", "/usr/bin:/bin")]))
+            process = subprocess.Popen(
+                [executable, "--model", "auto", "--agent", "baruch", "--silent", "--available-tools=", "--disable-builtin-mcps",
+                 "--no-custom-instructions", "--no-ask-user", "--no-auto-update", "--sync-session=off",
+                 "--disable-client-telemetry", "--log-level", "none"],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, cwd=work, env=environment)
+            try:
+                # It must be seen to use its own folder before it gets a word.
+                for _ in range(200):
+                    if process.poll() is not None or os.path.isdir(os.path.join(home, "session-state")):
+                        break
+                    time.sleep(0.1)
+                else:
+                    raise RuntimeError("Copilot didn't keep to the folder it was given, so nothing was sent.")
+                # Copilot attaches files named with an @.
+                output, _ = process.communicate("\n".join(self.history).replace("@", "\uff20"), timeout=45)
+            finally:
+                process.terminate()  # Not kill, which would leave the program it starts running.
+                process.wait()
+            if process.returncode:
+                raise RuntimeError("Copilot couldn't answer. Run `copilot login` in Terminal, then try again.")
+        answer = output.replace("\uff20", "@").strip()
+        if not answer:
+            raise RuntimeError("Copilot returned an empty answer.")
+        self.history.append("Assistant: " + answer)
+        yield answer
+
+    @staticmethod
+    def account():
+        """The name of the account Copilot uses, never its login."""
+        try:
+            with open(os.path.join(os.environ.get("COPILOT_HOME") or os.path.expanduser("~/.copilot"), "config.json")) as file:
+                found = json.loads("".join(line for line in file if not line.lstrip().startswith("//")))
+            last = found["lastLoggedInUser"]
+            last = {"host": last["host"], "login": last["login"]}
+        except (OSError, ValueError, KeyError, TypeError):
+            raise RuntimeError("Copilot isn't logged in. Run `copilot login` in Terminal, then try again.") from None
+        kinds = [user["kind"] for user in found.get("loggedInUsers", []) if user.get("login") == last["login"] and "kind" in user]
+        return {"lastLoggedInUser": last, "loggedInUsers": [{**last, **({"kind": kinds[0]} if kinds else {})}]}
+
+
 def transcribe(audio):
     with tempfile.NamedTemporaryFile(suffix=".wav") as file:
         file.write(audio)
@@ -219,7 +287,8 @@ class Page(http.server.BaseHTTPRequestHandler):
                 if self.path.startswith("/join/"):
                     self.hang_up()
                     companion = next(c for c in COMPANIONS if c["id"] == self.path.removeprefix("/join/"))
-                    Page.call = AgyCall(companion) if "--agy" in sys.argv else CodexCall(companion) if "--codex" in sys.argv else Call(companion)
+                    kinds = {"--agy": AgyCall, "--codex": CodexCall, "--copilot": CopilotCall}
+                    Page.call = next((kind for option, kind in kinds.items() if option in sys.argv), Call)(companion)
                     said = "(The call has just connected. Greet them, say who you are in a few words, and ask your first question.)"
                 elif self.path == "/say" and Page.call:
                     said = transcribe(body)

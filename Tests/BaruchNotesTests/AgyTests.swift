@@ -115,6 +115,7 @@ struct AgyTests {
     @Test func errorsNameTheProgramUsed() {
         #expect(ClaudeError.notLoggedIn.message(for: .codex).contains("codex login"))
         #expect(ClaudeError.usageLimit(resetsAt: nil).message(for: .agy) == "Your Antigravity usage limit is reached.")
+        #expect(ClaudeError.notLoggedIn.message(for: .copilot).contains("copilot login"))
         #expect(ClaudeError.notLoggedIn.message(for: .claude) == ClaudeError.notLoggedIn.localizedDescription)
     }
 

@@ -36,17 +36,18 @@ import Testing
 
     @Test func hostsAssistantComesFirst() {
         with(Brand()) {
-            #expect(AssistantProvider.available == [.claude, .codex, .agy])
+            #expect(AssistantProvider.available == [.claude, .codex, .agy, .copilot])
             #expect(AssistantProvider.picked(stored: nil, useCodex: false) == .claude)
             #expect(AssistantProvider.picked(stored: "", useCodex: true) == .codex)
             #expect(AssistantProvider.picked(stored: "host", useCodex: false) == .claude)
             #expect(CallSetup().provider == .claude)
         }
         with(Brand(name: "Sunbird", assistantName: "Sunbird's AI")) {
-            #expect(AssistantProvider.available == [.host, .claude, .codex, .agy])
+            #expect(AssistantProvider.available == [.host, .claude, .codex, .agy, .copilot])
             #expect(AssistantProvider.host.label == "Sunbird's AI")
             #expect(AssistantProvider.picked(stored: nil, useCodex: false) == .host)
             #expect(AssistantProvider.picked(stored: "agy", useCodex: false) == .agy)
+            #expect(AssistantProvider.picked(stored: "copilot", useCodex: false) == .copilot)
             #expect(CallSetup().provider == .host)
         }
     }
