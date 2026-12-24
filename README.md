@@ -87,6 +87,19 @@ What was found is saved with the call under **Looked up during the call**, apart
 
 After updating one of the programs, `Tests/lookup-lock.sh claude`, `agy` or `codex` checks the limits with the real one and made-up accounts.
 
+## Files for a call
+
+Give Baruch a contract, an offer or your notes, and it looks in them when the talk needs it. Before a call, click **Add…** under **Files**, drop files on the window, or write a path in the background notes, such as `~/Documents/Renewal offer.pdf` or a `file://` link; Baruch adds it when you stop typing. During a call, use the paper clip or drop them.
+
+What is found shows as a card with the file and the page, heading or line, and **Look it up** covers files too. The parts of your files that match a question also go with it, so the first answer can already use them. This works with every provider, also with **Look things up** off, because you added the file to be used. Taking a file away also takes away what was found in it. After the call the files are gone, and the next call starts without any.
+
+- PDF with text, Word (.docx), RTF, Markdown and other plain text, in any language. A scanned PDF has no text to read, and Baruch says so.
+- Up to 10 files, each up to 50 MB and 2 million characters, about 700 full pages. A longer one is refused, not cut.
+- Of files that don't fit in a request, Baruch picks the parts that share the most words with what is looked for: up to 24,000 characters for a lookup and 6,000 for an answer. It matches words, not meaning, so in a long file it can miss a passage that uses other words or another language.
+- A file in a place that holds keys or passwords, such as `~/.ssh`, is never read, also not through a link to it.
+
+`Tests/lookup-lock.sh file claude`, `agy`, `codex` or `copilot` checks this in one request with a made-up file.
+
 ## Who is speaking
 
 The meeting app's sound arrives as one mix, so Baruch tells people apart in three ways:
@@ -107,6 +120,8 @@ For names said aloud, on 20 AMI meetings with the voices already told apart, 29%
 ## Privacy
 
 Audio is transcribed on your Mac, and voices are told apart there too. The audio isn't uploaded or saved to disk, and neither are the pictures of the meeting window used to read names. To tell you from people in the room, Baruch keeps a description of your voice (192 numbers, no audio) in `~/Library/Application Support/Baruch/my-voice.json`; it never leaves your Mac, and you can delete it. Transcripts and notes are saved in `~/Library/Application Support/Baruch/Calls` until you delete them, which moves them to the Trash. For notes and answers, Baruch sends transcript text, call context and any included slide images to your selected provider. Codex runs in ephemeral mode. Antigravity CLI saves every conversation, so Baruch deletes each of its own right after the answer; if Baruch quits or crashes in the middle of one, that copy stays in `~/.gemini/antigravity-cli`. Baruch refuses every tool to Antigravity CLI, so it can't read or change files; `Tests/agy-lock.sh` checks that against the version you have. It gets the text of slides, not the pictures. GitHub Copilot CLI also saves every conversation, and by default copies it to your GitHub account. Baruch turns the copying off and gives each request a temporary folder of its own, removed right after the answer; if Baruch quits or crashes in the middle of one, the folder is removed the next time Baruch looks for its assistant. Copilot gets no tools; `Tests/copilot-lock.sh` checks that against the version you have. On the Free, Pro and Pro+ plans, GitHub [may use what is sent to Copilot to train its models](https://blog.github.com/news-insights/company-news/updates-to-github-copilot-interaction-data-usage-policy/) unless you turn that off in [your Copilot settings](https://github.com/settings/copilot); GitHub's announcement doesn't mention the CLI by name. Baruch removes temporary slide files after each request. With Claude Code, the optional briefing and the lookups during a call can also read connected services and local files as described above; what they read goes to Anthropic, like the transcript.
+
+Files you add are read on your Mac and kept in memory for that call only. The parts that matter for a question or a lookup go to your selected provider, a short file as a whole, in requests without tools. Their text is never part of a web search or of a lookup in your accounts; the choice of where to look sees the file's name, length and language, and which words of the talk are in it. The saved call keeps the names of the files and the facts found, not the files. A path in the background notes stays there as text, so it is saved and sent with them. Only paths you write yourself are opened, never one from the call or from what was looked up.
 
 A web search sends its query to your provider and the search service it uses. The query is written from the transcript and your background, by a model told to leave private details out. Baruch refuses queries with an email address, a link or a long number, but it can't recognise every private detail, so turn **Search the web too** off for calls where that matters. Because anyone on a call can ask a question, others can set off a lookup in your accounts. Only you see the result, unless your screen shows it.
 

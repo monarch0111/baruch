@@ -68,6 +68,9 @@ public final class AppModel {
     var deleting: (ids: Set<UUID>, title: String)?
     var showsHebrewSetup = false
 
+    /// What the user gave for the next call, or for the one going on.
+    let shelf = FileShelf()
+
     private(set) var account = BaruchUI.ClaudeAccount.checking
     private(set) var permissionProblems: [Problem] = []
     private(set) var hebrew = HebrewSetup(hasWhisper: HebrewModel.hasWhisper, download: HebrewModel.isDownloaded ? .done : .notStarted)
@@ -107,6 +110,7 @@ public final class AppModel {
                           userName: defaults.string(forKey: Key.userName) ?? NSFullUserName())
         setup.provider = Self.picked
         (setup.looksThingsUp, setup.searchesWeb) = (session.looksThingsUp, session.searchesWeb)
+        shelf.onChange = { [weak session] in session?.files = $0 }
         session.onBegin = { [weak self] in self?.callBegan() }
         session.onLine = { [weak self] line in
             guard let self, let id = self.session.callID else { return }
@@ -216,6 +220,7 @@ public final class AppModel {
                        icon: NSRunningApplication(processIdentifier: app.processID)?.icon)
         }, automaticApp: automaticApp, account: account, problems: problems, hebrewModelReady: hebrew.hasWhisper && hebrew.download == .done, languages: HostSettings.languages, isStarting: session.state == .preparing, isWaiting: isWaiting)
         form.lookupPlaces = lookupPlaces
+        (form.files, form.typedFiles) = (shelf.shown, shelf.typed)
         return form
     }
 
@@ -288,6 +293,7 @@ public final class AppModel {
         let appID = setup.appID ?? automaticApp?.id
         guard setup.microphoneOnly || appID != nil else { return await startWithCall() }
         notice = nil
+        shelf.check(setup.background)
         session.appID = appID
         session.usesOnlyMicrophone = setup.microphoneOnly
         session.languageChoice = LanguageChoice(rawValue: setup.language.rawValue) ?? .automatic
@@ -377,6 +383,7 @@ public final class AppModel {
         call.lookups = notes?.lookups.shown.map { LookedUp($0, from: command) } ?? []
         // Of the assistant this call began with, whatever is picked for the next.
         call.lookupPlaces = notes.map { LookupPlaces($0.lookups.possible) } ?? .init()
+        call.files = shelf.shown
         (call.looksThingsUp, call.searchesWeb) = (session.looksThingsUp, session.searchesWeb)
         return call
     }
@@ -394,6 +401,7 @@ public final class AppModel {
             keepListening: { [self] in session.keepListening() })
         actions.lookUp = { [self] in session.notes?.lookups.lookUpNow() }
         actions.setLooksThingsUp = { [self] in setup.looksThingsUp = $0 }
+        actions.files = fileActions
         actions.setSearchesWeb = { [self] in setup.searchesWeb = $0 }
         return actions
     }
@@ -403,7 +411,20 @@ public final class AppModel {
         WindowPlace.callBegan()
     }
 
+    /// Files for the next call, or the one going on, as if the user had picked them. They are read on this Mac and gone when
+    /// that call ends. What the user chose in the host's own windows can come in here.
+    public func addFiles(_ files: [URL]) { shelf.add(files) }
+
+    var fileActions: FileActions { FileActions(add: { [self] in shelf.add($0) }, remove: { [self] in shelf.remove($0) }) }
+
+    /// Only for what the user writes in the field: a path in it stands for the file.
+    func typeBackground(_ text: String) {
+        shelf.userTyped(text, over: setup.background)
+        setup.background = text
+    }
+
     private func callEnded() {
+        shelf.clear()
         WindowPlace.callEnded()
         if let id = session.callID { events.ended(id) }
         guard library.call(session.callID) == nil else { return }
@@ -478,8 +499,9 @@ public final class AppModel {
             },
             transcript: call.readable.map { .init(id: $0.id, side: $0.isMe ? .me : .them, time: $0.time, text: $0.text, speaker: $0.name) })
         report.lookups = (call.lookups ?? []).map { lookup in
-            .init(id: lookup.id, query: lookup.query, isWeb: lookup.isWeb, facts: lookup.facts.map { .init(text: $0.text, source: $0.source) })
+            .init(id: lookup.id, query: lookup.query, place: lookup.isFile == true ? .files : lookup.isWeb ? .web : .accounts, facts: lookup.facts.map { .init(text: $0.text, source: $0.source) })
         }
+        report.files = call.files ?? []
         return report
     }
 
@@ -651,7 +673,7 @@ extension LookedUp {
         case .failed(.timedOut): .failed(String(localized: "That took too long."))
         case .failed(let error): .failed(error.message(for: command))
         }
-        self.init(id: lookup.id, query: lookup.query, isWeb: lookup.kind == .web, state: state,
+        self.init(id: lookup.id, query: lookup.query, place: lookup.kind == .web ? .web : lookup.kind == .files ? .files : .accounts, state: state,
                   facts: lookup.facts.map { .init(text: $0.text, source: $0.source) })
     }
 }

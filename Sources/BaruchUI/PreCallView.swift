@@ -3,10 +3,15 @@ import SwiftUI
 public struct PreCallActions {
     var start, refreshApps, improveHebrew, startMicrophoneOnly: @MainActor () -> Void
     var fix: @MainActor (Problem) -> Void
+    var files: FileActions?
+    var typeBackground: (@MainActor (String) -> Void)?
 
+    /// Without `files` none can be added. `typeBackground` gets what the user writes in the background notes, and must put it
+    /// in the setup; what comes from elsewhere never goes through it.
     public init(start: @escaping @MainActor () -> Void, refreshApps: @escaping @MainActor () -> Void,
                 improveHebrew: @escaping @MainActor () -> Void, fix: @escaping @MainActor (Problem) -> Void,
-                startMicrophoneOnly: @escaping @MainActor () -> Void) {
+                startMicrophoneOnly: @escaping @MainActor () -> Void, files: FileActions? = nil, typeBackground: (@MainActor (String) -> Void)? = nil) {
+        (self.files, self.typeBackground) = (files, typeBackground)
         (self.start, self.refreshApps, self.improveHebrew, self.fix) = (start, refreshApps, improveHebrew, fix)
         self.startMicrophoneOnly = startMicrophoneOnly
     }
@@ -18,6 +23,7 @@ public struct PreCallView: View {
     let actions: PreCallActions
     @State private var showsDetails: Bool
     @State private var isOnCredit = false
+    @State private var isPicking = false
     @Environment(\.layoutDirection) private var layoutDirection
 
     public init(_ model: PreCall, setup: Binding<CallSetup>, actions: PreCallActions) {
@@ -42,6 +48,7 @@ public struct PreCallView: View {
         .scrollBounceBehavior(.basedOnSize)
         .defaultScrollAnchor(.center, for: .alignment)
         .background(Theme.window)
+        .modifier(TakesFiles(actions: actions.files, isPicking: $isPicking))
         .tint(Theme.accent)
     }
 
@@ -146,6 +153,17 @@ public struct PreCallView: View {
                 Divider().overlay(Theme.border)
                 background
             }
+            if let files = actions.files {
+                Divider().overlay(Theme.border)
+                row("Files", detail: "\(Brand.current.name) looks in them when the talk needs it.") {
+                    Button("Add…") { isPicking = true }.buttonStyle(PillButtonStyle()).accessibilityLabel("Add files…")
+                        .help("PDF, Word, RTF, Markdown or text. You can also drop files here, or write their path in the background notes.")
+                }
+                if !model.files.isEmpty {
+                    VStack(spacing: 8) { ForEach(model.files) { FileRow(file: $0, remove: files.remove) } }
+                        .padding(.horizontal, 16).padding(.bottom, 12)
+                }
+            }
         }
         .card()
         .tint(Theme.text)
@@ -234,14 +252,16 @@ public struct PreCallView: View {
     private var background: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Background notes").font(.system(size: 13)).foregroundStyle(Theme.text).accessibilityHidden(true)
-            TextEditor(text: $setup.background)
+            TextEditor(text: Binding { setup.background } set: { text in
+                if let type = actions.typeBackground { type(text) } else { setup.background = text }
+            })
                 .font(.system(size: 13))
                 .scrollContentBackground(.hidden)
                 .directed(by: setup.background)
                 .frame(height: 68)
                 .overlay(alignment: .topLeading) {
                     if setup.background.isEmpty {
-                        Text("What the call is about, numbers you may need…")
+                        Text(actions.files == nil ? "What the call is about, numbers you may need…" : "What the call is about, numbers you may need, the path of a file…")
                             .font(.system(size: 13)).foregroundStyle(Theme.muted)
                             .padding(.leading, 5)
                             .allowsHitTesting(false).accessibilityHidden(true)
@@ -250,6 +270,12 @@ public struct PreCallView: View {
                 .accessibilityLabel("Background notes, optional")
                 .padding(.horizontal, 6).padding(.vertical, 8)
                 .background(Theme.fill, in: .rect(cornerRadius: Theme.innerRadius, style: .continuous))
+            ForEach(Array(model.typedFiles.enumerated()), id: \.offset) { _, file in
+                Label {
+                    Text(file.problem.map { "\(file.name): \($0)" } ?? String(localized: "Added \(file.name)")).fixedSize(horizontal: false, vertical: true)
+                } icon: { Image(systemName: file.problem == nil ? "checkmark" : "exclamationmark.triangle") }
+                    .font(.system(size: 11)).foregroundStyle(file.problem == nil ? Theme.brandText : Theme.redText)
+            }
         }
         .padding(.horizontal, 16).padding(.vertical, 12)
     }

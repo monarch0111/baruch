@@ -47,6 +47,8 @@ public struct SavedCall: Codable, Equatable, Identifiable, Sendable {
         /// On the web, or else in the user's own accounts.
         public var isWeb: Bool
         public var facts: [Fact]
+        /// In the files the user gave. Then `isWeb` is false.
+        public var isFile: Bool?
     }
 
     public struct Fix: Codable, Equatable, Sendable { public var heard, meant: String }
@@ -71,6 +73,8 @@ public struct SavedCall: Codable, Equatable, Identifiable, Sendable {
     public var microphoneOnly: Bool?
     /// What was looked up during the call and found. Missing when there was nothing, and in calls saved before there were lookups.
     public var lookups: [Lookup]?
+    /// The names of the files the user gave for the call. Nothing else of them is kept.
+    public var files: [String]?
 }
 
 // MARK: From and to BaruchNotes
@@ -92,7 +96,7 @@ extension SavedCall.Lookup {
     init?(_ lookup: BaruchNotes.Lookup) {
         guard lookup.state == .found else { return nil }
         self.init(id: lookup.id, time: lookup.askedAt, query: lookup.query, isWeb: lookup.kind == .web,
-                  facts: lookup.facts.map { .init(text: $0.text, source: $0.source) })
+                  facts: lookup.facts.map { .init(text: $0.text, source: $0.source) }, isFile: lookup.kind == .files ? true : nil)
     }
 }
 
@@ -140,7 +144,7 @@ extension SavedCall {
         let decisions = final?.decisions ?? notes.decisions
         let tasks = final?.actionItems.map { [$0.task, $0.owner, $0.due].compactMap { $0 }.joined(separator: " · ") } ?? []
         let found = (lookups ?? []).flatMap { [$0.query] + $0.facts.map(\.text) }
-        return ([appName, participants.joined(separator: ", ")] + [summary] + decisions + tasks + readable.map(\.text) + found + [background])
+        return ([appName, participants.joined(separator: ", ")] + [summary] + decisions + tasks + readable.map(\.text) + found + (files ?? []) + [background])
             .first(where: has).map { Self.excerpt($0, around: query) }
     }
 
@@ -178,6 +182,7 @@ extension SavedCall {
             parts += ["## \(words.liveSummary)", notes.summary]
             if !notes.decisions.isEmpty { parts += ["## \(words.decisions)", list(notes.decisions, none: "")] }
         }
+        if let files, !files.isEmpty { parts += ["## \(words.files)", list(files, none: "")] }
         if let lookups, !lookups.isEmpty {
             parts.append("## \(words.lookedUp)")
             parts += lookups.map { lookup in

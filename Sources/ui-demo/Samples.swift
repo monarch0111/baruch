@@ -157,7 +157,11 @@ import SwiftUI
         .init(text: "42 dollars a seat for 120 seats, fixed until March 31.", source: "Gmail: Renewal terms"),
         .init(text: "The Leeds pilot starts on February 2 with 14 users.", source: "Calendar: Leeds pilot kickoff"),
     ])
-    static let foundOnWeb = LookedUp(query: "latest stable Swift release", isWeb: true, facts: [
+    static let files = [AttachedFile(name: "Renewal offer 2027.pdf"), AttachedFile(name: "הצעת מחיר לידס.docx", state: .ready(note: nil))]
+    static let foundInFiles = LookedUp(query: "notice period for ending the contract", place: .files, facts: [
+        .init(text: "Either side can end it with 60 days' written notice.", source: "Renewal offer 2027.pdf, page 14"),
+    ])
+    static let foundOnWeb = LookedUp(query: "latest stable Swift release", place: .web, facts: [
         .init(text: "Swift 6.4 came out on September 15, 2026.", source: "swift.org"),
     ])
     static let foundHebrew = LookedUp(query: "מחיר למשתמש שסוכם עם מאיה", facts: [

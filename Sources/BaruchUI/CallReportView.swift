@@ -243,6 +243,15 @@ public struct CallReportView: View {
             }
         }
         if report.state != .loading, !report.lookups.isEmpty { lookedUp }
+        if report.state != .loading, !report.files.isEmpty {
+            section("Files for the call", count: report.files.count) {
+                ForEach(Array(report.files.enumerated()), id: \.offset) { _, name in
+                    Label { Text(verbatim: name).textSelection(.enabled) } icon: { Image(systemName: "doc.text").foregroundStyle(Theme.muted) }
+                        .font(.system(size: 13)).foregroundStyle(Theme.body)
+                }
+                none("Only their names are kept.")
+            }
+        }
     }
 
     /// Apart from the notes, because nobody said it.

@@ -10,6 +10,7 @@ public struct LiveCallActions {
     var share: (@MainActor (ShareSource.ID?) -> Void)?
     var setLanguage: (@MainActor (LanguageSetting) -> Void)?
     var keepListening: @MainActor () -> Void
+    public var files: FileActions?
     /// Looks up what was just said.
     public var lookUp: (@MainActor () -> Void)?
     /// Turn lookups, and those on the web, on or off.
@@ -46,6 +47,7 @@ public struct LivePanelView: View {
     @State private var openedAnswer: SuggestedAnswer.ID?
     /// The result the user put away. The next one shows again.
     @State private var hiddenLookup: LookedUp.ID?
+    @State private var isPicking = false
     private let foldDelay: Double
     private struct FoldKey: Equatable { let id: UUID, isSpent: Bool }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -70,6 +72,13 @@ public struct LivePanelView: View {
                 }
                 if let late = call.catchingUp { catchingUp(late).padding(.horizontal, 12).padding(.bottom, 10) }
                 if let endsAt = call.endsAt { ending(at: endsAt).padding(.horizontal, 12).padding(.bottom, 10) }
+                if let files = actions.files, !call.files.isEmpty {
+                    ScrollView {
+                        VStack(spacing: 6) { ForEach(call.files) { FileRow(file: $0, remove: files.remove) } }
+                    }
+                    .scrollBounceBehavior(.basedOnSize).frame(maxHeight: height * 0.14).fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 16).padding(.bottom, 10)
+                }
                 if let index = answerIndex {
                     let answer = call.answers[index]
                     Group {
@@ -108,12 +117,15 @@ public struct LivePanelView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         .background(Theme.window)
         .background { shortcuts }
+        .modifier(TakesFiles(actions: takesFiles ? actions.files : nil, isPicking: $isPicking))
         .tint(Theme.accent)
     }
 
     private var currentIndex: Int? { call.answers.firstIndex { $0.id == call.currentAnswerID } ?? call.answers.indices.last }
     private var answerIndex: Int? { call.answers.firstIndex { $0.id == heldAnswer } ?? currentIndex }
     private var canAsk: Bool { call.status == .listening && call.hasClaude }
+    /// Not once the call is over: the files go with it.
+    private var takesFiles: Bool { ![.preparing, .finishing].contains(call.status) }
     /// One at a time.
     private var canLookUpNow: Bool { canAsk && call.canLookUp && call.lookups.last?.state != .looking }
 
@@ -157,13 +169,18 @@ public struct LivePanelView: View {
         HStack(spacing: 8) {
             ListeningIndicator(status: call.status)
             ElapsedTime(clock: call.clock)
-            Spacer()
+            Spacer(minLength: 0)
             if call.status == .paused, let resume = actions.resume {
                 Button("Resume", systemImage: "play.fill", action: resume).buttonStyle(PillButtonStyle())
             }
             Button("Stop", systemImage: "stop.fill", action: actions.stop)
-                .buttonStyle(PillButtonStyle()).help("Stop and write up the notes (⌘.)").keyboardShortcut(".")
+                .buttonStyle(PillButtonStyle()).fixedSize().help("Stop and write up the notes (⌘.)").keyboardShortcut(".")
                 .disabled(call.status == .preparing || call.status == .finishing)
+            if actions.files != nil {
+                Button("Add files…", systemImage: "paperclip") { isPicking = true }
+                    .buttonStyle(IconButtonStyle()).disabled(!takesFiles)
+                    .help("Add files that \(Brand.current.name) looks in during the call. You can also drop them here.")
+            }
             menu
         }
         .padding(.leading, 16).padding(.trailing, 12).padding(.vertical, 12)
@@ -450,7 +467,7 @@ private struct LookupCard: View {
             HStack(spacing: 8) {
                 SectionLabel("Looked up")
                 if !lookup.query.isEmpty {
-                    Label(lookup.isWeb ? "On the web" : "In your accounts", systemImage: lookup.isWeb ? "globe" : "tray.full")
+                    Label(place.words, systemImage: place.icon)
                         .font(.system(size: 11)).foregroundStyle(Theme.muted).lineLimit(1)
                 }
                 Spacer(minLength: 0)
@@ -476,6 +493,14 @@ private struct LookupCard: View {
         .accessibilityElement(children: .contain)
         .id(lookup.id)
         .transition(.opacity)
+    }
+
+    private var place: (words: LocalizedStringKey, icon: String) {
+        switch lookup.place {
+        case .accounts: ("In your accounts", "tray.full")
+        case .web: ("On the web", "globe")
+        case .files: ("In your files", "doc.text")
+        }
     }
 
     @ViewBuilder private var content: some View {

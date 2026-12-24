@@ -71,6 +71,17 @@ struct Screen: Identifiable {
         live("2-lookup-looking", Samples.lookingUp([LookedUp(state: .looking)])),
         live("2-lookup-nothing", Samples.lookingUp([LookedUp(query: "when the Leeds contract ends", state: .nothing)])),
         live("2-lookup-failed", Samples.lookingUp([LookedUp(query: "when the Leeds contract ends", state: .failed("That took too long."))])),
+        live("2-file-found", Samples.edited(Samples.lookingUp([Samples.foundInFiles])) { $0.files = [Samples.files[0]] }),
+        live("2-file-hebrew", Samples.edited(Samples.live(.hebrew)) { $0.files = Samples.files; $0.lookups = [LookedUp(query: "תקופת הודעה מוקדמת", place: .files, facts: [.init(text: "אפשר לסיים את החוזה בהודעה של 60 יום מראש.", source: "הצעת מחיר לידס.docx, סיום ההסכם")])] }),
+        Screen("2-file-window-side", 340, 820, chrome: true) { LiveWindowDemo(call: Samples.edited(Samples.lookingUp([Samples.foundInFiles])) { $0.files = Samples.files + [AttachedFile(name: "scan.pdf", state: .failed("This PDF is a scan: pictures of pages, without text to read."))] }) },
+        Screen("1-before-call-files", 620, 980) { pre(Samples.edited(PreCall(apps: Samples.apps, account: Samples.account)) {
+            $0.files = Samples.files + [AttachedFile(name: "minutes.pdf", state: .ready(note: "3 of 12 pages are pictures and can't be read.")), AttachedFile(name: "plan.md", state: .reading)]
+            $0.typedFiles = [TypedFile(name: "Renewal offer 2027.pdf"), TypedFile(name: "notes.txt", problem: "There is no such file.")]
+        }, CallSetup(appID: "chrome", userName: "Dana", background: "Renewal with Maya\n~/Documents/Renewal offer 2027.pdf\n/Users/dana/notes.txt")) },
+        Screen("1-before-call-files-hebrew", 400, 980) { pre(Samples.edited(PreCall(apps: Samples.apps, account: Samples.account)) {
+            $0.files = [Samples.files[1]]; $0.typedFiles = [TypedFile(name: "הצעת מחיר לידס.docx")]
+        }, CallSetup(appID: "chrome", language: .hebrew, userName: "דנה", background: "חידוש החוזה\n~/Documents/הצעת מחיר לידס.docx")) },
+        Screen("3-after-call-files", 760, 980) { report(Samples.edited(Samples.report) { $0.lookups = [Samples.foundInFiles]; $0.files = Samples.files.map(\.name) }) },
         live("2-lookup-hebrew", Samples.edited(Samples.live(.hebrew)) { $0.lookupPlaces = .init(accounts: true, web: true); $0.lookups = [Samples.foundHebrew] }),
         Screen("2-lookup-window-side", 340, 820, chrome: true) { LiveWindowDemo(call: Samples.lookingUp([Samples.foundInAccounts])) },
         Screen("1-before-call-lookups", 620, 800) { pre(Samples.edited(PreCall(apps: Samples.apps, account: Samples.account)) { $0.lookupPlaces = .init(accounts: true, web: true) }, CallSetup(appID: "chrome", userName: "Dana")) },
@@ -131,9 +142,11 @@ struct Screen: Identifiable {
         Screen("8-app-icon") { AppIconDemo() },
     ]
 
+    static let fileActions = FileActions(add: { _ in }, remove: { _ in })
     static let liveActions = {
         var actions = LiveCallActions(stop: {}, answerNow: {}, updateNotes: {}, answerAutomatically: { _ in }, copy: { _ in }, fix: { _ in })
         actions.lookUp = {}
+        actions.files = fileActions
         actions.setLooksThingsUp = { _ in }
         actions.setSearchesWeb = { _ in }
         return actions
@@ -167,7 +180,7 @@ struct PreCallDemo: View {
     @State var setup: CallSetup
 
     var body: some View {
-        PreCallView(model, setup: $setup, actions: PreCallActions(start: {}, refreshApps: {}, improveHebrew: {}, fix: { _ in }, startMicrophoneOnly: {}))
+        PreCallView(model, setup: $setup, actions: PreCallActions(start: {}, refreshApps: {}, improveHebrew: {}, fix: { _ in }, startMicrophoneOnly: {}, files: Screens.fileActions))
     }
 }
 

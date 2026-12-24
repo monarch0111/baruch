@@ -194,6 +194,9 @@ public struct PreCall: Equatable {
     public var isWaiting: Bool
     /// What the picked assistant can look up during a call. Empty hides the choice.
     public var lookupPlaces = LookupPlaces()
+    public var files: [AttachedFile] = []
+    /// What became of the paths in the background notes.
+    public var typedFiles: [TypedFile] = []
 
     public init(apps: [MeetingApp] = [], automaticApp: AutomaticApp? = nil, account: ClaudeAccount = .checking,
                 problems: [Problem] = [], hebrewModelReady: Bool = true, languages: [LanguageSetting] = [.english, .hebrew], isStarting: Bool = false, isWaiting: Bool = false) {
@@ -315,18 +318,41 @@ public struct LookedUp: Identifiable, Equatable, Sendable {
         public init(text: String, source: String) { (self.text, self.source) = (text, source) }
     }
     public enum State: Equatable, Sendable { case looking, found, nothing, failed(String) }
+    public enum Place: Sendable { case accounts, web, files }
 
     public var id: UUID
     /// Empty until it is known what to look for.
     public var query: String
-    /// On the web, or else in the user's own accounts.
-    public var isWeb: Bool
+    public var place: Place
     public var state: State
     public var facts: [Fact]
 
-    public init(id: UUID = UUID(), query: String = "", isWeb: Bool = false, state: State = .found, facts: [Fact] = []) {
-        (self.id, self.query, self.isWeb, self.state, self.facts) = (id, query, isWeb, state, facts)
+    public init(id: UUID = UUID(), query: String = "", place: Place = .accounts, state: State = .found, facts: [Fact] = []) {
+        (self.id, self.query, self.place, self.state, self.facts) = (id, query, place, state, facts)
     }
+}
+
+/// A file the user gave for a call.
+public struct AttachedFile: Identifiable, Equatable, Sendable {
+    public enum State: Equatable, Sendable {
+        case reading
+        /// `note` says what is missing from it, if anything.
+        case ready(note: String?)
+        case failed(String)
+    }
+    public let id: UUID
+    public var name: String
+    public var state: State
+
+    public init(id: UUID = UUID(), name: String, state: State = .ready(note: nil)) { (self.id, self.name, self.state) = (id, name, state) }
+}
+
+/// A path the user wrote in the notes before a call, once it was looked at.
+public struct TypedFile: Equatable, Sendable {
+    public var name: String
+    /// Nil if the file was added.
+    public var problem: String?
+    public init(name: String, problem: String? = nil) { (self.name, self.problem) = (name, problem) }
 }
 
 /// Where the assistant can look things up during a call.
@@ -369,9 +395,11 @@ public struct LiveCall: Equatable, Sendable {
     /// Empty hides everything about lookups.
     public var lookupPlaces = LookupPlaces()
     public var looksThingsUp = true, searchesWeb = true
+    /// What the user gave for this call. They are used also when lookups are off.
+    public var files: [AttachedFile] = []
 
     /// Whether a lookup has anywhere to go.
-    var canLookUp: Bool { looksThingsUp && (lookupPlaces.accounts || lookupPlaces.web && searchesWeb) }
+    var canLookUp: Bool { files.contains { if case .ready = $0.state { true } else { false } } || looksThingsUp && (lookupPlaces.accounts || lookupPlaces.web && searchesWeb) }
 
     public init(title: String, language: LanguageSetting = .automatic, detectedLanguage: SpokenLanguage? = nil, status: CallStatus = .listening, clock: CallClock = CallClock(),
                 answers: [SuggestedAnswer] = [], currentAnswerID: SuggestedAnswer.ID? = nil, answersAutomatically: Bool = true, notes: LiveNotes = LiveNotes(), notesUpdatedAt: Date? = nil,
@@ -478,6 +506,8 @@ public struct CallReport: Identifiable, Equatable, Sendable {
     public var questions: [CallQuestion] = []
     /// What was found during the call.
     public var lookups: [LookedUp] = []
+    /// The names of the files the user gave.
+    public var files: [String] = []
 
     public init(id: UUID = UUID(), title: String, appName: String, date: Date, duration: TimeInterval?,
                 state: State = .ready, problem: Problem? = nil, summary: String = "", decisions: [String] = [], actionItems: [ActionItem] = [], transcript: [TranscriptLine] = []) {

@@ -38,12 +38,14 @@ For people talking in one room, and for users who refuse the permission to recor
 ## The assistant
 - `Assistant` (`BaruchNotes`) is what `CallNotes`, `Briefing` and `SpeakerNames` talk to: `account()`, `stream(_:)`, `run(_:)`, `prepare(_:)`, `stopWaiting()`, and `canLookUp` with `lookUpTools(timeout:)` for the briefing. `ClaudeCLI` is one.
 - `Assistant.lookups` says what can be looked up during a call, and is empty unless an assistant says otherwise. One that returns a kind must hold a run to exactly the tools in `AssistantRequest.tools`, and refuse a run it can't hold to them. Add a check with the real program to `Tests/lookup-lock.sh` before turning a kind on.
-- `HostAssistant` is another, made from a closure the host gives: an `AssistantRequest` in, pieces of text out. When the request has a `jsonSchema` the host has to pass it on to its model; Baruch finds the JSON in the text. It never looks things up, so there is no briefing and there are no lookups during a call. The prompt holds what others said on the call, so the host must give its model no tools.
+- `HostAssistant` is another, made from a closure the host gives: an `AssistantRequest` in, pieces of text out. When the request has a `jsonSchema` the host has to pass it on to its model; Baruch finds the JSON in the text. It never looks things up, so there is no briefing and there are no lookups in accounts or on the web during a call. Files the user adds do work with it: their text comes in the prompt of a request like any other, again without tools. The prompt holds what others said on the call, so the host must give its model no tools.
 - Give it to `AppModel`. It is the default then, until the user picks another ("provider" in the defaults, where it is "host"). It is offered as `AssistantProvider.host` when `Brand.current.assistantName` is set, so set both or neither.
 
 ## Calls
 - `CallStore` (`BaruchKit`) loads, saves and deletes `SavedCall`s. `FolderStore`, one JSON file each, is Baruch's own. Deleting moves a call to the Trash, as the user was told. A save must be done when it returns, and calls that can't be read are reported and left alone.
 - A host that knows the next meeting fills in the form with `AppModel.suggest(participants:background:)`, as often as that changes: each suggestion replaces the last one, and what the user typed stays. `suggest(moreBackground:)` adds what took longer to find, to the form or to the call that began.
+- `AppModel.addFiles(_:)` adds files for the next call or the one going on, as if the user had picked them. A path in text doesn't: what a host passes to `suggest`, `start` or `addBackground`, or sets in `setup`, never opens a file. Only a path the user writes in the form does.
+- `SavedCall.files` has the names of the files of a call. Nothing else of them is kept, and they are gone when the call ends.
 - The host may give background text late: `CallSession.addBackground(_:)`. It is saved with the call.
 
 ## The window during a call

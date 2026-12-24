@@ -105,6 +105,8 @@ public final class CallSession {
     /// can change during the call. `AppModel.setup` has the same choices for the user.
     public var looksThingsUp = HostSettings.defaults.object(forKey: CallSession.lookupsKey) as? Bool ?? true { didSet { notes?.lookups.allowed = lookupKinds } }
     public var searchesWeb = HostSettings.defaults.object(forKey: CallSession.webKey) as? Bool ?? true { didSet { notes?.lookups.allowed = lookupKinds } }
+    /// What the user gave for the call.
+    package var files: [CallFile] = [] { didSet { if state != .idle { notes?.files = files } } }
     static let lookupsKey = "looksThingsUp", webKey = "searchesWeb"
     private var lookupKinds: Set<LookupKind> { !looksThingsUp ? [] : searchesWeb ? [.accounts, .web] : [.accounts] }
     /// What was looked up for this call. It is added to what Claude knows once it is ready; answers don't wait for it.
@@ -424,6 +426,7 @@ public final class CallSession {
             let found = notes.lookups.shown.compactMap(SavedCall.Lookup.init)
             call.lookups = found.isEmpty ? nil : found
         }
+        call.files = files.isEmpty ? nil : files.map(\.name)
         guard call != old || state == .stopping else { return }
         call.duration = Date().timeIntervalSince(began)
         library.save(call)
@@ -442,6 +445,7 @@ public final class CallSession {
                     interval: .seconds(60), answersAutomatically: answersAutomatically, keepsClaudeReady: true,
                     answersWithin: 60, microphoneOnly: microphoneOnly != nil)
                 configuration.lookups = lookupKinds
+                configuration.files = files
                 let call = CallNotes(assistant: assistant, configuration: configuration)
                 self.assistant = assistant
                 watchNotes(of: call)
