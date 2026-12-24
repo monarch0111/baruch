@@ -16,6 +16,9 @@ jobs:
   build:
     runs-on: xcode-27
     timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash  # with pipefail, so a failure piped into tee still fails the step
     steps:
       - uses: actions/checkout@v4
       - name: Use Xcode 27.2
